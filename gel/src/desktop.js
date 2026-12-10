@@ -170,7 +170,7 @@
     const animated = w.motion === 'animated';
     $$('[data-dt-anim]').forEach(el => { el.hidden = !animated; });
     $('#dtMotionHelp').textContent = animated
-      ? 'Particles drift, the glow moves slowly and a clock can tick, behind your desktop icons. It runs while Gel is open (Gel can start with Windows), and pauses behind games.'
+      ? 'Particles drift, the glow moves slowly and a clock can tick, behind your desktop icons. It runs while Gel is open (Gel can start with Windows), and pauses behind games. This is new: if it doesn\u2019t appear behind your icons, choose Still picture.'
       : 'A picture painted at your screen’s size. It stays even when Gel is closed.';
     $('#dtAmount').value = w.amount;
     $('#dtAmountOut').textContent = `${Math.round(w.amount * 100)}%`;
