@@ -1,6 +1,6 @@
 # Gel
 
-A Windows app that themes **Spotify**, **Roblox** and **YouTube**.
+A Windows app that themes **Spotify**, **Roblox**, **YouTube** and your **Windows desktop**.
 
 **Download:** [Gel-Setup.exe](https://github.com/moongames0101-cmyk/jukebox-releases/releases/download/gel/Gel-Setup.exe)
 
@@ -76,6 +76,33 @@ Now and then YouTube makes a video wait a few seconds before starting, which is 
 ad blockers. After a Gel update that changes the extension, press the reload arrow on
 **Gel for YouTube** in `opera://extensions` once.
 
+## Desktop
+
+Switch to **Desktop** at the top of Gel. Pick one of 19 themes (glass, anime, neon and calm),
+or **Match my Spotify theme**, then press **Apply to desktop**.
+
+- **Wallpaper**: Gel paints a picture in the theme's colours at your screen's full size:
+  glass panes, aurora, a neon horizon, blossom, starry hills, waves, Gel the jelly, speed
+  lines, a soft glow, or your own picture tinted to match. Add particles, your own words,
+  the theme's emblem or the jelly mascot.
+  - **Still picture** stays even when Gel is closed.
+  - **Animated** puts a moving version behind your desktop icons: drifting particles, a slow
+    glow and an optional big clock. It pauses behind games and full-screen windows, and Gel
+    can start with Windows to keep it going. A Gel jelly by the clock lets you pause it or
+    turn it off.
+- **Taskbar**: a glass taskbar tinted in the theme (frosted, blurred, clear or solid) through
+  [TranslucentTB](https://github.com/TranslucentTB/TranslucentTB), a free app from the
+  Microsoft Store. Gel opens the Store for you, opens TranslucentTB once it's installed, and
+  after you press **Agree** in TranslucentTB's welcome window, Gel writes its colours. Icons can
+  sit on the left or in the middle (Windows 11).
+- **Colours**: Windows' own dark or light mode and accent colour, optionally on Start, the
+  taskbar and title bars.
+
+Gel only changes your own settings (`HKEY_CURRENT_USER`), your wallpaper and TranslucentTB's
+settings. Before its first change it saves how everything was, and **Back to my normal
+desktop** puts it all back. The Windows work happens in `desktop/helper.ps1`, a hidden
+PowerShell that refuses any registry value outside its short allow-list.
+
 ## Developing
 
 ```
@@ -87,7 +114,10 @@ npm run dist:win     # build the Windows installer
 
 Pushing a change to `gel/` on `main` builds Gel on Windows (`.github/workflows/gel.yml`)
 and publishes `Gel-Setup.exe` and `latest.yml` to the `gel` release as version
-`1.3.<run number>`.
+`1.3.<run number>`. Branches named `gel-check/...` run the same build and Windows checks
+without publishing. The Windows checks drive the real desktop helper
+(`test/windows/desktop-check.js`) and open the animated wallpaper behind the desktop icons,
+reading screen pixels to make sure it shows (`test/windows/run-selftest.js`).
 
 Some Roblox avatar-background tests need Roblox's own avatar scene file, which isn't kept
 in this repository, so they only run on a developer's computer.

@@ -28,19 +28,30 @@ function solidPng(w, h, [r, g, b]) {
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
 }
 
-// Reads screen pixels the way you'd see them, to prove the wallpaper is really showing
-function samplePixels(points) {
+// Runs a short PowerShell snippet for the self-check (screen pixels, a tiny screenshot, what's on top)
+function ps(script) {
   const { execFileSync } = require('child_process');
-  const list = points.map(p => `@(${Math.round(p.x)},${Math.round(p.y)})`).join(',');
-  const script = `Add-Type -AssemblyName System.Drawing; $b = New-Object System.Drawing.Bitmap 1,1; $g = [System.Drawing.Graphics]::FromImage($b); ` +
-    `foreach ($p in @(${list})) { $g.CopyFromScreen($p[0], $p[1], 0, 0, (New-Object System.Drawing.Size 1,1)); $c = $b.GetPixel(0,0); "$($c.R),$($c.G),$($c.B)" }`;
   try {
-    return execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', windowsHide: true, timeout: 30000 })
-      .trim().split(/\r?\n/).map(l => l.split(',').map(Number));
+    return execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', windowsHide: true, timeout: 60000 }).trim();
   } catch (err) {
-    return [`error: ${err.message.split('\n')[0]}`];
+    return `error: ${String(err.message).split('\n').slice(0, 3).join(' ')}`;
   }
 }
+const PEEK = `Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; using System.Text; public static class GelPeek { [StructLayout(LayoutKind.Sequential)] public struct P { public int X, Y; } [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(P p); [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr h, uint f); [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder s, int n); [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n); public static string At(int x, int y) { P p; p.X = x; p.Y = y; IntPtr h = WindowFromPoint(p); IntPtr r = GetAncestor(h, 2); StringBuilder a = new StringBuilder(128), b = new StringBuilder(128), t = new StringBuilder(128); GetClassName(h, a, 128); GetClassName(r, b, 128); GetWindowText(r, t, 128); return a + " in " + b + " [" + t + "]"; } }'; `;
+function samplePixels(points) {
+  const list = points.map(p => `@(${Math.round(p.x)},${Math.round(p.y)})`).join(',');
+  const outText = ps(`Add-Type -AssemblyName System.Drawing; ${PEEK}$b = New-Object System.Drawing.Bitmap 1,1; $g = [System.Drawing.Graphics]::FromImage($b); ` +
+    `foreach ($p in @(${list})) { $g.CopyFromScreen($p[0], $p[1], 0, 0, (New-Object System.Drawing.Size 1,1)); $c = $b.GetPixel(0,0); "$($c.R),$($c.G),$($c.B),$([GelPeek]::At($p[0], $p[1]))" }`);
+  if (outText.startsWith('error:')) return [outText];
+  return outText.split(/\r?\n/).map(l => { const parts = l.split(','); return parts.slice(0, 3).map(Number).concat([parts.slice(3).join(',')]); });
+}
+// A 160×90 screenshot as base64 PNG, small enough to read back from the build log
+function tinyShot(r) {
+  return ps(`Add-Type -AssemblyName System.Drawing; $full = New-Object System.Drawing.Bitmap ${r.width},${r.height}; $g = [System.Drawing.Graphics]::FromImage($full); ` +
+    `$g.CopyFromScreen(${r.x}, ${r.y}, 0, 0, $full.Size); $small = New-Object System.Drawing.Bitmap 160,90; $s = [System.Drawing.Graphics]::FromImage($small); ` +
+    `$s.InterpolationMode = 'HighQualityBicubic'; $s.DrawImage($full, 0, 0, 160, 90); $ms = New-Object System.IO.MemoryStream; $small.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png); [Convert]::ToBase64String($ms.ToArray())`);
+}
+const showDesktop = () => ps('(New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep -Milliseconds 1500; "ok"');
 const pinkish = px => Array.isArray(px) && px[0] > 200 && px[2] > 110 && px[0] - px[1] > 40;
 
 async function selftest({ app, BrowserWindow, screen, appDir }) {
@@ -56,7 +67,9 @@ async function selftest({ app, BrowserWindow, screen, appDir }) {
     const d = screen.getPrimaryDisplay();
     const r = screen.dipToScreenRect ? screen.dipToScreenRect(null, d.bounds) : d.bounds;
     const points = [[0.5, 0.5], [0.3, 0.45], [0.62, 0.7]].map(([fx, fy]) => ({ x: r.x + r.width * fx, y: r.y + r.height * fy }));
+    result.minimised = showDesktop();
     result.before = samplePixels(points);
+    result.shotBefore = tinyShot(r);
     const ways = result.mode === 'raised' ? ['', 'progman'] : [''];
     for (const how of ways) {
       const run = { how: how || 'auto', attached: [], pages: [] };
@@ -73,7 +86,9 @@ async function selftest({ app, BrowserWindow, screen, appDir }) {
         run.pages.push(await w.webContents.executeJavaScript(
           '({ picture: document.getElementById("pic").classList.contains("ready"), animations: document.getAnimations().length, clock: document.getElementById("time").textContent, visible: document.visibilityState })'));
       }
+      showDesktop();
       run.pixels = samplePixels(points);
+      run.shot = tinyShot(r);
       run.visible = run.pixels.filter(pinkish).length >= 2;
       live.pause(true);
       await new Promise(res => setTimeout(res, 300));

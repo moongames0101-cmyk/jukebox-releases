@@ -16,8 +16,11 @@ child.on('exit', code => {
   clearTimeout(timer);
   let result = { ok: false, error: 'no result file' };
   try { result = JSON.parse(fs.readFileSync(out, 'utf8')); } catch (_) { /* reported below */ }
-  console.log(JSON.stringify(result, null, 2));
-  const summary = JSON.stringify({ ok: result.ok, mode: result.mode, error: result.error, before: result.before, runs: result.runs, log: (result.log || []).slice(-8) });
+  console.log(JSON.stringify(Object.assign({}, result, { shotBefore: undefined, runs: (result.runs || []).map(r => Object.assign({}, r, { shot: undefined })) }), null, 2));
+  const shots = { before: result.shotBefore, runs: (result.runs || []).map(r => r.shot) };
+  const runs = (result.runs || []).map(r => Object.assign({}, r, { shot: undefined }));
+  const summary = JSON.stringify({ ok: result.ok, mode: result.mode, error: result.error, minimised: result.minimised, before: result.before, runs, log: (result.log || []).slice(-8) });
+  console.log(`::notice title=Screenshots::${JSON.stringify(shots)}`);
   console.log(`::${result.ok ? 'notice' : 'error'} title=Animated wallpaper::${summary.replace(/%/g, '%25').replace(/\n/g, '%0A')}`);
   process.exit(result.ok && code === 0 ? 0 : 1);
 });
