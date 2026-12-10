@@ -28,9 +28,24 @@ function solidPng(w, h, [r, g, b]) {
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
 }
 
+// Reads screen pixels the way you'd see them, to prove the wallpaper is really showing
+function samplePixels(points) {
+  const { execFileSync } = require('child_process');
+  const list = points.map(p => `@(${Math.round(p.x)},${Math.round(p.y)})`).join(',');
+  const script = `Add-Type -AssemblyName System.Drawing; $b = New-Object System.Drawing.Bitmap 1,1; $g = [System.Drawing.Graphics]::FromImage($b); ` +
+    `foreach ($p in @(${list})) { $g.CopyFromScreen($p[0], $p[1], 0, 0, (New-Object System.Drawing.Size 1,1)); $c = $b.GetPixel(0,0); "$($c.R),$($c.G),$($c.B)" }`;
+  try {
+    return execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', windowsHide: true, timeout: 30000 })
+      .trim().split(/\r?\n/).map(l => l.split(',').map(Number));
+  } catch (err) {
+    return [`error: ${err.message.split('\n')[0]}`];
+  }
+}
+const pinkish = px => Array.isArray(px) && px[0] > 200 && px[2] > 110 && px[0] - px[1] > 40;
+
 async function selftest({ app, BrowserWindow, screen, appDir }) {
   const out = process.env.GEL_SELFTEST_OUT || path.join(os.tmpdir(), 'gel-selftest.json');
-  const result = { ok: false, log: [], pages: [], attached: [] };
+  const result = { ok: false, log: [], runs: [] };
   const { createHelper } = require('./helper');
   const { createLive } = require('./live');
   const helper = createHelper({ dataDir: app.getPath('userData'), log: l => result.log.push(l) });
@@ -38,28 +53,42 @@ async function selftest({ app, BrowserWindow, screen, appDir }) {
     result.mode = await helper.call('desktop-mode');
     const img = path.join(os.tmpdir(), 'gel-selftest.png');
     fs.writeFileSync(img, solidPng(160, 90, [255, 95, 162]));
-    const live = createLive({ BrowserWindow, screen, helper, appDir, log: l => result.log.push(l) });
-    const st = await live.start({
-      image: img, effect: 'sparkles', colors: ['FFFFFF'], glow: ['FF5FA2', '9B6BFF', '3EE0FF'], amount: 0.5, speed: 1,
-      drift: true, clock: true, clockInk: 'FFFFFF', clockGlow: 'FF5FA2', bg: '140F2B', pauseCovered: true,
-    });
-    result.live = st;
-    await new Promise(r => setTimeout(r, 3000));
-    for (const w of BrowserWindow.getAllWindows()) {
-      const buf = w.getNativeWindowHandle();
-      result.attached.push(await helper.call('is-attached', { hwnd: Number(buf.readBigUInt64LE(0)) }));
-      result.pages.push(await w.webContents.executeJavaScript(
-        '({ picture: document.getElementById("pic").classList.contains("ready"), animations: document.getAnimations().length, clock: document.getElementById("time").textContent, visible: document.visibilityState })'));
+    const d = screen.getPrimaryDisplay();
+    const r = screen.dipToScreenRect ? screen.dipToScreenRect(null, d.bounds) : d.bounds;
+    const points = [[0.5, 0.5], [0.3, 0.45], [0.62, 0.7]].map(([fx, fy]) => ({ x: r.x + r.width * fx, y: r.y + r.height * fy }));
+    result.before = samplePixels(points);
+    const ways = result.mode === 'raised' ? ['', 'progman'] : [''];
+    for (const how of ways) {
+      const run = { how: how || 'auto', attached: [], pages: [] };
+      const live = createLive({ BrowserWindow, screen, helper, appDir, attachHow: how, log: l => result.log.push(l) });
+      const st = await live.start({
+        image: img, effect: 'none', colors: ['FFFFFF'], glow: ['FF5FA2', 'FF5FA2', 'FF5FA2'], amount: 0.5, speed: 1,
+        drift: true, clock: true, clockInk: 'FFFFFF', clockGlow: 'FF5FA2', bg: 'FF5FA2', pauseCovered: true,
+      });
+      run.live = st;
+      await new Promise(res => setTimeout(res, 3500));
+      for (const w of BrowserWindow.getAllWindows()) {
+        const buf = w.getNativeWindowHandle();
+        run.attached.push(await helper.call('is-attached', { hwnd: Number(buf.readBigUInt64LE(0)) }));
+        run.pages.push(await w.webContents.executeJavaScript(
+          '({ picture: document.getElementById("pic").classList.contains("ready"), animations: document.getAnimations().length, clock: document.getElementById("time").textContent, visible: document.visibilityState })'));
+      }
+      run.pixels = samplePixels(points);
+      run.visible = run.pixels.filter(pinkish).length >= 2;
+      live.pause(true);
+      await new Promise(res => setTimeout(res, 300));
+      run.runningWhilePaused = await Promise.all(BrowserWindow.getAllWindows().map(w => w.webContents.executeJavaScript('document.getAnimations().filter(a => a.playState === "running").length')));
+      await live.stop();
+      await new Promise(res => setTimeout(res, 1200));
+      run.windowsAfterStop = BrowserWindow.getAllWindows().length;
+      run.pixelsAfter = samplePixels(points);
+      run.ok = !!st.running && run.attached.length > 0 && run.attached.every(Boolean) && run.pages.every(p => p.picture && p.animations > 0 && p.clock)
+        && run.runningWhilePaused.every(n => n === 0) && run.windowsAfterStop === 0;
+      result.runs.push(run);
     }
     result.covered = await helper.call('covered');
-    live.pause(true);
-    await new Promise(r => setTimeout(r, 300));
-    result.pausedAnimations = await Promise.all(BrowserWindow.getAllWindows().map(w => w.webContents.executeJavaScript('document.getAnimations().filter(a => a.playState === "running").length')));
-    await live.stop();
-    result.windowsAfterStop = BrowserWindow.getAllWindows().length;
-    result.ok = !!st.running && result.attached.length > 0 && result.attached.every(Boolean)
-      && result.pages.every(p => p.picture && p.animations > 0 && p.clock) && result.windowsAfterStop === 0
-      && result.pausedAnimations.every(n => n === 0);
+    const first = result.runs[0];
+    result.ok = first.ok && first.visible;
   } catch (err) {
     result.error = err.message;
   }

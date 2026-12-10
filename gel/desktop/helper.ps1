@@ -45,7 +45,7 @@ public static class GelDesk {
   [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
   [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr mon, ref MONITORINFO info);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr hwnd, StringBuilder sb, int max);
-  [DllImport("user32.dll")] static extern IntPtr GetParent(IntPtr hwnd);
+  [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
   [DllImport("shell32.dll")] static extern int SHQueryUserNotificationState(out int state);
 
   const uint SPI_SETDESKWALLPAPER = 0x14;
@@ -114,11 +114,13 @@ public static class GelDesk {
 
   // Puts one of Gel's windows behind the desktop icons, covering the screen area x, y, w, h
   // (in real screen pixels). Returns how it was done.
-  public static string Attach(long handle, int x, int y, int w, int h) {
+  // how: "" picks for itself; "progman" hangs it inside Program Manager on the newer desktop.
+  public static string Attach(long handle, int x, int y, int w, int h, string how) {
     IntPtr hwnd = new IntPtr(handle);
     if (!IsWindow(hwnd)) throw new Exception("the wallpaper window closed before Gel could place it");
     IntPtr worker = FindWallpaperLayer();
     if (progman == IntPtr.Zero) throw new Exception("Windows' desktop isn't running (Explorer may be restarting)");
+    if (how == "progman" && raised) worker = IntPtr.Zero;
     IntPtr parent;
     string mode;
     if (worker != IntPtr.Zero) {
@@ -147,7 +149,7 @@ public static class GelDesk {
   public static bool IsAttached(long handle) {
     IntPtr hwnd = new IntPtr(handle);
     if (!IsWindow(hwnd)) return false;
-    string cls = ClassOf(GetParent(hwnd));
+    string cls = ClassOf(GetAncestor(hwnd, 1));
     return cls == "WorkerW" || cls == "Progman";
   }
 
@@ -276,7 +278,11 @@ function Invoke-Gel([string]$cmd, $a) {
     }
     'refresh-wallpaper' { [GelDesk]::RefreshWallpaper(); return $true }
     'desktop-mode' { return [GelDesk]::DesktopMode() }
-    'attach' { return [GelDesk]::Attach([long]$a.hwnd, [int]$a.x, [int]$a.y, [int]$a.w, [int]$a.h) }
+    'attach' {
+      $how = [string]$a.how
+      if (@('', 'progman') -notcontains $how) { throw "Unknown way to attach $how" }
+      return [GelDesk]::Attach([long]$a.hwnd, [int]$a.x, [int]$a.y, [int]$a.w, [int]$a.h, $how)
+    }
     'is-attached' { return [GelDesk]::IsAttached([long]$a.hwnd) }
     'covered' {
       $parts = [GelDesk]::Covered().Split('|')

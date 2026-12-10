@@ -14,7 +14,7 @@ const overlaps = (a, r) => !!r && a.x < r.right && a.x + a.width > r.left && a.y
   && Math.min(a.x + a.width, r.right) - Math.max(a.x, r.left) >= a.width * 0.9
   && Math.min(a.y + a.height, r.bottom) - Math.max(a.y, r.top) >= a.height * 0.9;
 
-function createLive({ BrowserWindow, screen, helper, appDir, onChange = () => {}, log = () => {}, setTimer = setTimeout, clearTimer = clearTimeout }) {
+function createLive({ BrowserWindow, screen, helper, appDir, attachHow = '', onChange = () => {}, log = () => {}, setTimer = setTimeout, clearTimer = clearTimeout }) {
   const page = path.join(appDir, 'src', 'desktop', 'live.html');
   let wins = [];
   let config = null;
@@ -98,7 +98,7 @@ function createLive({ BrowserWindow, screen, helper, appDir, onChange = () => {}
           made.push(entry);
           wins.push(entry);
           const r = entry.rect;
-          mode = await helper.call('attach', { hwnd: hwndOf(entry.win), x: r.x, y: r.y, w: r.width, h: r.height });
+          mode = await helper.call('attach', { hwnd: hwndOf(entry.win), x: r.x, y: r.y, w: r.width, h: r.height, how: attachHow });
           entry.win.showInactive();
         }
         error = null;
