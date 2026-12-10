@@ -1,0 +1,540 @@
+// Gel's Desktop side, main process: your wallpaper (still or animated), Windows' dark mode and
+// accent colour, and the taskbar (glass through TranslucentTB, icons left or centred).
+//
+// Before Gel changes anything it saves how it was (desktop/original.json in Gel's folder), so
+// "Back to my normal desktop" puts every value back exactly.
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const crypto = require('crypto');
+const S = require('./settings');
+const { createHelper } = require('./helper');
+const { createLive } = require('./live');
+
+const TTB_STORE = 'ms-windows-store://pdp/?ProductId=9PF4KZ2VN4W9';
+const TTB_WEB = 'https://apps.microsoft.com/detail/9PF4KZ2VN4W9';
+const SETTINGS_PAGES = {
+  background: 'ms-settings:personalization-background',
+  colours: 'ms-settings:colors',
+  taskbar: 'ms-settings:taskbar',
+  apps: 'ms-settings:appsfeatures',
+};
+const BACKGROUND_ARG = '--gel-background';
+const PHOTO_ID = /^mine:([0-9a-f]{40})\.(png|jpg|webp|gif)$/;
+const PHOTO_MIME = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' };
+
+function photoType(b) {
+  if (b.length > 8 && b[0] === 0x89 && b.subarray(1, 4).toString('latin1') === 'PNG') return 'png';
+  if (b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'jpg';
+  if (b.length > 12 && b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP') return 'webp';
+  if (b.length > 6 && b.subarray(0, 4).toString('latin1') === 'GIF8') return 'gif';
+  return null;
+}
+
+function registerDesktop({
+  ipcMain, app, shell, getWin, appDir,
+  BrowserWindow = null, screen = null, Tray = null, Menu = null, nativeImage = null,
+  platform = process.platform, osRelease = os.release(),
+  appData = process.env.APPDATA || '', localAppData = process.env.LOCALAPPDATA || '',
+  helper: injectedHelper = null, live: injectedLive = null,
+  openMain = () => {}, quit = () => {}, setTimer = setTimeout, clearTimer = clearTimeout,
+}) {
+  const isWin = platform === 'win32';
+  const build = Number(String(osRelease).split('.')[2]) || 0;
+  const dataDir = path.join(app.getPath('userData'), 'desktop');
+  const wallpaperDir = path.join(dataDir, 'wallpaper');
+  const photoDir = path.join(dataDir, 'photos');
+  const originalPath = path.join(dataDir, 'original.json');
+  const appliedPath = path.join(dataDir, 'applied.json');
+  const livePath = path.join(dataDir, 'live.json');
+  let busy = false;
+  let helper = injectedHelper;
+  let live = injectedLive;
+  let tray = null;
+  let pendingTaskbar = null;
+  let ttbWatch = null;
+  let ttbCache = null;
+
+  const log = line => { try { console.log(`[gel desktop] ${line}`); } catch (_) { /* no console */ } };
+  const send = msg => {
+    const win = getWin();
+    if (win && !win.isDestroyed()) win.webContents.send('desktop:event', msg);
+  };
+  const readJson = (file, fallback = null) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch (_) { return fallback; } };
+  const writeJson = (file, obj) => {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const tmp = `${file}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(obj, null, 2));
+    fs.renameSync(tmp, file);
+  };
+
+  function getHelper() {
+    if (!helper) helper = createHelper({ dataDir, log });
+    return helper;
+  }
+  function getLive() {
+    if (!live && BrowserWindow && screen) {
+      live = createLive({ BrowserWindow, screen, helper: getHelper(), appDir, log, onChange: onLiveChange });
+    }
+    return live;
+  }
+  const liveState = () => (live ? live.state() : { on: false, running: false, screens: 0, mode: null, error: null, paused: false });
+
+  // ---------- Starting with Windows (only needed for the animated wallpaper) ----------
+  const loginOpts = () => ({ path: process.execPath, args: [BACKGROUND_ARG] });
+  function getStartup() {
+    if (!isWin || !app.getLoginItemSettings) return false;
+    try { return !!app.getLoginItemSettings(loginOpts()).openAtLogin; } catch (_) { return false; }
+  }
+  function setStartup(on) {
+    if (!isWin || !app.setLoginItemSettings) return false;
+    app.setLoginItemSettings(Object.assign({ openAtLogin: !!on }, loginOpts()));
+    return getStartup();
+  }
+
+  // ---------- The little jelly by the clock while the animated wallpaper runs ----------
+  function updateTray() {
+    const st = liveState();
+    if (!st.on) {
+      if (tray) { try { tray.destroy(); } catch (_) { /* gone */ } tray = null; }
+      return;
+    }
+    if (!Tray || !Menu || !nativeImage) return;
+    if (!tray) {
+      const icon = nativeImage.createFromPath(path.join(appDir, 'build', 'icon.png')).resize({ width: 16, height: 16 });
+      tray = new Tray(icon);
+      tray.setToolTip('Gel: animated wallpaper');
+      tray.on('click', () => openMain());
+    }
+    tray.setContextMenu(Menu.buildFromTemplate([
+      { label: 'Open Gel', click: () => openMain() },
+      { label: st.paused ? 'Play the animated wallpaper' : 'Pause the animated wallpaper', click: () => live && live.pause(!st.paused) },
+      { label: 'Turn off the animated wallpaper', click: () => { turnOffLive().catch(() => {}); } },
+      { type: 'separator' },
+      { label: 'Quit Gel', click: () => quit() },
+    ]));
+  }
+  function onLiveChange(st) {
+    updateTray();
+    send({ type: 'live', state: st });
+  }
+
+  async function turnOffLive() {
+    writeJson(livePath, { on: false });
+    if (live) await live.stop();
+    setStartup(false);
+    updateTray();
+    send({ type: 'live', state: liveState() });
+  }
+
+  // ---------- Saving how things were ----------
+  const loadOriginal = () => readJson(originalPath, {}) || {};
+  const saveOriginal = o => writeJson(originalPath, o);
+
+  async function snapshot(area, orig) {
+    if (orig[area]) return;
+    const values = await getHelper().call('reg-get', { items: S.itemsOf(area) });
+    const entry = { values };
+    if (area === 'wallpaper') {
+      const transcoded = path.join(appData, 'Microsoft', 'Windows', 'Themes', 'TranscodedWallpaper');
+      if (appData && fs.existsSync(transcoded)) {
+        entry.backup = path.join(dataDir, 'original-wallpaper.jpg');
+        fs.mkdirSync(dataDir, { recursive: true });
+        fs.copyFileSync(transcoded, entry.backup);
+      }
+    }
+    orig[area] = entry;
+    saveOriginal(orig);
+  }
+
+  // ---------- TranslucentTB ----------
+  async function ttbInfo(fresh = false) {
+    if (!fresh && ttbCache && Date.now() - ttbCache.at < 4000) return ttbCache.info;
+    const info = Object.assign({ installed: false }, await getHelper().call('ttb', {}, { timeout: 20000 }));
+    info.settingsPath = info.family ? path.join(localAppData, 'Packages', info.family, 'RoamingState', 'settings.json')
+      : info.exe ? path.join(path.dirname(info.exe), 'settings.json') : null;
+    info.settingsExists = !!info.settingsPath && fs.existsSync(info.settingsPath);
+    ttbCache = { at: Date.now(), info };
+    return info;
+  }
+
+  function writeTtbFile(file, text) {
+    const tmp = `${file}.gel.tmp`;
+    fs.writeFileSync(tmp, text);
+    fs.renameSync(tmp, file);
+  }
+
+  async function launchTtb(info) {
+    await getHelper().call('ttb-launch', { family: info.family || '', appId: info.appId || 'App', exe: info.exe || '' });
+    ttbCache = null;
+  }
+
+  // Writes Gel's taskbar look into TranslucentTB's settings. TranslucentTB notices and switches over.
+  async function writeTaskbar(t, info, orig) {
+    if (!orig.ttb) {
+      orig.ttb = { existed: true, content: fs.readFileSync(info.settingsPath, 'utf8'), setUpByGel: false };
+      saveOriginal(orig);
+    }
+    let current = {};
+    try { current = JSON.parse(fs.readFileSync(info.settingsPath, 'utf8')); } catch (_) { current = {}; }
+    writeTtbFile(info.settingsPath, JSON.stringify(S.ttbMerge(current, t), null, '\t'));
+    if (!info.running) await launchTtb(info);
+  }
+
+  function stopTtbWatch() {
+    if (ttbWatch) clearTimer(ttbWatch.timer);
+    ttbWatch = null;
+  }
+
+  // After you press Get TranslucentTB (or Gel opens it for the first time), keep an eye out:
+  // once it's installed Gel opens it, and once you press Agree in it Gel finishes the glass taskbar.
+  function watchTtb() {
+    stopTtbWatch();
+    const until = Date.now() + 15 * 60 * 1000;
+    const tick = async () => {
+      if (!ttbWatch) return;
+      try {
+        const info = await ttbInfo(true);
+        if (info.installed && !info.settingsExists && pendingTaskbar && !ttbWatch.launched) {
+          ttbWatch.launched = true;
+          const orig = loadOriginal();
+          if (!orig.ttb) { orig.ttb = { existed: false, content: null, setUpByGel: true }; saveOriginal(orig); }
+          await launchTtb(info);
+          send({ type: 'ttb', state: 'agree', message: 'TranslucentTB is open. Press Agree in its window and Gel will finish your glass taskbar.' });
+        } else if (info.installed && info.settingsExists) {
+          if (pendingTaskbar) {
+            const t = pendingTaskbar;
+            pendingTaskbar = null;
+            await writeTaskbar(t, info, loadOriginal());
+            send({ type: 'ttb', state: 'done', message: 'Your taskbar is glass now.' });
+          } else {
+            send({ type: 'ttb', state: 'installed', message: 'TranslucentTB is ready. Apply your theme again to make the taskbar glass.' });
+          }
+          stopTtbWatch();
+          return;
+        }
+      } catch (err) {
+        log(`TranslucentTB check failed: ${err.message}`);
+      }
+      if (ttbWatch && Date.now() < until) ttbWatch.timer = setTimer(tick, 3000);
+      else stopTtbWatch();
+    };
+    ttbWatch = { timer: setTimer(tick, 1500), launched: false };
+  }
+
+  // ---------- Applying ----------
+  function cleanWallpapers(keep) {
+    let files = [];
+    try { files = fs.readdirSync(wallpaperDir).filter(f => /^gel-[0-9a-z]+(-moving)?\.png$/.test(f)); } catch (_) { return; }
+    const stamps = [...new Set(files.map(f => f.match(/^gel-([0-9a-z]+)/)[1]))].sort((a, b) => parseInt(b, 36) - parseInt(a, 36));
+    const keepStamps = new Set(stamps.slice(0, keep));
+    for (const f of files) {
+      if (!keepStamps.has(f.match(/^gel-([0-9a-z]+)/)[1])) { try { fs.unlinkSync(path.join(wallpaperDir, f)); } catch (_) { /* in use */ } }
+    }
+  }
+
+  async function applyWallpaper(w, orig) {
+    await snapshot('wallpaper', orig);
+    fs.mkdirSync(wallpaperDir, { recursive: true });
+    let stamp = Date.now().toString(36);
+    while (fs.existsSync(path.join(wallpaperDir, `gel-${stamp}.png`))) stamp = (parseInt(stamp, 36) + 1).toString(36);
+    const still = path.join(wallpaperDir, `gel-${stamp}.png`);
+    fs.writeFileSync(still, w.still);
+    let moving = null;
+    if (w.base) {
+      moving = path.join(wallpaperDir, `gel-${stamp}-moving.png`);
+      fs.writeFileSync(moving, w.base);
+    }
+    cleanWallpapers(2);
+    // Windows may rebuild the layer behind the icons when the wallpaper changes, so take the
+    // animated one down first and put it back afterwards.
+    if (live && live.wanted()) await live.stop();
+    await getHelper().call('reg-set', { items: S.wallpaperStylePlan() });
+    await getHelper().call('set-wallpaper', { path: still });
+    if (w.motion !== 'animated') {
+      writeJson(livePath, { on: false });
+      updateTray();
+      return { message: 'Your new wallpaper is on.' };
+    }
+    const config = Object.assign({}, w.live, { image: moving });
+    writeJson(livePath, { on: true, config });
+    const l = getLive();
+    if (!l) throw new Error("Your picture is on, but this copy of Gel can't run the animated version.");
+    const st = await l.start(config);
+    if (!st.running) throw new Error(`Your picture is on, but the animated version didn't start: ${st.error || 'Windows said no'}. Gel will keep trying.`);
+    return { message: 'Your animated wallpaper is on.' };
+  }
+
+  async function applyColours(w, orig) {
+    await snapshot('colours', orig);
+    const plan = S.coloursPlan(w, S.kindsOf(orig.colours.values));
+    if (!plan.length) return { message: 'Windows colours left as they were.' };
+    await getHelper().call('reg-set', { items: plan });
+    await getHelper().call('broadcast', { area: 'ImmersiveColorSet' });
+    const bits = [];
+    if (w.mode) bits.push(`${w.mode} mode`);
+    if (w.accent) bits.push('your accent colour');
+    return { message: bits.length ? `Windows is using ${bits.join(' and ')}.` : 'Windows colours updated.' };
+  }
+
+  async function applyAlign(align, orig) {
+    if (build && build < 22000) return { message: 'Moving the taskbar icons needs Windows 11.' };
+    await snapshot('align', orig);
+    await getHelper().call('reg-set', { items: S.alignPlan(align) });
+    await getHelper().call('broadcast', { area: 'TraySettings' });
+    return { message: align === 'left' ? 'Taskbar icons are on the left.' : 'Taskbar icons are in the middle.' };
+  }
+
+  async function applyTaskbar(t, orig) {
+    const info = await ttbInfo(true);
+    if (!t.glass) {
+      pendingTaskbar = null;
+      if (orig.ttb && info.settingsExists) {
+        await restoreTtb(orig.ttb, info);
+        delete orig.ttb;
+        saveOriginal(orig);
+        return { message: 'The taskbar is back to its usual look.' };
+      }
+      return { message: 'Taskbar glass is off.' };
+    }
+    if (!info.installed) {
+      pendingTaskbar = t;
+      return { waiting: true, need: 'ttb-install', message: 'The glass taskbar needs TranslucentTB, a free app from the Microsoft Store. Press Get TranslucentTB in Setup and Gel will finish it for you.' };
+    }
+    if (!info.settingsExists) {
+      pendingTaskbar = t;
+      if (!orig.ttb) { orig.ttb = { existed: false, content: null, setUpByGel: true }; saveOriginal(orig); }
+      if (!info.running) await launchTtb(info);
+      watchTtb();
+      if (ttbWatch) ttbWatch.launched = true;
+      return { waiting: true, need: 'ttb-agree', message: 'TranslucentTB is open. Press Agree in its window and Gel will finish your glass taskbar.' };
+    }
+    pendingTaskbar = null;
+    await writeTaskbar(t, info, orig);
+    return { message: 'Your taskbar is glass now.' };
+  }
+
+  async function restoreTtb(saved, info) {
+    if (!info.settingsPath || !fs.existsSync(info.settingsPath)) return;
+    if (saved.existed && !saved.setUpByGel && typeof saved.content === 'string') {
+      writeTtbFile(info.settingsPath, saved.content);
+      return;
+    }
+    let current = {};
+    try { current = JSON.parse(fs.readFileSync(info.settingsPath, 'utf8')); } catch (_) { current = {}; }
+    writeTtbFile(info.settingsPath, JSON.stringify(S.ttbNormal(current), null, '\t'));
+  }
+
+  async function step(area, fn) {
+    try {
+      const r = await fn();
+      return Object.assign({ area, ok: !r.waiting }, r);
+    } catch (err) {
+      log(`${area} failed: ${err.message}`);
+      return { area, ok: false, message: err.message };
+    }
+  }
+
+  const AREA_NAME = { wallpaper: 'Wallpaper', colours: 'Windows colours', align: 'Taskbar icons', taskbar: 'Glass taskbar' };
+
+  ipcMain.handle('desktop:apply', async (_e, payload) => {
+    if (busy) return { ok: false, message: 'Gel is still finishing the last step. Try again in a moment.' };
+    busy = true;
+    try {
+      const p = S.validateApply(payload);
+      if (!isWin) return { ok: true, preview: true, steps: [], message: 'Preview mode: Gel changes the desktop on Windows.' };
+      const orig = loadOriginal();
+      const steps = [];
+      if (p.wallpaper) steps.push(await step('wallpaper', () => applyWallpaper(p.wallpaper, orig)));
+      if (p.windows) steps.push(await step('colours', () => applyColours(p.windows, orig)));
+      if (p.taskbar && p.taskbar.align) steps.push(await step('align', () => applyAlign(p.taskbar.align, orig)));
+      if (p.taskbar) steps.push(await step('taskbar', () => applyTaskbar(p.taskbar, orig)));
+      writeJson(appliedPath, { name: p.name, at: Date.now() });
+      const failed = steps.filter(s => !s.ok && !s.waiting);
+      const waiting = steps.find(s => s.waiting);
+      let message = `"${p.name}" is on your desktop.`;
+      if (failed.length) message = failed.map(s => `${AREA_NAME[s.area]}: ${s.message}`).join(' ');
+      else if (waiting) message = `${message} ${waiting.message}`;
+      return { ok: failed.length === 0, steps, message };
+    } catch (err) {
+      return { ok: false, steps: [], message: err.message };
+    } finally {
+      busy = false;
+    }
+  });
+
+  ipcMain.handle('desktop:restore', async () => {
+    if (busy) return { ok: false, message: 'Gel is still finishing the last step. Try again in a moment.' };
+    if (!isWin) return { ok: true, message: 'Preview mode: nothing changed.' };
+    busy = true;
+    try {
+      pendingTaskbar = null;
+      stopTtbWatch();
+      await turnOffLive();
+      const orig = loadOriginal();
+      const problems = [];
+      const h = getHelper();
+      if (orig.wallpaper) {
+        try {
+          await h.call('reg-set', { items: S.restorePlan(orig.wallpaper.values, ['WallPaper']) });
+          const was = (orig.wallpaper.values || []).find(v => v.name === 'WallPaper');
+          const original = was && typeof was.value === 'string' ? was.value : null;
+          const usable = original && !path.resolve(original).startsWith(path.resolve(dataDir)) && fs.existsSync(original);
+          if (usable) await h.call('set-wallpaper', { path: original });
+          else if (original === '') await h.call('clear-wallpaper');
+          else if (orig.wallpaper.backup && fs.existsSync(orig.wallpaper.backup)) await h.call('set-wallpaper', { path: orig.wallpaper.backup });
+        } catch (err) { problems.push(`wallpaper (${err.message})`); }
+      }
+      if (orig.colours) {
+        try {
+          await h.call('reg-set', { items: S.restorePlan(orig.colours.values) });
+          await h.call('broadcast', { area: 'ImmersiveColorSet' });
+        } catch (err) { problems.push(`colours (${err.message})`); }
+      }
+      if (orig.align) {
+        try {
+          await h.call('reg-set', { items: S.restorePlan(orig.align.values) });
+          await h.call('broadcast', { area: 'TraySettings' });
+        } catch (err) { problems.push(`taskbar icons (${err.message})`); }
+      }
+      if (orig.ttb) {
+        try { await restoreTtb(orig.ttb, await ttbInfo(true)); } catch (err) { problems.push(`taskbar (${err.message})`); }
+      }
+      if (problems.length) {
+        return { ok: false, message: `Gel put most things back, but not your ${problems.join(', ')}. Press Back to my normal desktop again to retry.` };
+      }
+      try { fs.unlinkSync(originalPath); } catch (_) { /* nothing saved */ }
+      try { fs.unlinkSync(appliedPath); } catch (_) { /* nothing applied */ }
+      cleanWallpapers(0);
+      const keepTtb = orig.ttb ? ' TranslucentTB is still installed; you can remove it in Windows Settings > Apps if you like.' : '';
+      return { ok: true, message: `Your desktop is back to how it was before Gel.${keepTtb}` };
+    } catch (err) {
+      return { ok: false, message: err.message };
+    } finally {
+      busy = false;
+    }
+  });
+
+  // ---------- Status ----------
+  ipcMain.handle('desktop:status', async () => {
+    const orig = loadOriginal();
+    const s = {
+      windows: isWin,
+      build,
+      win11: !build || build >= 22000,
+      live: liveState(),
+      liveSaved: !!(readJson(livePath, {}) || {}).on,
+      startup: getStartup(),
+      saved: Object.keys(orig).length > 0,
+      applied: readJson(appliedPath, null),
+      ttb: null,
+      waiting: pendingTaskbar ? (ttbWatch && ttbWatch.launched ? 'ttb-agree' : 'ttb-install') : null,
+    };
+    if (!isWin) return s;
+    try { s.ttb = await ttbInfo(); } catch (err) { s.ttb = { installed: false, error: err.message }; }
+    try { s.desktopMode = await getHelper().call('desktop-mode', {}, { timeout: 10000 }); } catch (_) { s.desktopMode = null; }
+    return s;
+  });
+
+  ipcMain.handle('desktop:displays', async () => {
+    if (!screen) return [{ width: 1920, height: 1080 }];
+    return screen.getAllDisplays().map(d => ({
+      width: Math.round(d.size.width * (d.scaleFactor || 1)),
+      height: Math.round(d.size.height * (d.scaleFactor || 1)),
+    }));
+  });
+
+  // ---------- TranslucentTB buttons ----------
+  ipcMain.handle('desktop:ttb', async (_e, action) => {
+    try {
+      if (action === 'get') {
+        try { await shell.openExternal(TTB_STORE); } catch (_) { await shell.openExternal(TTB_WEB); }
+        if (isWin) watchTtb();
+        return { ok: true, message: 'The Microsoft Store is opening. Press Get there, and Gel takes it from there.' };
+      }
+      if (action === 'open') {
+        if (!isWin) return { ok: false, message: 'TranslucentTB only runs on Windows.' };
+        const info = await ttbInfo(true);
+        if (!info.installed) return { ok: false, message: "TranslucentTB isn't installed yet." };
+        await launchTtb(info);
+        if (pendingTaskbar) watchTtb();
+        return { ok: true, message: 'TranslucentTB is open. Right-click its icon by the clock for its own settings.' };
+      }
+      return { ok: false, message: 'Unknown action.' };
+    } catch (err) {
+      return { ok: false, message: err.message };
+    }
+  });
+
+  // ---------- Animated wallpaper controls ----------
+  ipcMain.handle('desktop:startup', async (_e, on) => ({ ok: true, startup: setStartup(!!on) }));
+
+  ipcMain.handle('desktop:live', async (_e, action) => {
+    if (action === 'off') { await turnOffLive(); return { ok: true, state: liveState() }; }
+    if ((action === 'pause' || action === 'play') && live) { live.pause(action === 'pause'); return { ok: true, state: liveState() }; }
+    return { ok: true, state: liveState() };
+  });
+
+  ipcMain.handle('desktop:open-settings', async (_e, page) => {
+    const url = SETTINGS_PAGES[page];
+    if (!url) return { ok: false, message: 'Unknown settings page.' };
+    await shell.openExternal(url);
+    return { ok: true };
+  });
+
+  // ---------- Your own pictures ----------
+  ipcMain.handle('desktop:save-photo', async (_e, payload) => {
+    try {
+      const b = Buffer.from(payload && payload.bytes ? payload.bytes : []);
+      if (b.length > 40 * 1024 * 1024) throw new Error('That picture is too big. Pick one under 40 MB.');
+      const ext = photoType(b);
+      if (!ext) throw new Error("That file isn't a picture Gel can use. Pick a PNG, JPEG, WebP or GIF.");
+      const sha = crypto.createHash('sha1').update(b).digest('hex');
+      fs.mkdirSync(photoDir, { recursive: true });
+      const file = path.join(photoDir, `${sha}.${ext}`);
+      if (!fs.existsSync(file)) fs.writeFileSync(file, b);
+      return { ok: true, id: `mine:${sha}.${ext}` };
+    } catch (err) {
+      return { ok: false, message: err.message };
+    }
+  });
+
+  ipcMain.handle('desktop:photo-data', async (_e, id) => {
+    const m = PHOTO_ID.exec(String(id || ''));
+    if (!m) return { ok: false, message: 'Unknown picture.' };
+    const file = path.join(photoDir, `${m[1]}.${m[2]}`);
+    if (!fs.existsSync(file)) return { ok: false, message: 'That picture is missing.' };
+    return { ok: true, mime: PHOTO_MIME[m[2]], bytes: fs.readFileSync(file) };
+  });
+
+  // ---------- Starting up and shutting down ----------
+
+  // Brings the animated wallpaper back when Gel starts (after a restart, or when you open Gel again).
+  function start() {
+    const saved = readJson(livePath, null);
+    const on = !!(saved && saved.on && saved.config && saved.config.image && fs.existsSync(saved.config.image));
+    if (on && isWin) {
+      const l = getLive();
+      if (l) l.start(saved.config).catch(err => log(`animated wallpaper didn't come back: ${err.message}`));
+    }
+    return on;
+  }
+
+  async function shutdown() {
+    stopTtbWatch();
+    try { if (live && live.state().running) await live.stop(); } catch (_) { /* quitting anyway */ }
+    if (helper) helper.stop();
+    if (tray) { try { tray.destroy(); } catch (_) { /* gone */ } tray = null; }
+  }
+
+  return {
+    start,
+    shutdown,
+    keepsRunning: () => liveState().on,
+    needsCleanup: () => liveState().running || (helper && helper.running && helper.running()),
+    BACKGROUND_ARG,
+  };
+}
+
+module.exports = { registerDesktop, photoType, BACKGROUND_ARG };

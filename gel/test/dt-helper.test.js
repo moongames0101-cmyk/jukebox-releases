@@ -1,0 +1,175 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { EventEmitter } = require('node:events');
+const { PassThrough } = require('node:stream');
+const { createHelper, asciiJson } = require('../desktop/helper');
+const { createLive, overlaps } = require('../desktop/live');
+
+// A pretend PowerShell that answers each request line the way helper.ps1 does.
+function fakeSpawn(answer, spawned) {
+  return (exe, args, opts) => {
+    const proc = new EventEmitter();
+    proc.stdin = new PassThrough();
+    proc.stdout = new PassThrough();
+    proc.stderr = new PassThrough();
+    proc.kill = () => proc.emit('exit', null);
+    spawned.push({ exe, args, opts, proc });
+    proc.stdout.write('{"ready":true}\r\n');
+    let buf = '';
+    proc.stdin.on('data', chunk => {
+      buf += chunk;
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i);
+        buf = buf.slice(i + 1);
+        const req = JSON.parse(line);
+        const out = answer(req, line, proc);
+        if (out !== undefined) proc.stdout.write(JSON.stringify(Object.assign({ id: req.id }, out)) + '\r\n');
+      }
+    });
+    return proc;
+  };
+}
+
+test('only plain ASCII goes to PowerShell, so any folder name survives', () => {
+  const line = asciiJson({ path: 'C:\\Users\\Zoë\\桜.png' });
+  assert.ok(/^[\x00-\x7f]*$/.test(line));
+  assert.deepEqual(JSON.parse(line), { path: 'C:\\Users\\Zoë\\桜.png' });
+});
+
+test('requests go one per line and answers come back by id, in any order', async () => {
+  const spawned = [];
+  const held = [];
+  const h = createHelper({
+    dataDir: 'C:\\Gel',
+    spawnImpl: fakeSpawn((req, line, proc) => {
+      if (req.cmd === 'slow') { held.push(() => proc.stdout.write(JSON.stringify({ id: req.id, ok: true, result: 'slow' }) + '\n')); return undefined; }
+      if (req.cmd === 'bad') return { ok: false, error: "Gel doesn't change that" };
+      return { ok: true, result: { echo: req.args } };
+    }, spawned),
+  });
+  const slow = h.call('slow');
+  const fast = await h.call('ping', { n: 1 });
+  assert.deepEqual(fast, { echo: { n: 1 } });
+  held.forEach(f => f());
+  assert.equal(await slow, 'slow');
+  await assert.rejects(h.call('bad'), /doesn't change that/);
+  assert.equal(spawned.length, 1, 'one helper for every request');
+  assert.equal(spawned[0].exe, 'powershell.exe');
+  assert.ok(spawned[0].args.includes('-NonInteractive'));
+  assert.deepEqual(spawned[0].args.slice(-2), ['-DataDir', 'C:\\Gel']);
+  assert.equal(spawned[0].opts.windowsHide, true);
+  h.stop();
+});
+
+test('a request that gets no answer times out, and a helper that stops is restarted next time', async () => {
+  const spawned = [];
+  const h = createHelper({ timeoutMs: 50, spawnImpl: fakeSpawn(req => (req.cmd === 'hang' ? undefined : { ok: true, result: 1 }), spawned) });
+  await assert.rejects(h.call('hang'), /took too long/);
+  const pending = h.call('hang', {}, { timeout: 5000 });
+  spawned[0].proc.stderr.write('Add-Type : compile error\n');
+  spawned[0].proc.emit('exit', 1);
+  await assert.rejects(pending, /compile error/);
+  assert.equal(await h.call('ping'), 1);
+  assert.equal(spawned.length, 2);
+  h.stop();
+});
+
+// ---------- The animated wallpaper windows ----------
+function fakeElectron() {
+  const made = [];
+  class FakeWin extends EventEmitter {
+    constructor(opts) {
+      super();
+      this.opts = opts;
+      this.destroyed = false;
+      this.shown = false;
+      this.scripts = [];
+      this.webContents = { setWindowOpenHandler: () => {}, on: () => {}, executeJavaScript: async js => { this.scripts.push(js); } };
+      made.push(this);
+    }
+    async loadFile(file, o) { this.file = file; this.hash = o.hash; }
+    getNativeWindowHandle() { const b = Buffer.alloc(8); b.writeBigUInt64LE(BigInt(0x10000 + made.indexOf(this))); return b; }
+    showInactive() { this.shown = true; }
+    isDestroyed() { return this.destroyed; }
+    destroy() { if (this.destroyed) return; this.destroyed = true; this.emit('closed'); }
+  }
+  const screen = new EventEmitter();
+  screen.getAllDisplays = () => [
+    { id: 1, bounds: { x: 0, y: 0, width: 1920, height: 1080 } },
+    { id: 2, bounds: { x: 1920, y: 0, width: 1920, height: 1080 } },
+  ];
+  screen.dipToScreenRect = (_w, r) => Object.assign({}, r);
+  return { BrowserWindow: FakeWin, screen, made };
+}
+
+test('the animated wallpaper opens one hidden window per screen and puts each behind the icons', async () => {
+  const { BrowserWindow, screen, made } = fakeElectron();
+  const calls = [];
+  const helper = { call: async (cmd, args) => { calls.push([cmd, args]); return cmd === 'attach' ? 'raised' : true; } };
+  const states = [];
+  const live = createLive({ BrowserWindow, screen, helper, appDir: '/gel', onChange: s => states.push(s) });
+  const st = await live.start({ image: '/data/gel-1-moving.png', effect: 'petals', bg: '2A1534', pauseCovered: true });
+  assert.deepEqual([st.running, st.screens, st.mode], [true, 2, 'raised']);
+  assert.equal(made.length, 2);
+  for (const w of made) {
+    assert.equal(w.opts.show, false, 'never flashes on top of your windows');
+    assert.equal(w.opts.skipTaskbar, true);
+    assert.equal(w.opts.focusable, false);
+    assert.equal(w.opts.webPreferences.sandbox, true);
+    assert.equal(w.opts.webPreferences.backgroundThrottling, false);
+    assert.ok(w.file.endsWith('src/desktop/live.html') || w.file.endsWith('src\\desktop\\live.html'));
+    assert.equal(w.shown, true);
+    const cfg = JSON.parse(decodeURIComponent(w.hash));
+    assert.match(cfg.img, /^file:\/\/.*gel-1-moving\.png\?v=\d+$/);
+    assert.equal(cfg.effect, 'petals');
+  }
+  assert.deepEqual(calls.filter(c => c[0] === 'attach').map(c => [c[1].hwnd, c[1].x, c[1].w]), [[0x10000, 0, 1920], [0x10001, 1920, 1920]]);
+  await live.stop();
+  assert.ok(made.every(w => w.destroyed));
+  assert.equal(live.state().on, false);
+  assert.equal(calls.filter(c => c[0] === 'refresh-wallpaper').length, 0, 'the newer desktop repaints itself');
+  assert.ok(states.length > 0);
+});
+
+test('if Windows closes the wallpaper (Explorer restarting), Gel puts it back', async () => {
+  const { BrowserWindow, screen, made } = fakeElectron();
+  const timers = [];
+  const helper = { call: async cmd => (cmd === 'attach' ? 'classic' : true) };
+  const live = createLive({ BrowserWindow, screen, helper, appDir: '/gel', setTimer: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimer: () => {} });
+  await live.start({ image: '/x.png', bg: '000000' });
+  made[0].destroy();
+  assert.equal(timers.length, 1);
+  assert.equal(live.state().running, true, 'the other screen keeps going');
+  await timers[0].fn();
+  assert.equal(made.filter(w => !w.destroyed).length, 2);
+  await live.stop();
+});
+
+test('when Windows refuses, Gel says why and keeps trying a few times', async () => {
+  const { BrowserWindow, screen } = fakeElectron();
+  const timers = [];
+  const helper = { call: async cmd => { if (cmd === 'attach') throw new Error("Gel couldn't find the layer behind your desktop icons"); return true; } };
+  const live = createLive({ BrowserWindow, screen, helper, appDir: '/gel', setTimer: (fn, ms) => { timers.push(ms); return timers.length; }, clearTimer: () => {} });
+  const st = await live.start({ image: '/x.png', bg: '000000' });
+  assert.equal(st.running, false);
+  assert.match(st.error, /layer behind your desktop icons/);
+  assert.equal(timers.length, 1);
+  await live.stop();
+});
+
+test('pausing reaches every screen, and a window filling a screen counts as covering it', async () => {
+  const { BrowserWindow, screen, made } = fakeElectron();
+  const helper = { call: async cmd => (cmd === 'attach' ? 'raised' : true) };
+  const live = createLive({ BrowserWindow, screen, helper, appDir: '/gel' });
+  await live.start({ image: '/x.png', bg: '000000', pauseCovered: true });
+  live.pause(true);
+  assert.ok(made.every(w => w.scripts.some(s => s.includes('pause(true)'))));
+  assert.equal(live.state().paused, true);
+  await live.stop();
+  const a = { x: 0, y: 0, width: 1920, height: 1080 };
+  assert.equal(overlaps(a, { left: 0, top: 0, right: 1920, bottom: 1080 }), true);
+  assert.equal(overlaps(a, { left: 1920, top: 0, right: 3840, bottom: 1080 }), false);
+  assert.equal(overlaps(a, { left: 0, top: 0, right: 900, bottom: 1080 }), false, 'a half-screen window leaves the wallpaper visible');
+  assert.equal(overlaps(a, null), false);
+});

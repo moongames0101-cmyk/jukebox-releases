@@ -1,0 +1,325 @@
+# Gel's desktop helper for Windows.
+#
+# Gel starts this hidden and talks to it one line at a time: each request is one line of JSON
+# ({"id":1,"cmd":"...","args":{...}}) and each answer is one line of JSON ({"id":1,"ok":true,"result":...}).
+#
+# It only touches your own settings (HKEY_CURRENT_USER), your wallpaper and Gel's own windows.
+# The registry keys and values it may read or change are listed in $Allowed below; anything else is refused.
+param([string]$DataDir = '')
+
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+[Console]::InputEncoding = New-Object System.Text.UTF8Encoding $false
+[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
+
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+
+public static class GelDesk {
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+  [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+  [StructLayout(LayoutKind.Sequential)] public struct MONITORINFO { public int cbSize; public RECT rcMonitor; public RECT rcWork; public uint dwFlags; }
+  public delegate bool EnumProc(IntPtr hwnd, IntPtr lParam);
+
+  [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool SystemParametersInfo(uint action, uint param, string value, uint flags);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr SendMessageTimeout(IntPtr hwnd, uint msg, UIntPtr wParam, string lParam, uint flags, uint timeout, out UIntPtr result);
+  [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW", SetLastError = true)] static extern IntPtr SendMessageTimeoutNum(IntPtr hwnd, uint msg, UIntPtr wParam, IntPtr lParam, uint flags, uint timeout, out UIntPtr result);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string cls, string title);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
+  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc proc, IntPtr lParam);
+  [DllImport("user32.dll", SetLastError = true)] static extern IntPtr SetParent(IntPtr child, IntPtr parent);
+  [DllImport("user32.dll", SetLastError = true)] static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int w, int h, uint flags);
+  [DllImport("user32.dll")] static extern bool ScreenToClient(IntPtr hwnd, ref POINT p);
+  [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] static extern IntPtr GetWindowLongPtr64(IntPtr hwnd, int index);
+  [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] static extern IntPtr SetWindowLongPtr64(IntPtr hwnd, int index, IntPtr value);
+  [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] static extern int GetWindowLong32(IntPtr hwnd, int index);
+  [DllImport("user32.dll", EntryPoint = "SetWindowLongW")] static extern int SetWindowLong32(IntPtr hwnd, int index, int value);
+  [DllImport("user32.dll")] static extern bool SetLayeredWindowAttributes(IntPtr hwnd, uint key, byte alpha, uint flags);
+  [DllImport("user32.dll")] static extern bool IsWindow(IntPtr hwnd);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr hwnd);
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out RECT r);
+  [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+  [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr mon, ref MONITORINFO info);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr hwnd, StringBuilder sb, int max);
+  [DllImport("user32.dll")] static extern IntPtr GetParent(IntPtr hwnd);
+  [DllImport("shell32.dll")] static extern int SHQueryUserNotificationState(out int state);
+
+  const uint SPI_SETDESKWALLPAPER = 0x14;
+  const uint SPIF_UPDATEINIFILE = 1, SPIF_SENDCHANGE = 2;
+  const uint WM_SETTINGCHANGE = 0x1A;
+  const uint SMTO_NORMAL = 0, SMTO_ABORTIFHUNG = 2;
+  const int GWL_STYLE = -16, GWL_EXSTYLE = -20;
+  const long WS_CHILD = 0x40000000L, WS_POPUP = 0x80000000L;
+  const long WS_EX_LAYERED = 0x80000L, WS_EX_NOREDIRECTIONBITMAP = 0x200000L;
+  const uint SWP_NOSIZE = 1, SWP_NOMOVE = 2, SWP_NOZORDER = 4, SWP_NOACTIVATE = 0x10;
+
+  static long GetLong(IntPtr h, int i) { return IntPtr.Size == 8 ? GetWindowLongPtr64(h, i).ToInt64() : GetWindowLong32(h, i); }
+  static void SetLong(IntPtr h, int i, long v) { if (IntPtr.Size == 8) SetWindowLongPtr64(h, i, new IntPtr(v)); else SetWindowLong32(h, i, unchecked((int)v)); }
+  static string ClassOf(IntPtr h) { StringBuilder sb = new StringBuilder(128); GetClassName(h, sb, 128); return sb.ToString(); }
+
+  public static bool SetWallpaper(string path) {
+    return SystemParametersInfo(SPI_SETDESKWALLPAPER, 0, path, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE);
+  }
+
+  // Repaints the desktop with the wallpaper Windows already has (clears the last frame of an animated one).
+  public static void RefreshWallpaper() {
+    SystemParametersInfo(SPI_SETDESKWALLPAPER, 0, null, SPIF_UPDATEINIFILE);
+  }
+
+  // Tells open windows and the taskbar that a setting changed, e.g. "ImmersiveColorSet" or "TraySettings".
+  public static bool Broadcast(string area) {
+    UIntPtr r;
+    return SendMessageTimeout(new IntPtr(0xffff), WM_SETTINGCHANGE, UIntPtr.Zero, area, SMTO_ABORTIFHUNG, 3000, out r) != IntPtr.Zero;
+  }
+
+  static IntPtr progman = IntPtr.Zero;
+  static bool raised = false;
+
+  // Finds the layer that sits behind the desktop icons. Windows 11 24H2 and newer keep it
+  // inside the "Program Manager" window ("raised desktop"); older versions keep it next to it.
+  static IntPtr FindWallpaperLayer() {
+    progman = FindWindow("Progman", null);
+    if (progman == IntPtr.Zero) return IntPtr.Zero;
+    raised = (GetLong(progman, GWL_EXSTYLE) & WS_EX_NOREDIRECTIONBITMAP) != 0;
+    UIntPtr r;
+    SendMessageTimeoutNum(progman, 0x052C, new UIntPtr(0xD), new IntPtr(1), SMTO_NORMAL, 1000, out r);
+    IntPtr worker = IntPtr.Zero;
+    if (raised) {
+      worker = FindWindowEx(progman, IntPtr.Zero, "WorkerW", null);
+    } else {
+      IntPtr found = IntPtr.Zero;
+      EnumWindows(delegate (IntPtr top, IntPtr p) {
+        if (FindWindowEx(top, IntPtr.Zero, "SHELLDLL_DefView", null) != IntPtr.Zero) {
+          IntPtr w = FindWindowEx(IntPtr.Zero, top, "WorkerW", null);
+          if (w != IntPtr.Zero) found = w;
+        }
+        return true;
+      }, IntPtr.Zero);
+      worker = found;
+      if (worker == IntPtr.Zero) worker = FindWindowEx(progman, IntPtr.Zero, "WorkerW", null);
+    }
+    return worker;
+  }
+
+  public static string DesktopMode() {
+    IntPtr worker = FindWallpaperLayer();
+    if (progman == IntPtr.Zero) return "none";
+    if (worker == IntPtr.Zero) return raised ? "raised-noworker" : "noworker";
+    return raised ? "raised" : "classic";
+  }
+
+  // Puts one of Gel's windows behind the desktop icons, covering the screen area x, y, w, h
+  // (in real screen pixels). Returns how it was done.
+  public static string Attach(long handle, int x, int y, int w, int h) {
+    IntPtr hwnd = new IntPtr(handle);
+    if (!IsWindow(hwnd)) throw new Exception("the wallpaper window closed before Gel could place it");
+    IntPtr worker = FindWallpaperLayer();
+    if (progman == IntPtr.Zero) throw new Exception("Windows' desktop isn't running (Explorer may be restarting)");
+    IntPtr parent;
+    string mode;
+    if (worker != IntPtr.Zero) {
+      if (SetParent(hwnd, worker) == IntPtr.Zero) throw new Exception("Windows wouldn't put the wallpaper behind your icons (error " + Marshal.GetLastWin32Error() + ")");
+      parent = worker;
+      mode = raised ? "raised" : "classic";
+    } else if (raised) {
+      // No WorkerW yet: hang it inside Program Manager, just under the icons.
+      IntPtr defView = FindWindowEx(progman, IntPtr.Zero, "SHELLDLL_DefView", null);
+      SetLong(hwnd, GWL_STYLE, (GetLong(hwnd, GWL_STYLE) | WS_CHILD) & ~WS_POPUP);
+      SetLong(hwnd, GWL_EXSTYLE, GetLong(hwnd, GWL_EXSTYLE) | WS_EX_LAYERED);
+      SetLayeredWindowAttributes(hwnd, 0, 255, 2);
+      if (SetParent(hwnd, progman) == IntPtr.Zero) throw new Exception("Windows wouldn't put the wallpaper behind your icons (error " + Marshal.GetLastWin32Error() + ")");
+      if (defView != IntPtr.Zero) SetWindowPos(hwnd, defView, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+      parent = progman;
+      mode = "raised-progman";
+    } else {
+      throw new Exception("Gel couldn't find the layer behind your desktop icons");
+    }
+    POINT pt; pt.X = x; pt.Y = y;
+    ScreenToClient(parent, ref pt);
+    SetWindowPos(hwnd, IntPtr.Zero, pt.X, pt.Y, w, h, SWP_NOACTIVATE | SWP_NOZORDER);
+    return mode;
+  }
+
+  public static bool IsAttached(long handle) {
+    IntPtr hwnd = new IntPtr(handle);
+    if (!IsWindow(hwnd)) return false;
+    string cls = ClassOf(GetParent(hwnd));
+    return cls == "WorkerW" || cls == "Progman";
+  }
+
+  // "1|l,t,r,b": whether a game or video is full screen, and the screen a maximised window covers.
+  public static string Covered() {
+    int st = 0;
+    try { SHQueryUserNotificationState(out st); } catch (Exception) { st = 0; }
+    bool full = st == 2 || st == 3 || st == 4;
+    string rect = "";
+    IntPtr fg = GetForegroundWindow();
+    if (fg != IntPtr.Zero && IsWindowVisible(fg)) {
+      string cls = ClassOf(fg);
+      if (cls != "Progman" && cls != "WorkerW" && cls != "Shell_TrayWnd" && cls != "Shell_SecondaryTrayWnd") {
+        IntPtr mon = MonitorFromWindow(fg, 2);
+        MONITORINFO mi = new MONITORINFO();
+        mi.cbSize = Marshal.SizeOf(typeof(MONITORINFO));
+        RECT wr;
+        if (GetMonitorInfo(mon, ref mi) && GetWindowRect(fg, out wr)) {
+          bool covers = IsZoomed(fg) || (wr.Left <= mi.rcMonitor.Left && wr.Top <= mi.rcMonitor.Top && wr.Right >= mi.rcMonitor.Right && wr.Bottom >= mi.rcMonitor.Bottom);
+          if (covers) rect = mi.rcMonitor.Left + "," + mi.rcMonitor.Top + "," + mi.rcMonitor.Right + "," + mi.rcMonitor.Bottom;
+        }
+      }
+    }
+    return (full ? "1" : "0") + "|" + rect;
+  }
+}
+'@
+
+# Registry values Gel may read and change, all under HKEY_CURRENT_USER.
+$Allowed = @{
+  'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' = @('AppsUseLightTheme', 'SystemUsesLightTheme', 'ColorPrevalence', 'EnableTransparency')
+  'HKCU:\Software\Microsoft\Windows\DWM' = @('AccentColor', 'ColorizationColor', 'ColorizationAfterglow', 'ColorPrevalence')
+  'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Accent' = @('AccentPalette', 'AccentColorMenu', 'StartColorMenu')
+  'HKCU:\Control Panel\Desktop' = @('WallPaper', 'WallpaperStyle', 'TileWallpaper', 'AutoColorization')
+  'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' = @('TaskbarAl')
+}
+
+function Assert-Allowed([string]$path, [string]$name) {
+  if (-not $Allowed.ContainsKey($path)) { throw "Gel doesn't change $path" }
+  if ($Allowed[$path] -notcontains $name) { throw "Gel doesn't change $name" }
+}
+
+function Get-RegValues($items) {
+  $out = New-Object System.Collections.ArrayList
+  foreach ($it in @($items)) {
+    Assert-Allowed $it.path $it.name
+    $kind = $null
+    $value = $null
+    $key = Get-Item -LiteralPath $it.path -ErrorAction SilentlyContinue
+    if ($key) {
+      $v = $key.GetValue($it.name, $null, 'DoNotExpandEnvironmentNames')
+      if ($null -ne $v) {
+        $kind = $key.GetValueKind($it.name).ToString()
+        if ($v -is [byte[]]) { $value = [Convert]::ToBase64String($v) } else { $value = $v }
+      }
+    }
+    $null = $out.Add(@{ path = $it.path; name = $it.name; kind = $kind; value = $value })
+  }
+  return ,$out.ToArray()
+}
+
+function Set-RegValues($items) {
+  foreach ($it in @($items)) {
+    Assert-Allowed $it.path $it.name
+    if ($null -eq $it.kind) {
+      Remove-ItemProperty -LiteralPath $it.path -Name $it.name -ErrorAction SilentlyContinue
+      continue
+    }
+    if (-not (Test-Path -LiteralPath $it.path)) { $null = New-Item -Path $it.path -Force }
+    switch ([string]$it.kind) {
+      'DWord' { $v = [int]$it.value }
+      'Binary' { $v = [Convert]::FromBase64String([string]$it.value) }
+      'String' { $v = [string]$it.value }
+      'ExpandString' { $v = [string]$it.value }
+      default { throw "Gel can't write $($it.kind) values" }
+    }
+    $null = New-ItemProperty -LiteralPath $it.path -Name $it.name -PropertyType ([string]$it.kind) -Value $v -Force
+  }
+  return $true
+}
+
+function Get-TranslucentTB {
+  $r = @{ installed = $false; running = $false; store = $false; family = $null; appId = $null; exe = $null; version = $null }
+  $pkg = $null
+  try { $pkg = Get-AppxPackage -Name '*TranslucentTB*' -ErrorAction SilentlyContinue | Select-Object -First 1 } catch { $pkg = $null }
+  if ($pkg) {
+    $r.installed = $true
+    $r.store = $true
+    $r.family = [string]$pkg.PackageFamilyName
+    $r.version = [string]$pkg.Version
+    try {
+      $m = Get-AppxPackageManifest $pkg
+      $r.appId = [string](@($m.Package.Applications.Application)[0].Id)
+    } catch { $r.appId = 'App' }
+  }
+  $proc = Get-Process -Name 'TranslucentTB' -ErrorAction SilentlyContinue | Select-Object -First 1
+  if ($proc) {
+    $r.running = $true
+    try { $r.exe = [string]$proc.Path } catch { $r.exe = $null }
+    if (-not $r.store -and $r.exe) { $r.installed = $true }
+  }
+  return $r
+}
+
+function Invoke-Gel([string]$cmd, $a) {
+  switch ($cmd) {
+    'ping' { return @{ pong = $true; dataDir = $DataDir; bits = [IntPtr]::Size * 8 } }
+    'reg-get' { return ,(Get-RegValues $a.items) }
+    'reg-set' { return (Set-RegValues $a.items) }
+    'broadcast' {
+      $area = [string]$a.area
+      if (@('ImmersiveColorSet', 'TraySettings', 'WindowsThemeElement', 'Policy') -notcontains $area) { throw "Unknown setting area $area" }
+      return [GelDesk]::Broadcast($area)
+    }
+    'set-wallpaper' {
+      $p = [string]$a.path
+      if ($p -notmatch '\.(png|jpe?g|jfif|bmp|gif|webp)$') { throw "That isn't a picture Windows can use as a wallpaper." }
+      if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { throw "The wallpaper file is missing." }
+      if (-not [GelDesk]::SetWallpaper($p)) { throw "Windows didn't take the new wallpaper." }
+      return $true
+    }
+    'clear-wallpaper' {
+      # A plain colour background: Windows has no picture at all
+      if (-not [GelDesk]::SetWallpaper('')) { throw "Windows didn't take the change." }
+      return $true
+    }
+    'refresh-wallpaper' { [GelDesk]::RefreshWallpaper(); return $true }
+    'desktop-mode' { return [GelDesk]::DesktopMode() }
+    'attach' { return [GelDesk]::Attach([long]$a.hwnd, [int]$a.x, [int]$a.y, [int]$a.w, [int]$a.h) }
+    'is-attached' { return [GelDesk]::IsAttached([long]$a.hwnd) }
+    'covered' {
+      $parts = [GelDesk]::Covered().Split('|')
+      $rect = $null
+      if ($parts[1]) { $n = $parts[1].Split(',') | ForEach-Object { [int]$_ }; $rect = @{ left = $n[0]; top = $n[1]; right = $n[2]; bottom = $n[3] } }
+      return @{ full = ($parts[0] -eq '1'); rect = $rect }
+    }
+    'ttb' { return (Get-TranslucentTB) }
+    'ttb-launch' {
+      $family = [string]$a.family
+      $appId = [string]$a.appId
+      $exe = [string]$a.exe
+      if ($family) {
+        if ($family -notmatch '^[\w.\-]+$' -or $appId -notmatch '^[\w.\-]+$') { throw "That doesn't look like TranslucentTB." }
+        Start-Process -FilePath 'explorer.exe' -ArgumentList "shell:AppsFolder\$family!$appId"
+        return $true
+      }
+      if ($exe -and (Split-Path -Leaf $exe) -eq 'TranslucentTB.exe' -and (Test-Path -LiteralPath $exe -PathType Leaf)) {
+        Start-Process -FilePath $exe
+        return $true
+      }
+      throw "Gel couldn't find TranslucentTB to open it."
+    }
+    default { throw "Unknown request $cmd" }
+  }
+}
+
+[Console]::Out.WriteLine('{"ready":true}')
+[Console]::Out.Flush()
+
+while ($true) {
+  $line = [Console]::In.ReadLine()
+  if ($null -eq $line) { break }
+  if (-not $line.Trim()) { continue }
+  $id = $null
+  try {
+    $req = $line | ConvertFrom-Json
+    $id = $req.id
+    $result = Invoke-Gel ([string]$req.cmd) $req.args
+    $answer = @{ id = $id; ok = $true; result = $result }
+  } catch {
+    $answer = @{ id = $id; ok = $false; error = $_.Exception.Message }
+  }
+  [Console]::Out.WriteLine(($answer | ConvertTo-Json -Compress -Depth 8))
+  [Console]::Out.Flush()
+}

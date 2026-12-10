@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src file: data:; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'">
+  <title>Gel animated wallpaper</title>
+  <link rel="stylesheet" href="live.css">
+</head>
+<body>
+  <!-- Gel's animated wallpaper: the picture Gel made, a slow glow, moving particles and a clock.
+       It sits behind your desktop icons; clicks go straight through to the desktop. -->
+  <img id="pic" alt="">
+  <div id="glow" aria-hidden="true"><i></i><i></i><i></i></div>
+  <div id="fx" aria-hidden="true"></div>
+  <div id="clock" hidden><b id="time"></b><span id="date"></span></div>
+  <script src="../lib/color.js"></script>
+  <script src="../lib/fx.js"></script>
+  <script src="live.js"></script>
+</body>
+</html>

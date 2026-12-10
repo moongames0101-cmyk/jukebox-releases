@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, shell, dialog, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, dialog, Menu, Tray, nativeImage, screen } = require('electron');
 const { spawn, execFile } = require('child_process');
 const fs = require('fs');
 const path = require('path');
@@ -6,6 +6,7 @@ const os = require('os');
 const { autoUpdater } = require('electron-updater');
 const { registerRoblox } = require('./roblox/ipc');
 const { registerYoutube } = require('./youtube/ipc');
+const { registerDesktop, BACKGROUND_ARG } = require('./desktop/ipc');
 
 const THEME_FOLDER = 'Gel';
 // Spicetify's own add-ons that Gel can switch on and off
@@ -368,6 +369,16 @@ const roblox = registerRoblox({ ipcMain, app, shell, getWin: () => win, appDir: 
 // ---------- YouTube ----------
 // The Gel for YouTube browser extension and its themes. See youtube/ipc.js.
 const youtube = registerYoutube({ ipcMain, app, shell, appDir: __dirname });
+// Started by Windows at sign-in only to bring the animated wallpaper back: no window until you open Gel.
+const BACKGROUND = process.argv.includes(BACKGROUND_ARG);
+// Used by the Windows build check only (desktop/selftest.js)
+const SELFTEST = process.argv.includes('--gel-desktop-selftest');
+const desktop = registerDesktop({
+  ipcMain, app, shell, screen, BrowserWindow, Tray, Menu, nativeImage,
+  getWin: () => win, appDir: __dirname,
+  openMain: () => showMainWindow(),
+  quit: () => app.quit(),
+});
 
 // ---------- Updates ----------
 // Gel checks the "gel" release on GitHub, downloads new versions in the background
@@ -446,28 +457,48 @@ function createWindow() {
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', e => e.preventDefault());
+  win.on('closed', () => { win = null; });
   win.loadFile(path.join(__dirname, 'src', 'index.html'));
+}
+
+function showMainWindow() {
+  if (!win || win.isDestroyed()) { createWindow(); return; }
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
 }
 
 // Only one Gel at a time: opening it again brings the existing window forward
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on('second-instance', () => {
-    if (!win) return;
-    if (win.isMinimized()) win.restore();
-    win.show();
-    win.focus();
-  });
+  app.on('second-instance', () => { if (app.isReady()) showMainWindow(); });
 }
 
 app.whenReady().then(() => {
   Menu.setApplicationMenu(null);
-  createWindow();
+  if (SELFTEST) {
+    require('./desktop/selftest').selftest({ app, BrowserWindow, screen, appDir: __dirname });
+    return;
+  }
+  const liveOn = desktop.start();
+  if (BACKGROUND && !liveOn) { app.quit(); return; }
+  if (!BACKGROUND) createWindow();
   setupUpdates();
   roblox.startWatching();
   youtube.refresh();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
 
-app.on('window-all-closed', () => { if (!IS_MAC) app.quit(); });
+// Closing Gel's window keeps it running only while the animated wallpaper is on (see the jelly by the clock).
+app.on('window-all-closed', () => { if (!IS_MAC && !SELFTEST && !desktop.keepsRunning()) app.quit(); });
+
+// Take the animated wallpaper down tidily so its last frame doesn't stay on the desktop.
+let desktopCleaned = false;
+app.on('will-quit', e => {
+  if (desktopCleaned || !desktop.needsCleanup()) return;
+  e.preventDefault();
+  desktopCleaned = true;
+  const done = () => app.quit();
+  Promise.race([desktop.shutdown(), new Promise(r => setTimeout(r, 3000))]).then(done, done);
+});

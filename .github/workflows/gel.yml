@@ -1,4 +1,4 @@
-# Builds Gel, the theme app for Spotify, Roblox and YouTube on Windows, and publishes it to the "gel" release.
+# Builds Gel, the theme app for Spotify, Roblox, YouTube and the Windows desktop, and publishes it to the "gel" release.
 #
 # Gel checks that release a few seconds after it opens (and every few hours), downloads
 # new versions in the background, and installs them when you restart it.
@@ -12,7 +12,8 @@ name: Gel (Windows app)
 
 on:
   push:
-    branches: [main]
+    # gel-check/... branches build and test everything on Windows without publishing
+    branches: [main, 'gel-check/**']
     paths:
       - 'gel/**'
       - '.github/workflows/gel.yml'
@@ -46,6 +47,12 @@ jobs:
 
       - name: Test
         run: npm test
+
+      - name: Check the desktop helper on Windows
+        run: node test/windows/desktop-check.js
+
+      - name: Check the animated wallpaper goes behind the desktop icons
+        run: node test/windows/run-selftest.js
 
       - name: Build the installer
         run: npx electron-builder --win nsis --x64 --publish never -c.extraMetadata.version=1.3.${{ github.run_number }}

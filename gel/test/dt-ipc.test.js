@@ -1,0 +1,321 @@
+const { test, beforeEach } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { registerDesktop, photoType } = require('../desktop/ipc');
+const S = require('../desktop/settings');
+
+const APP_DIR = path.join(__dirname, '..');
+const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(120, 7)]);
+const PNG2 = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(120, 9)]);
+
+let root, userData, appData, localAppData, handlers, sent, calls, registry, ttb, liveCalls, liveState, startup, opened, desktop;
+
+function write(file, content) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, content);
+}
+const call = (ch, ...args) => handlers[ch]({ sender: {} }, ...args);
+const named = cmd => calls.filter(c => c.cmd === cmd);
+const ttbFile = () => path.join(localAppData, 'Packages', 'Tb.Family_abc', 'RoamingState', 'settings.json');
+
+// A pretend Windows: a registry, a wallpaper and TranslucentTB, all in memory.
+function fakeHelper() {
+  return {
+    running: () => true,
+    stop: () => {},
+    call: async (cmd, args = {}) => {
+      calls.push({ cmd, args: JSON.parse(JSON.stringify(args)) });
+      switch (cmd) {
+        case 'reg-get': return args.items.map(it => Object.assign({ path: it.path, name: it.name }, registry[`${it.path}|${it.name}`] || { kind: null, value: null }));
+        case 'reg-set':
+          for (const it of args.items) {
+            if (it.kind == null) delete registry[`${it.path}|${it.name}`];
+            else registry[`${it.path}|${it.name}`] = { kind: it.kind, value: it.value };
+          }
+          return true;
+        case 'set-wallpaper':
+          registry[`${S.KEY.desktop}|WallPaper`] = { kind: 'String', value: args.path };
+          return true;
+        case 'clear-wallpaper':
+          registry[`${S.KEY.desktop}|WallPaper`] = { kind: 'String', value: '' };
+          return true;
+        case 'broadcast': case 'refresh-wallpaper': return true;
+        case 'desktop-mode': return 'raised';
+        case 'ttb': return Object.assign({}, ttb);
+        case 'ttb-launch': ttb.running = true; return true;
+        default: throw new Error(`unexpected ${cmd}`);
+      }
+    },
+  };
+}
+
+function fakeLive() {
+  return {
+    start: async cfg => { liveCalls.push(['start', cfg]); liveState = { on: true, running: true, screens: 2, mode: 'raised', error: null, paused: false }; return liveState; },
+    stop: async () => { liveCalls.push(['stop']); liveState = { on: false, running: false, screens: 0, mode: null, error: null, paused: false }; },
+    pause: on => { liveCalls.push(['pause', on]); liveState = Object.assign({}, liveState, { paused: on }); },
+    state: () => liveState,
+    wanted: () => liveState.on,
+  };
+}
+
+function register(extra = {}) {
+  handlers = {};
+  desktop = registerDesktop(Object.assign({
+    ipcMain: { handle: (ch, fn) => { handlers[ch] = fn; } },
+    app: {
+      getPath: () => userData,
+      getLoginItemSettings: () => ({ openAtLogin: startup }),
+      setLoginItemSettings: o => { startup = o.openAtLogin; },
+    },
+    shell: { openExternal: async url => { opened.push(url); } },
+    getWin: () => ({ isDestroyed: () => false, webContents: { send: (ch, msg) => sent.push([ch, msg]) } }),
+    appDir: APP_DIR,
+    platform: 'win32',
+    osRelease: '10.0.26100',
+    appData,
+    localAppData,
+    helper: fakeHelper(),
+    live: fakeLive(),
+    setTimer: () => 0,
+    clearTimer: () => {},
+  }, extra));
+}
+
+beforeEach(() => {
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'gel-desktop-'));
+  userData = path.join(root, 'userData');
+  appData = path.join(root, 'Roaming');
+  localAppData = path.join(root, 'Local');
+  write(path.join(appData, 'Microsoft', 'Windows', 'Themes', 'TranscodedWallpaper'), 'the old wallpaper');
+  write(path.join(root, 'Pictures', 'beach.jpg'), 'beach');
+  registry = {
+    [`${S.KEY.desktop}|WallPaper`]: { kind: 'String', value: path.join(root, 'Pictures', 'beach.jpg') },
+    [`${S.KEY.desktop}|WallpaperStyle`]: { kind: 'String', value: '6' },
+    [`${S.KEY.personalize}|AppsUseLightTheme`]: { kind: 'DWord', value: 1 },
+    [`${S.KEY.personalize}|SystemUsesLightTheme`]: { kind: 'DWord', value: 1 },
+    [`${S.KEY.accent}|AccentColorMenu`]: { kind: 'DWord', value: S.abgr('0078D4') },
+    [`${S.KEY.advanced}|TaskbarAl`]: { kind: 'DWord', value: 1 },
+  };
+  ttb = { installed: false, running: false, store: false, family: null, appId: null, exe: null };
+  calls = []; sent = []; liveCalls = []; opened = [];
+  liveState = { on: false, running: false, screens: 0, mode: null, error: null, paused: false };
+  startup = false;
+  register();
+});
+
+const reg = (key, name) => (registry[`${key}|${name}`] || {}).value;
+
+test('a still wallpaper is saved, set to fill the screen, and the old one is kept to put back', async () => {
+  const res = await call('desktop:apply', { name: 'Gel Glass', wallpaper: { still: PNG, motion: 'still' } });
+  assert.equal(res.ok, true, res.message);
+  assert.equal(res.message, '"Gel Glass" is on your desktop.');
+  const set = named('set-wallpaper')[0].args.path;
+  assert.ok(set.startsWith(path.join(userData, 'desktop', 'wallpaper')));
+  assert.deepEqual(fs.readFileSync(set), PNG);
+  assert.equal(reg(S.KEY.desktop, 'WallpaperStyle'), '10');
+  const orig = JSON.parse(fs.readFileSync(path.join(userData, 'desktop', 'original.json'), 'utf8'));
+  assert.equal(orig.wallpaper.values.find(v => v.name === 'WallpaperStyle').value, '6');
+  assert.equal(fs.readFileSync(orig.wallpaper.backup, 'utf8'), 'the old wallpaper');
+  assert.equal(liveCalls.length, 0);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(userData, 'desktop', 'live.json'), 'utf8')).on, false);
+
+  // Applying again keeps the first copy of how things were, not Gel's own values
+  await call('desktop:apply', { name: 'Again', wallpaper: { still: PNG2, motion: 'still' } });
+  assert.equal(named('reg-get').length, 1);
+  const orig2 = JSON.parse(fs.readFileSync(path.join(userData, 'desktop', 'original.json'), 'utf8'));
+  assert.equal(orig2.wallpaper.values.find(v => v.name === 'WallpaperStyle').value, '6');
+  assert.equal(fs.readdirSync(path.join(userData, 'desktop', 'wallpaper')).length, 2, 'old pictures are tidied up');
+});
+
+test('an animated wallpaper starts behind the icons with its own picture and settings', async () => {
+  const res = await call('desktop:apply', {
+    name: 'Sakura Moon',
+    wallpaper: { still: PNG, base: PNG2, motion: 'animated', live: { effect: 'petals', colors: ['FF8FB8'], glow: ['FF8FB8', 'C69BFF', 'DF95DB'], amount: 0.6, speed: 1.2, clock: true, bg: '2A1534' } },
+  });
+  assert.equal(res.ok, true, res.message);
+  assert.equal(res.message, '"Sakura Moon" is on your desktop.');
+  const [kind, cfg] = liveCalls.find(c => c[0] === 'start');
+  assert.equal(kind, 'start');
+  assert.deepEqual(fs.readFileSync(cfg.image), PNG2, 'the moving version has no frozen particles');
+  assert.equal(cfg.effect, 'petals');
+  assert.equal(cfg.clock, true);
+  const saved = JSON.parse(fs.readFileSync(path.join(userData, 'desktop', 'live.json'), 'utf8'));
+  assert.equal(saved.on, true);
+  assert.equal(saved.config.image, cfg.image);
+  assert.equal(desktop.keepsRunning(), true);
+});
+
+test('when Gel starts again it brings the animated wallpaper back', async () => {
+  await call('desktop:apply', { name: 'x', wallpaper: { still: PNG, base: PNG2, motion: 'animated', live: { effect: 'snow', colors: ['FFFFFF'] } } });
+  liveCalls = [];
+  register();
+  assert.equal(desktop.start(), true);
+  await new Promise(r => setImmediate(r));
+  assert.equal(liveCalls[0][0], 'start');
+});
+
+test('dark mode and the accent colour are written and Windows is told', async () => {
+  const res = await call('desktop:apply', { name: 'x', windows: { mode: 'dark', accent: 'FF5FA2', accentBars: false, accentTitles: true } });
+  assert.equal(res.ok, true, res.message);
+  assert.equal(reg(S.KEY.personalize, 'AppsUseLightTheme'), 0);
+  assert.equal(reg(S.KEY.accent, 'AccentColorMenu') >>> 0, S.abgr('FF5FA2') >>> 0);
+  assert.equal(reg(S.KEY.dwm, 'ColorPrevalence'), 1);
+  assert.deepEqual(named('broadcast').map(c => c.args.area), ['ImmersiveColorSet']);
+  assert.match(res.steps[0].message, /dark mode and your accent colour/);
+});
+
+test('taskbar icons move left, and Windows 10 is told it needs Windows 11', async () => {
+  const res = await call('desktop:apply', { name: 'x', taskbar: { glass: false, align: 'left' } });
+  assert.equal(res.ok, true, res.message);
+  assert.equal(reg(S.KEY.advanced, 'TaskbarAl'), 0);
+  assert.ok(named('broadcast').some(c => c.args.area === 'TraySettings'));
+  register({ osRelease: '10.0.19045' });
+  registry[`${S.KEY.advanced}|TaskbarAl`] = { kind: 'DWord', value: 1 };
+  const r10 = await call('desktop:apply', { name: 'x', taskbar: { glass: false, align: 'left' } });
+  assert.match(r10.steps.find(s => s.area === 'align').message, /needs Windows 11/);
+  assert.equal(reg(S.KEY.advanced, 'TaskbarAl'), 1);
+});
+
+test('the glass taskbar asks for TranslucentTB when it is missing', async () => {
+  const res = await call('desktop:apply', { name: 'x', taskbar: { glass: true, look: 'acrylic', color: '0C0A1A73', solid: '0C0A1A', maximised: 'keep' } });
+  assert.equal(res.ok, true, 'waiting is not a failure');
+  const step = res.steps.find(s => s.area === 'taskbar');
+  assert.deepEqual([step.waiting, step.need], [true, 'ttb-install']);
+  assert.match(res.message, /TranslucentTB/);
+  const st = await call('desktop:status');
+  assert.equal(st.waiting, 'ttb-install');
+  await call('desktop:ttb', 'get');
+  assert.match(opened[0], /^ms-windows-store:\/\/pdp\/\?ProductId=9PF4KZ2VN4W9$/);
+});
+
+test('a fresh TranslucentTB is opened so you can press Agree, and Gel never writes its settings first', async () => {
+  ttb = { installed: true, running: false, store: true, family: 'Tb.Family_abc', appId: 'App', exe: null };
+  const res = await call('desktop:apply', { name: 'x', taskbar: { glass: true, look: 'acrylic', color: '0C0A1A73', solid: '0C0A1A', maximised: 'keep' } });
+  const step = res.steps.find(s => s.area === 'taskbar');
+  assert.deepEqual([step.waiting, step.need], [true, 'ttb-agree']);
+  assert.deepEqual(named('ttb-launch')[0].args, { family: 'Tb.Family_abc', appId: 'App', exe: '' });
+  assert.equal(fs.existsSync(ttbFile()), false, "TranslucentTB's welcome and licence screen is left for you");
+  const orig = JSON.parse(fs.readFileSync(path.join(userData, 'desktop', 'original.json'), 'utf8'));
+  assert.deepEqual(orig.ttb, { existed: false, content: null, setUpByGel: true });
+});
+
+test('once TranslucentTB is set up, Gel writes its colours and keeps your own TranslucentTB settings', async () => {
+  ttb = { installed: true, running: true, store: true, family: 'Tb.Family_abc', appId: 'App', exe: null };
+  const mine = JSON.stringify({ hide_tray: true, desktop_appearance: { accent: 'clear', color: '#00000000' } });
+  write(ttbFile(), mine);
+  const res = await call('desktop:apply', { name: 'x', taskbar: { glass: true, look: 'blur', color: 'FF5FA266', solid: '0C0A1A', maximised: 'solid' } });
+  assert.equal(res.ok, true, res.message);
+  const now = JSON.parse(fs.readFileSync(ttbFile(), 'utf8'));
+  assert.equal(now.hide_tray, true);
+  assert.equal(now.desktop_appearance.accent, 'blur');
+  assert.equal(now.desktop_appearance.color, '#FF5FA266');
+  assert.equal(now.maximized_window_appearance.accent, 'opaque');
+  assert.equal(named('ttb-launch').length, 0, 'already running, so it just notices');
+  const orig = JSON.parse(fs.readFileSync(path.join(userData, 'desktop', 'original.json'), 'utf8'));
+  assert.deepEqual(orig.ttb, { existed: true, content: mine, setUpByGel: false });
+
+  // Turning glass off puts your own TranslucentTB settings back
+  await call('desktop:apply', { name: 'x', taskbar: { glass: false } });
+  assert.equal(fs.readFileSync(ttbFile(), 'utf8'), mine);
+});
+
+test('back to normal puts every value, the wallpaper and TranslucentTB back as they were', async () => {
+  ttb = { installed: true, running: true, store: true, family: 'Tb.Family_abc', appId: 'App', exe: null };
+  await call('desktop:apply', { name: 'x', taskbar: { glass: true, look: 'acrylic', color: '0C0A1A73', solid: '0C0A1A', maximised: 'keep' } });
+  write(ttbFile(), JSON.stringify({ language: 'en' }));
+  await call('desktop:apply', {
+    name: 'Gel Glass',
+    wallpaper: { still: PNG, base: PNG2, motion: 'animated', live: { effect: 'none' } },
+    windows: { mode: 'dark', accent: 'FF5FA2', accentBars: true, accentTitles: true },
+    taskbar: { glass: true, look: 'acrylic', color: '0C0A1A73', solid: '0C0A1A', maximised: 'keep', align: 'left' },
+  });
+  startup = true;
+  const res = await call('desktop:restore');
+  assert.equal(res.ok, true, res.message);
+  assert.equal(reg(S.KEY.desktop, 'WallPaper'), path.join(root, 'Pictures', 'beach.jpg'));
+  assert.equal(reg(S.KEY.desktop, 'WallpaperStyle'), '6');
+  assert.equal(reg(S.KEY.desktop, 'TileWallpaper'), undefined, 'a value that was missing is removed again');
+  assert.equal(reg(S.KEY.personalize, 'AppsUseLightTheme'), 1);
+  assert.equal(reg(S.KEY.accent, 'AccentColorMenu') >>> 0, S.abgr('0078D4') >>> 0);
+  assert.equal(reg(S.KEY.accent, 'AccentPalette'), undefined);
+  assert.equal(reg(S.KEY.dwm, 'ColorPrevalence'), undefined);
+  assert.equal(reg(S.KEY.advanced, 'TaskbarAl'), 1);
+  assert.equal(JSON.parse(fs.readFileSync(ttbFile(), 'utf8')).desktop_appearance.accent, 'normal', 'Gel set TranslucentTB up, so it goes back to the normal look');
+  assert.ok(liveCalls.some(c => c[0] === 'stop'));
+  assert.equal(startup, false);
+  assert.equal(fs.existsSync(path.join(userData, 'desktop', 'original.json')), false);
+  assert.match(res.message, /TranslucentTB is still installed/);
+});
+
+test('back to normal uses the saved copy when the old wallpaper file is gone, and handles a plain colour', async () => {
+  fs.unlinkSync(path.join(root, 'Pictures', 'beach.jpg'));
+  await call('desktop:apply', { name: 'x', wallpaper: { still: PNG, motion: 'still' } });
+  await call('desktop:restore');
+  assert.equal(reg(S.KEY.desktop, 'WallPaper'), path.join(userData, 'desktop', 'original-wallpaper.jpg'));
+
+  registry[`${S.KEY.desktop}|WallPaper`] = { kind: 'String', value: '' };
+  await call('desktop:apply', { name: 'x', wallpaper: { still: PNG, motion: 'still' } });
+  await call('desktop:restore');
+  assert.equal(named('clear-wallpaper').length, 1);
+});
+
+test('one part failing does not stop the others, and the message says which', async () => {
+  const h = fakeHelper();
+  const real = h.call;
+  h.call = async (cmd, args) => { if (cmd === 'set-wallpaper') throw new Error("Windows didn't take the new wallpaper."); return real(cmd, args); };
+  register({ helper: h });
+  const res = await call('desktop:apply', { name: 'x', wallpaper: { still: PNG, motion: 'still' }, windows: { mode: 'dark' } });
+  assert.equal(res.ok, false);
+  assert.match(res.message, /^Wallpaper: Windows didn't take the new wallpaper\.$/);
+  assert.equal(reg(S.KEY.personalize, 'AppsUseLightTheme'), 0, 'the colours still changed');
+});
+
+test('outside Windows nothing is touched', async () => {
+  register({ platform: 'linux' });
+  const res = await call('desktop:apply', { name: 'x', wallpaper: { still: PNG, motion: 'still' } });
+  assert.equal(res.preview, true);
+  assert.equal(calls.length, 0);
+  assert.equal(fs.existsSync(path.join(userData, 'desktop')), false);
+  const st = await call('desktop:status');
+  assert.equal(st.windows, false);
+});
+
+test('your own pictures are checked, stored once and read back by id only', async () => {
+  const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(50, 1)]);
+  assert.equal(photoType(jpg), 'jpg');
+  assert.equal(photoType(PNG), 'png');
+  assert.equal(photoType(Buffer.from('RIFF0000WEBPVP8 ')), 'webp');
+  assert.equal(photoType(Buffer.from('GIF89a......')), 'gif');
+  assert.equal(photoType(Buffer.from('<svg></svg>')), null);
+  const a = await call('desktop:save-photo', { name: 'me.jpg', bytes: jpg });
+  assert.equal(a.ok, true);
+  assert.match(a.id, /^mine:[0-9a-f]{40}\.jpg$/);
+  const b = await call('desktop:save-photo', { name: 'again.jpg', bytes: jpg });
+  assert.equal(b.id, a.id);
+  const data = await call('desktop:photo-data', a.id);
+  assert.deepEqual([data.ok, data.mime, Buffer.from(data.bytes).equals(jpg)], [true, 'image/jpeg', true]);
+  assert.equal((await call('desktop:photo-data', 'mine:../../secrets.jpg')).ok, false);
+  assert.equal((await call('desktop:save-photo', { bytes: Buffer.from('#!/bin/sh') })).ok, false);
+});
+
+test('the animated wallpaper can be paused and turned off from Gel', async () => {
+  await call('desktop:apply', { name: 'x', wallpaper: { still: PNG, base: PNG2, motion: 'animated', live: { effect: 'stars' } } });
+  await call('desktop:startup', true);
+  assert.equal(startup, true);
+  const paused = await call('desktop:live', 'pause');
+  assert.equal(paused.state.paused, true);
+  const off = await call('desktop:live', 'off');
+  assert.equal(off.state.on, false);
+  assert.equal(startup, false, 'nothing to start with Windows any more');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(userData, 'desktop', 'live.json'), 'utf8')).on, false);
+  assert.equal(desktop.keepsRunning(), false);
+});
+
+test('only known Windows settings pages can be opened', async () => {
+  assert.equal((await call('desktop:open-settings', 'colours')).ok, true);
+  assert.equal(opened.pop(), 'ms-settings:colors');
+  assert.equal((await call('desktop:open-settings', 'file:///C:/Windows/System32/cmd.exe')).ok, false);
+});

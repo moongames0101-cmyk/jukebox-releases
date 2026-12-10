@@ -144,11 +144,12 @@
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(placeInk);
 
   // Which app Gel is theming. Roblox tabs start with "rbx-" and live in roblox.js;
-  // YouTube tabs start with "yt-" and live in youtube.js.
-  const APPS = ['spotify', 'roblox', 'youtube'];
-  const appOf = tab => (String(tab).startsWith('rbx-') ? 'roblox' : String(tab).startsWith('yt-') ? 'youtube' : 'spotify');
-  const lastTab = { spotify: 'themes', roblox: 'rbx-themes', youtube: 'yt-themes' };
-  const SETUP_TAB = { spotify: 'setup', roblox: 'rbx-setup', youtube: 'yt-setup' };
+  // YouTube tabs start with "yt-" and live in youtube.js; Desktop tabs start with "dt-" and live in desktop.js.
+  const APPS = ['spotify', 'roblox', 'youtube', 'desktop'];
+  const PREFIX = { 'rbx-': 'roblox', 'yt-': 'youtube', 'dt-': 'desktop' };
+  const appOf = tab => { const p = Object.keys(PREFIX).find(x => String(tab).startsWith(x)); return p ? PREFIX[p] : 'spotify'; };
+  const lastTab = { spotify: 'themes', roblox: 'rbx-themes', youtube: 'yt-themes', desktop: 'dt-themes' };
+  const SETUP_TAB = { spotify: 'setup', roblox: 'rbx-setup', youtube: 'yt-setup', desktop: 'dt-setup' };
   let currentApp = APPS.includes(loadJSON('gel.v1.app', 'spotify')) ? loadJSON('gel.v1.app', 'spotify') : 'spotify';
   document.body.dataset.app = currentApp;
 

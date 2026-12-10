@@ -10,5 +10,5 @@ test('Gel installs as plain files, not an app.asar archive', () => {
 });
 
 test('the installer includes every part of Gel', () => {
-  for (const f of ['main.js', 'preload.js', 'src/**/*', 'roblox/**/*', 'youtube/**/*']) assert.ok(pkg.build.files.includes(f), f);
+  for (const f of ['main.js', 'preload.js', 'src/**/*', 'roblox/**/*', 'youtube/**/*', 'desktop/**/*']) assert.ok(pkg.build.files.includes(f), f);
 });

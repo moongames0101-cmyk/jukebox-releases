@@ -1,0 +1,703 @@
+// Gel's Desktop side: a wallpaper painted in your theme (still or animated), a glass taskbar,
+// and Windows' own dark mode and accent colour. The main process does the Windows work
+// (desktop/ipc.js); this file is the window.
+(function () {
+  const ui = window.Gel && window.Gel.ui;
+  if (!ui) return;
+  const { toast, react, escapeHtml } = ui;
+  const C = window.Gel.color;
+  const D = window.Gel.desktop;
+  const S = window.Gel.scenes;
+  const FX = window.Gel.fx;
+  const api = window.desktopApi || mockApi();
+  const $ = sel => document.querySelector(sel);
+  const $$ = sel => Array.from(document.querySelectorAll(sel));
+  const hex = h => '#' + h;
+
+  // ---------- State ----------
+  const loadJSON = (key, fallback) => {
+    try { const v = JSON.parse(localStorage.getItem(key)); return v == null ? fallback : v; } catch (_) { return fallback; }
+  };
+  const state = {
+    theme: D.sanitizeTheme(loadJSON('gel.dt.current', null) || D.fromPreset(D.THEMES[0])),
+    settings: D.sanitizeSettings(loadJSON('gel.dt.settings', null)),
+    saved: (loadJSON('gel.dt.saved', []) || []).map(s => Object.assign(D.sanitizeTheme(s), { id: s.id })).filter(s => s.id),
+    status: null,
+    applying: false,
+    photos: {},
+    opened: false,
+  };
+  if (!loadJSON('gel.dt.current', null)) state.theme = D.fromPreset(D.THEMES[0]);
+
+  let persistTimer = null;
+  function persist() {
+    clearTimeout(persistTimer);
+    persistTimer = setTimeout(() => {
+      try {
+        localStorage.setItem('gel.dt.current', JSON.stringify(state.theme));
+        localStorage.setItem('gel.dt.settings', JSON.stringify(state.settings));
+      } catch (_) { /* not important */ }
+    }, 200);
+  }
+  function persistSaved() {
+    try { localStorage.setItem('gel.dt.saved', JSON.stringify(state.saved)); } catch (_) { toast('Gel ran out of room to save more themes.', true); }
+  }
+
+  // ---------- Your own pictures ----------
+  function photoImage(id) {
+    if (!id) return Promise.resolve(null);
+    if (!state.photos[id]) {
+      state.photos[id] = api.photoData(id).then(res => {
+        if (!res || !res.ok) return null;
+        const img = new Image();
+        img.src = URL.createObjectURL(new Blob([res.bytes], { type: res.mime }));
+        return img.decode().then(() => img).catch(() => null);
+      }).catch(() => null);
+    }
+    return state.photos[id];
+  }
+  const loadedPhoto = {};
+  function photoNow(id, then) {
+    if (!id) return null;
+    if (loadedPhoto[id]) return loadedPhoto[id];
+    photoImage(id).then(img => { if (img) { loadedPhoto[id] = img; if (then) then(); } });
+    return null;
+  }
+
+  // ---------- Painting ----------
+  let fontsReady = null;
+  const ensureFonts = () => {
+    if (!fontsReady) fontsReady = document.fonts ? document.fonts.load('800 64px "Gel Display"').catch(() => {}) : Promise.resolve();
+    return fontsReady;
+  };
+
+  function paintOpts(th, particles) {
+    const w = state.settings.wallpaper;
+    return { particles, amount: w.amount, words: w.words, photo: photoNow(th.photo, schedulePaint), photoTint: w.photoTint };
+  }
+
+  function sizeCanvas(canvas, el) {
+    const r = el.getBoundingClientRect();
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const w = Math.max(160, Math.round(r.width * dpr)), h = Math.max(90, Math.round(r.height * dpr));
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  }
+
+  // ---------- Theme cards ----------
+  const taskbarRgba = (th, st) => {
+    const plan = D.taskbarPlan(th, st);
+    const c = C.hexToRgb(plan.color.slice(0, 6));
+    const a = st.taskbar.glass ? parseInt(plan.color.slice(6), 16) / 255 : 0.85;
+    return st.taskbar.glass ? `rgba(${c.r},${c.g},${c.b},${a.toFixed(2)})` : (D.isLight(th.colors) ? 'rgba(240,240,244,.9)' : 'rgba(28,28,32,.9)');
+  };
+
+  function cardHtml(th, attr, pressed, small) {
+    return `<button class="chip dt-chip" ${attr} aria-pressed="${pressed}" title="${escapeHtml(small)}" style="--c-accent:${hex(th.colors.accent)}">
+        <span class="dt-card"><canvas width="320" height="180"></canvas><span class="dt-card-bar" style="background:${taskbarRgba(th, state.settings)}"><i></i><i style="background:${hex(th.colors.accent)}"></i><i></i><i></i></span></span>
+        <span class="chip-label"><span class="chip-name">${escapeHtml(th.name)}</span><small>${escapeHtml(small)}</small></span>
+      </button>`;
+  }
+  function paintCards(root, list) {
+    root.querySelectorAll('.dt-card canvas').forEach((cv, i) => {
+      const th = list[i];
+      if (!th) return;
+      S.paint(cv, th, { particles: th.effect !== 'none', amount: 0.5, photo: photoNow(th.photo, () => paintCards(root, list)), photoTint: state.settings.wallpaper.photoTint });
+    });
+  }
+
+  function renderGallery() {
+    const sel = state.theme.savedId || state.theme.presetId;
+    const groups = D.GROUPS.map(g => {
+      const list = D.THEMES.filter(p => p.group === g.id);
+      return `<h3 class="group-title">${escapeHtml(g.name)}</h3>
+        <div class="swatchbook" data-dt-group="${g.id}">${list.map(p => cardHtml(D.fromPreset(p), `data-dt-preset="${p.id}"`, !state.theme.savedId && sel === p.id, p.blurb)).join('')}</div>`;
+    }).join('');
+    $('#dtGallery').innerHTML = groups;
+    D.GROUPS.forEach(g => paintCards($(`[data-dt-group="${g.id}"]`), D.THEMES.filter(p => p.group === g.id).map(D.fromPreset)));
+    $('#dtSaved').innerHTML = state.saved.map(s => `<div class="chip-wrap">
+        ${cardHtml(s, `data-dt-saved="${s.id}"`, state.theme.savedId === s.id, sceneName(s.scene))}
+        <button class="chip-delete" data-dt-delete="${s.id}" aria-label="Delete ${escapeHtml(s.name)}"><svg><use href="#i-x"/></svg></button>
+      </div>`).join('');
+    paintCards($('#dtSaved'), state.saved);
+    $('#dtSavedEmpty').hidden = state.saved.length > 0;
+  }
+  const sceneName = id => (D.SCENES.find(s => s.id === id) || D.SCENES[0]).name;
+
+  // ---------- Wallpaper tab ----------
+  function renderScenes() {
+    const th = state.theme;
+    $('#dtScenes').innerHTML = D.SCENES.map(sc => `<button class="dt-scene" role="radio" aria-checked="${th.scene === sc.id}" data-dt-scene="${sc.id}" title="${escapeHtml(sc.blurb)}">
+        <canvas width="224" height="126"></canvas><span>${escapeHtml(sc.name)}</span>
+      </button>`).join('');
+    paintScenes();
+  }
+  let sceneTimer = null;
+  function paintScenes() {
+    clearTimeout(sceneTimer);
+    sceneTimer = setTimeout(() => {
+      const th = state.theme;
+      $$('#dtScenes .dt-scene').forEach(b => {
+        const sc = b.dataset.dtScene;
+        const cv = b.querySelector('canvas');
+        if (sc === 'photo' && !th.photo) {
+          const ctx = cv.getContext('2d');
+          ctx.fillStyle = 'rgba(255,255,255,.05)';
+          ctx.clearRect(0, 0, cv.width, cv.height);
+          ctx.fillRect(0, 0, cv.width, cv.height);
+          ctx.fillStyle = 'rgba(255,255,255,.55)';
+          ctx.font = '600 40px "Gel Sans", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('+', cv.width / 2, cv.height / 2);
+          return;
+        }
+        S.paint(cv, Object.assign({}, th, { scene: sc, mascot: false }), { particles: false, photo: photoNow(th.photo, paintScenes), photoTint: state.settings.wallpaper.photoTint });
+      });
+    }, 60);
+  }
+
+  function renderFxPills() {
+    const names = Object.fromEntries(FX.EFFECTS.map(e => [e.id, e.name]));
+    $('#dtFx').innerHTML = D.EFFECTS.map(id => `<button class="dt-pill" role="radio" aria-checked="${state.theme.effect === id}" data-dt-fx="${id}">${escapeHtml(names[id] || id)}</button>`).join('');
+  }
+
+  function renderWallpaperControls() {
+    const w = state.settings.wallpaper;
+    const th = state.theme;
+    $('#dtWallOn').checked = w.on;
+    $('#dtWallBits').classList.toggle('dimmed', !w.on);
+    $$('[data-dt-motion]').forEach(b => b.setAttribute('aria-checked', String(b.dataset.dtMotion === w.motion)));
+    const animated = w.motion === 'animated';
+    $$('[data-dt-anim]').forEach(el => { el.hidden = !animated; });
+    $('#dtMotionHelp').textContent = animated
+      ? 'Particles drift, the glow moves slowly and a clock can tick, behind your desktop icons. It runs while Gel is open (Gel can start with Windows), and pauses behind games.'
+      : 'A picture painted at your screen’s size. It stays even when Gel is closed.';
+    $('#dtAmount').value = w.amount;
+    $('#dtAmountOut').textContent = `${Math.round(w.amount * 100)}%`;
+    $('#dtSpeed').value = w.speed;
+    $('#dtSpeedOut').textContent = `${w.speed.toFixed(1)}×`;
+    if (document.activeElement !== $('#dtWords')) $('#dtWords').value = w.words;
+    $('#dtEmblem').checked = !!th.emblem;
+    $('#dtMascot').checked = th.mascot;
+    $('#dtClock').checked = w.clock;
+    $('#dtPause').checked = w.pauseCovered;
+    $('#dtStartup').checked = w.startup;
+    $('#dtPhotoWrap').hidden = th.scene !== 'photo';
+    $('#dtTintWrap').hidden = th.scene !== 'photo';
+    $('#dtTint').value = w.photoTint;
+    $('#dtTintOut').textContent = `${Math.round(w.photoTint * 100)}%`;
+    const thumb = $('#dtPhotoThumb');
+    const img = photoNow(th.photo, renderWallpaperControls);
+    thumb.style.backgroundImage = img ? `url("${img.src}")` : '';
+    const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    $('#dtReduceNote').hidden = !(animated && reduce);
+    $$('#dtFx [data-dt-fx]').forEach(b => b.setAttribute('aria-checked', String(b.dataset.dtFx === th.effect)));
+    $$('#dtScenes [data-dt-scene]').forEach(b => b.setAttribute('aria-checked', String(b.dataset.dtScene === th.scene)));
+  }
+
+  // ---------- Taskbar tab ----------
+  function renderTaskbarControls() {
+    const t = state.settings.taskbar;
+    $('#dtGlass').checked = t.glass;
+    $('#dtGlassBits').classList.toggle('dimmed', !t.glass);
+    $$('[data-dt-look]').forEach(b => b.setAttribute('aria-checked', String(b.dataset.dtLook === t.look)));
+    $$('[data-dt-tint]').forEach(b => {
+      b.setAttribute('aria-checked', String(b.dataset.dtTint === t.tint));
+      const dot = b.querySelector('i');
+      if (dot) dot.style.background = hex(state.theme.colors[b.dataset.dtTint]);
+    });
+    $('#dtStrength').value = t.strength;
+    $('#dtStrengthOut').textContent = `${Math.round(t.strength * 100)}%`;
+    $('#dtStrengthField').hidden = t.look === 'opaque';
+    $$('[data-dt-max]').forEach(b => b.setAttribute('aria-checked', String(b.dataset.dtMax === t.maximised)));
+    $$('[data-dt-align]').forEach(b => b.setAttribute('aria-checked', String(b.dataset.dtAlign === t.align)));
+    const s = state.status;
+    $('#dtAlignHelp').textContent = s && s.windows && !s.win11
+      ? 'Moving the icons needs Windows 11. On Windows 10 they stay on the left.'
+      : 'Where the Start button and your apps sit on the taskbar.';
+    const ttb = s && s.ttb;
+    const note = $('#dtTtbNote');
+    if (t.glass && s && s.windows && ttb && !ttb.installed) {
+      note.hidden = false;
+      note.innerHTML = 'The glass taskbar uses <b>TranslucentTB</b>, a free app from the Microsoft Store. <button class="link" data-dt-act="ttb-get">Get TranslucentTB</button>, then press Apply and Gel sets it up in your colours.';
+    } else note.hidden = true;
+  }
+
+  // ---------- Colours tab ----------
+  function renderColourControls() {
+    const k = state.theme.colors;
+    $$('[data-dt-seed]').forEach(inp => {
+      const v = hex(k[inp.dataset.dtSeed]);
+      if (inp.value.toUpperCase() !== v.toUpperCase()) inp.value = v;
+      inp.closest('.seed-swatch').style.background = v;
+    });
+    const w = state.settings.windows;
+    $$('[data-dt-mode]').forEach(b => b.setAttribute('aria-checked', String(b.dataset.dtMode === w.mode)));
+    $$('[data-dt-accent]').forEach(b => b.setAttribute('aria-checked', String(b.dataset.dtAccent === w.accent)));
+    $('#dtCustomWrap').hidden = w.accent !== 'custom';
+    $('#dtCustom').value = hex(w.custom);
+    $('#dtCustomWrap .seed-swatch').style.background = hex(w.custom);
+    $('#dtAccentToggles').classList.toggle('dimmed', w.accent === 'keep');
+    $('#dtAccentBars').checked = w.accentBars;
+    $('#dtAccentTitles').checked = w.accentTitles;
+    $('#dtAccentBars').disabled = $('#dtAccentTitles').disabled = w.accent === 'keep';
+  }
+
+  // ---------- The pretend desktop ----------
+  let fxEngine = null;
+  let fxKey = '';
+  let paintQueued = false;
+  function schedulePaint() {
+    if (paintQueued) return;
+    paintQueued = true;
+    requestAnimationFrame(() => { paintQueued = false; paintPreview(); });
+  }
+
+  function paintPreview() {
+    if (ui.getApp() !== 'desktop') return;
+    const th = state.theme;
+    const st = state.settings;
+    const screen = $('#dtScreen');
+    const canvas = $('#dtCanvas');
+    sizeCanvas(canvas, screen);
+    const animated = st.wallpaper.on && st.wallpaper.motion === 'animated';
+    if (st.wallpaper.on) S.paint(canvas, th, paintOpts(th, !animated));
+    else {
+      const ctx = canvas.getContext('2d');
+      const g = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
+      g.addColorStop(0, '#1d3a6b'); g.addColorStop(1, '#0d1b33');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
+    screen.classList.toggle('animated', animated);
+    const glows = [th.colors.accent, th.colors.accent2, C.mix(th.colors.accent, th.colors.accent2, 0.5)];
+    $$('#dtGlow i').forEach((el, i) => { el.style.background = `radial-gradient(closest-side, ${hex(glows[i])}, transparent)`; });
+    screen.classList.toggle('light-theme', D.isLight(th.colors));
+    const key = animated ? JSON.stringify([th.effect, th.colors, st.wallpaper.amount, st.wallpaper.speed]) : '';
+    if (key !== fxKey) {
+      fxKey = key;
+      if (fxEngine) { fxEngine.destroy(); fxEngine = null; }
+      if (animated && th.effect !== 'none') {
+        fxEngine = FX.gelFxEngine($('#dtFxLayer'), { effect: th.effect, amount: st.wallpaper.amount, speed: st.wallpaper.speed, colors: D.particleColors(th.effect, th.colors).map(hex) });
+      }
+    }
+    const clock = $('#dtMockClock');
+    clock.hidden = !(animated && st.wallpaper.clock);
+    clock.style.setProperty('--ink', hex(th.colors.ink));
+    clock.style.setProperty('--glow', hex(th.colors.accent));
+    renderMock();
+  }
+
+  function renderMock() {
+    const th = state.theme;
+    const st = state.settings;
+    const k = th.colors;
+    const tb = $('#dtTaskbar');
+    const plan = D.taskbarPlan(th, st);
+    const winPlan = D.windowsPlan(th, st);
+    const mode = winPlan && winPlan.mode ? winPlan.mode : 'dark';
+    const accent = winPlan && winPlan.accent ? winPlan.accent : '4CC2FF';
+    const shown = st.taskbar.glass;
+    tb.dataset.look = shown ? plan.look : 'windows';
+    tb.dataset.mode = mode;
+    tb.style.setProperty('--tb', shown ? taskbarRgba(th, st) : '');
+    tb.style.setProperty('--acc', hex(accent));
+    tb.classList.toggle('accent-bars', !!(winPlan && winPlan.accentBars && mode === 'dark' && !shown));
+    const align = st.taskbar.align === 'keep' ? 'center' : st.taskbar.align;
+    $('#dtTbApps').dataset.align = align;
+    const win = $('#dtWin');
+    win.dataset.mode = mode;
+    // Windows shows a lighter version of the accent in dark mode and a darker one in light mode
+    const shown2 = mode === 'dark' ? C.mix(accent, 'FFFFFF', 0.25) : C.mix(accent, '000000', 0.12);
+    win.style.setProperty('--acc', hex(shown2));
+    win.style.setProperty('--acc-ink', C.luminance(shown2) > 0.4 ? '#000' : '#fff');
+    win.classList.toggle('accent-title', !!(winPlan && winPlan.accentTitles));
+    if (document.activeElement !== $('#dtName')) $('#dtName').value = th.name;
+    $('#dtBadge').innerHTML = st.wallpaper.on
+      ? (st.wallpaper.motion === 'animated' ? '<b>Animated</b> wallpaper' : '<b>Still</b> wallpaper')
+      : 'Wallpaper unchanged';
+    if (ui.getApp() === 'desktop') {
+      document.documentElement.style.setProperty('--amb-a', hex(k.accent));
+      document.documentElement.style.setProperty('--amb-b', hex(k.accent2));
+    }
+  }
+
+  function tickMockClock() {
+    const now = new Date();
+    const t = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(now);
+    $('#dtTbTime').textContent = t;
+    $('#dtMockClock b').textContent = t;
+    $('#dtMockClock span').textContent = new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long' }).format(now);
+  }
+
+  function renderAll() {
+    renderGallery();
+    renderScenes();
+    renderFxPills();
+    renderWallpaperControls();
+    renderTaskbarControls();
+    renderColourControls();
+    paintPreview();
+  }
+  // Changes that don't need the gallery repainted
+  function renderControls() {
+    renderWallpaperControls();
+    renderTaskbarControls();
+    renderColourControls();
+    schedulePaint();
+  }
+
+  // ---------- Changing the theme ----------
+  function changed() {
+    persist();
+    renderControls();
+  }
+  function loadTheme(th) {
+    state.theme = D.sanitizeTheme(th);
+    persist();
+    renderGallery();
+    renderScenes();
+    renderControls();
+    react('happy');
+  }
+
+  $('#dtGallery').addEventListener('click', e => {
+    const b = e.target.closest('[data-dt-preset]');
+    if (b) loadTheme(D.fromPreset(D.presetOf(b.dataset.dtPreset)));
+  });
+  $('#dtSaved').addEventListener('click', e => {
+    const del = e.target.closest('[data-dt-delete]');
+    if (del) {
+      const s = state.saved.find(x => x.id === del.dataset.dtDelete);
+      if (!s || !window.confirm(`Delete "${s.name}" from My desktop themes?`)) return;
+      state.saved = state.saved.filter(x => x.id !== s.id);
+      if (state.theme.savedId === s.id) state.theme.savedId = null;
+      persistSaved(); persist(); renderGallery();
+      toast(`Deleted "${s.name}"`);
+      return;
+    }
+    const b = e.target.closest('[data-dt-saved]');
+    if (!b) return;
+    const s = state.saved.find(x => x.id === b.dataset.dtSaved);
+    if (s) loadTheme(Object.assign({}, s, { savedId: s.id }));
+  });
+
+  function matchSpotify() {
+    const sp = ui.getSpotifyTheme && ui.getSpotifyTheme();
+    const th = D.fromSpotify(sp);
+    if (!th) { toast("Gel couldn't read your Spotify theme.", true); return; }
+    loadTheme(th);
+    toast(`Matched "${sp.name}" from your Spotify themes`);
+  }
+  $('#dtMatchSpotify').addEventListener('click', matchSpotify);
+  $('#dtMatchSpotify2').addEventListener('click', matchSpotify);
+
+  $('#dtName').addEventListener('input', e => {
+    state.theme.name = e.target.value.trim() || 'My desktop';
+    persist();
+  });
+  $('#dtName').addEventListener('change', renderGallery);
+
+  // Wallpaper tab
+  $('#dtWallOn').addEventListener('change', e => { state.settings.wallpaper.on = e.target.checked; changed(); });
+  $$('[data-dt-motion]').forEach(b => b.addEventListener('click', () => { state.settings.wallpaper.motion = b.dataset.dtMotion; changed(); }));
+  $('#dtScenes').addEventListener('click', e => {
+    const b = e.target.closest('[data-dt-scene]');
+    if (!b) return;
+    state.theme.scene = b.dataset.dtScene;
+    if (state.theme.scene === 'photo' && !state.theme.photo) $('#dtPhotoInput').click();
+    changed();
+  });
+  $('#dtFx').addEventListener('click', e => {
+    const b = e.target.closest('[data-dt-fx]');
+    if (!b) return;
+    state.theme.effect = b.dataset.dtFx;
+    changed();
+  });
+  $('#dtAmount').addEventListener('input', e => { state.settings.wallpaper.amount = Number(e.target.value); changed(); });
+  $('#dtSpeed').addEventListener('input', e => { state.settings.wallpaper.speed = Number(e.target.value); changed(); });
+  $('#dtWords').addEventListener('input', e => { state.settings.wallpaper.words = e.target.value.slice(0, 32); changed(); });
+  $('#dtEmblem').addEventListener('change', e => {
+    const p = D.presetOf(state.theme.presetId);
+    state.theme.emblem = e.target.checked ? (p && p.emblem) || 'gel' : null;
+    changed();
+  });
+  $('#dtMascot').addEventListener('change', e => { state.theme.mascot = e.target.checked; changed(); });
+  $('#dtClock').addEventListener('change', e => { state.settings.wallpaper.clock = e.target.checked; changed(); });
+  $('#dtPause').addEventListener('change', e => { state.settings.wallpaper.pauseCovered = e.target.checked; changed(); });
+  $('#dtStartup').addEventListener('change', e => { state.settings.wallpaper.startup = e.target.checked; changed(); });
+  $('#dtTint').addEventListener('input', e => { state.settings.wallpaper.photoTint = Number(e.target.value); changed(); paintScenes(); });
+  $('#dtPhotoChoose').addEventListener('click', () => $('#dtPhotoInput').click());
+  $('#dtPhotoInput').addEventListener('change', async e => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    if (file.size > 40 * 1024 * 1024) { toast('That picture is too big. Pick one under 40 MB.', true); return; }
+    const res = await api.savePhoto({ name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
+    if (!res.ok) { toast(res.message, true); react('sad'); return; }
+    state.theme.photo = res.id;
+    state.theme.scene = 'photo';
+    changed();
+    paintScenes();
+    toast('Picture added');
+  });
+
+  // Taskbar tab
+  $('#dtGlass').addEventListener('change', e => { state.settings.taskbar.glass = e.target.checked; changed(); });
+  $$('[data-dt-look]').forEach(b => b.addEventListener('click', () => { state.settings.taskbar.look = b.dataset.dtLook; changed(); }));
+  $$('[data-dt-tint]').forEach(b => b.addEventListener('click', () => { state.settings.taskbar.tint = b.dataset.dtTint; changed(); }));
+  $('#dtStrength').addEventListener('input', e => { state.settings.taskbar.strength = Number(e.target.value); changed(); });
+  $$('[data-dt-max]').forEach(b => b.addEventListener('click', () => { state.settings.taskbar.maximised = b.dataset.dtMax; changed(); }));
+  $$('[data-dt-align]').forEach(b => b.addEventListener('click', () => { state.settings.taskbar.align = b.dataset.dtAlign; changed(); }));
+
+  // Colours tab
+  $$('[data-dt-seed]').forEach(inp => inp.addEventListener('input', () => {
+    state.theme.colors[inp.dataset.dtSeed] = inp.value.replace('#', '').toUpperCase();
+    changed();
+    paintScenes();
+  }));
+  $('#dtSeedReset').addEventListener('click', () => {
+    const p = D.presetOf(state.theme.presetId);
+    if (!p) { toast('This theme has no original colours to go back to.'); return; }
+    state.theme.colors = Object.assign({}, p.colors);
+    changed();
+    paintScenes();
+  });
+  $$('[data-dt-mode]').forEach(b => b.addEventListener('click', () => { state.settings.windows.mode = b.dataset.dtMode; changed(); }));
+  $$('[data-dt-accent]').forEach(b => b.addEventListener('click', () => { state.settings.windows.accent = b.dataset.dtAccent; changed(); }));
+  $('#dtCustom').addEventListener('input', e => { state.settings.windows.custom = e.target.value.replace('#', '').toUpperCase(); changed(); });
+  $('#dtAccentBars').addEventListener('change', e => { state.settings.windows.accentBars = e.target.checked; changed(); });
+  $('#dtAccentTitles').addEventListener('change', e => { state.settings.windows.accentTitles = e.target.checked; changed(); });
+
+  // ---------- Save, apply, restore ----------
+  $('#dtSave').addEventListener('click', () => {
+    const th = state.theme;
+    const existing = th.savedId && state.saved.find(s => s.id === th.savedId);
+    const copy = Object.assign({}, th, { colors: Object.assign({}, th.colors) });
+    if (existing) {
+      Object.assign(existing, copy, { id: existing.id, savedId: existing.id });
+      toast(`Updated "${th.name}" in My themes`);
+    } else {
+      const id = 'ds-' + Date.now().toString(36);
+      state.saved.push(Object.assign(copy, { id, savedId: id }));
+      th.savedId = id;
+      toast(`Saved "${th.name}" to My themes`);
+    }
+    persistSaved(); persist(); renderGallery();
+    react('happy');
+  });
+
+  function setWorking(btn, on, label) {
+    btn.classList.toggle('working', on);
+    btn.disabled = on;
+    if (label) btn.querySelector('.btn-label').textContent = label;
+  }
+
+  async function renderPng(width, height, particles) {
+    const th = state.theme;
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const photo = await photoImage(th.photo);
+    S.paint(canvas, th, { particles, amount: state.settings.wallpaper.amount, words: state.settings.wallpaper.words, photo, photoTint: state.settings.wallpaper.photoTint });
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+    return new Uint8Array(await blob.arrayBuffer());
+  }
+
+  async function buildPayload() {
+    const th = state.theme;
+    const st = state.settings;
+    const payload = { name: th.name, taskbar: D.taskbarPlan(th, st), windows: D.windowsPlan(th, st) };
+    if (st.wallpaper.on) {
+      await ensureFonts();
+      let displays = [];
+      try { displays = await api.displays(); } catch (_) { displays = []; }
+      const width = Math.min(3840, Math.max(1280, ...displays.map(d => d.width || 0)));
+      const height = Math.min(2160, Math.max(720, ...displays.map(d => d.height || 0)));
+      const animated = st.wallpaper.motion === 'animated';
+      payload.wallpaper = {
+        motion: st.wallpaper.motion,
+        still: await renderPng(width, height, th.effect !== 'none'),
+        base: animated ? await renderPng(width, height, false) : null,
+        live: animated ? D.livePlan(th, st) : null,
+      };
+    }
+    return payload;
+  }
+
+  $('#dtApply').addEventListener('click', async () => {
+    if (state.applying) return;
+    state.applying = true;
+    const btn = $('#dtApply');
+    setWorking(btn, true, 'Painting…');
+    try {
+      const payload = await buildPayload();
+      setWorking(btn, true, 'Applying…');
+      const res = await api.apply(payload);
+      if (res.ok && payload.wallpaper) {
+        const animated = payload.wallpaper.motion === 'animated';
+        try { await api.setStartup(animated && state.settings.wallpaper.startup); } catch (_) { /* not important */ }
+      }
+      toast(res.message, !res.ok);
+      react(res.ok ? 'happy' : 'sad');
+      const waiting = (res.steps || []).find(s => s.waiting);
+      if (waiting && waiting.need === 'ttb-install') ui.showTab('dt-setup');
+    } catch (err) {
+      toast(`Something went wrong: ${err.message}`, true);
+      react('sad');
+    } finally {
+      state.applying = false;
+      setWorking(btn, false, 'Apply to desktop');
+      refreshStatus();
+    }
+  });
+
+  $('#dtRestore').addEventListener('click', async () => {
+    if (!window.confirm('Put your wallpaper, Windows colours and taskbar back to how they were before Gel? Your saved Gel themes stay here.')) return;
+    const btn = $('#dtRestore');
+    btn.disabled = true;
+    try {
+      const res = await api.restore();
+      toast(res.message, !res.ok);
+    } finally { btn.disabled = false; refreshStatus(); }
+  });
+
+  // ---------- Setup ----------
+  async function refreshStatus() {
+    try { state.status = await api.status(); } catch (_) { state.status = null; }
+    renderStatus();
+    renderTaskbarControls();
+  }
+
+  function renderStatus() {
+    renderSteps();
+    if (ui.getApp() !== 'desktop') return;
+    const s = state.status;
+    const pill = $('#statusPill');
+    const text = $('#statusText');
+    if (!s) { pill.dataset.state = 'missing'; text.textContent = "Couldn't check Windows"; return; }
+    if (!s.windows) { pill.dataset.state = 'attention'; text.textContent = 'Preview: Windows only'; return; }
+    if (s.waiting) { pill.dataset.state = 'attention'; text.textContent = 'Glass taskbar waiting'; return; }
+    pill.dataset.state = 'ready';
+    text.textContent = s.live && s.live.running ? 'Animated wallpaper on' : s.applied ? 'Desktop theme is on' : 'Ready to apply';
+  }
+
+  function renderSteps() {
+    const s = state.status;
+    if (!s) return;
+    const steps = [];
+    if (!s.windows) {
+      steps.push('<li class="step todo"><h4>Open Gel on Windows</h4><p>This is a preview. Gel changes the wallpaper, taskbar and colours on Windows 10 and 11.</p></li>');
+    } else {
+      steps.push(`<li class="step done"><h4>${s.win11 ? 'Windows 11' : 'Windows 10'}</h4><p>${s.win11 ? 'Everything here works on your PC.' : "Everything works except moving the taskbar icons, which needs Windows 11."}${s.build ? ` Build ${s.build}.` : ''}</p></li>`);
+      const live = s.live || {};
+      if (live.running) {
+        steps.push(`<li class="step done"><h4>Animated wallpaper is on</h4><p>Running behind your icons on ${live.screens} screen${live.screens === 1 ? '' : 's'}${live.paused ? ', paused' : ''}. ${s.startup ? 'It starts again when Windows starts.' : 'It stops when you quit Gel; your still picture stays.'}</p>
+          <div class="row-actions"><button class="btn small" data-dt-act="${live.paused ? 'live-play' : 'live-pause'}">${live.paused ? 'Play' : 'Pause'}</button><button class="btn small ghost" data-dt-act="live-off">Turn it off</button></div></li>`);
+      } else if (live.on && live.error) {
+        steps.push(`<li class="step todo"><h4>The animated wallpaper isn't showing</h4><p>${escapeHtml(live.error)}</p><div class="row-actions"><button class="btn small ghost" data-dt-act="live-off">Turn it off</button></div></li>`);
+      }
+      const ttb = s.ttb || {};
+      if (ttb.error) {
+        steps.push(`<li class="step todo"><h4>Gel couldn't check for TranslucentTB</h4><p>${escapeHtml(ttb.error)}</p></li>`);
+      } else if (!ttb.installed) {
+        steps.push(`<li class="step${state.settings.taskbar.glass ? ' todo' : ''}"><h4>Get TranslucentTB for the glass taskbar</h4><p>A free, open-source app from the Microsoft Store that makes the taskbar see-through. Press Get, then Get again in the Store. Gel notices, opens it, and after you press Agree in it, Gel sets your colours.</p>
+          <div class="row-actions"><button class="btn small" data-dt-act="ttb-get">Get TranslucentTB</button></div></li>`);
+      } else if (!ttb.settingsExists) {
+        steps.push(`<li class="step todo"><h4>Press Agree in TranslucentTB</h4><p>TranslucentTB shows a welcome window the first time it opens. Press Agree there and Gel finishes your glass taskbar.</p>
+          <div class="row-actions"><button class="btn small" data-dt-act="ttb-open">Open TranslucentTB</button></div></li>`);
+      } else {
+        steps.push(`<li class="step done"><h4>TranslucentTB is ready</h4><p>Gel picks its look and colours when you apply. Right-click its icon by the clock to have it start with Windows.</p>
+          <div class="row-actions"><button class="btn small ghost" data-dt-act="ttb-open">Open TranslucentTB</button></div></li>`);
+      }
+      if (s.applied) steps.push(`<li class="step done"><h4>"${escapeHtml(s.applied.name)}" is on your desktop</h4><p>Change anything and press Apply again. Back to my normal desktop puts everything back as it was before Gel.</p></li>`);
+      else steps.push('<li class="step"><h4>Apply your theme</h4><p>Press Apply to desktop at the bottom.</p></li>');
+    }
+    $('#dtSteps').innerHTML = steps.join('');
+  }
+
+  async function act(action) {
+    let res = null;
+    if (action === 'ttb-get') res = await api.ttb('get');
+    else if (action === 'ttb-open') res = await api.ttb('open');
+    else if (action === 'live-pause') res = await api.live('pause');
+    else if (action === 'live-play') res = await api.live('play');
+    else if (action === 'live-off') res = await api.live('off');
+    if (res && res.message) toast(res.message, !res.ok);
+    refreshStatus();
+  }
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-dt-act]');
+    if (b) act(b.dataset.dtAct);
+    const set = e.target.closest('[data-dt-settings]');
+    if (set) api.openSettings(set.dataset.dtSettings);
+  });
+  $('#dtRecheck').addEventListener('click', async () => { await refreshStatus(); toast('Checked your desktop'); });
+
+  api.onEvent(msg => {
+    if (!msg) return;
+    if (msg.type === 'ttb') {
+      if (msg.message) toast(msg.message);
+      if (msg.state === 'done') react('happy');
+      refreshStatus();
+    } else if (msg.type === 'live') {
+      if (state.status) { state.status.live = msg.state; renderStatus(); }
+    }
+  });
+
+  // ---------- Opening the Desktop section ----------
+  let resizeObs = null;
+  let clockTimer = null;
+  function open() {
+    if (!state.opened) {
+      state.opened = true;
+      ensureFonts().then(() => { renderAll(); });
+      renderAll();
+      resizeObs = new ResizeObserver(() => schedulePaint());
+      resizeObs.observe($('#dtScreen'));
+    } else {
+      renderControls();
+    }
+    tickMockClock();
+    clearInterval(clockTimer);
+    clockTimer = setInterval(tickMockClock, 15000);
+    renderStatus();
+    refreshStatus();
+  }
+  window.addEventListener('gel:app', e => {
+    if (e.detail === 'desktop') open();
+    else {
+      clearInterval(clockTimer);
+      if (fxEngine) { fxEngine.destroy(); fxEngine = null; fxKey = ''; }
+    }
+  });
+  if (ui.getApp() === 'desktop') open();
+
+  // ---------- Browser stand-in (only used outside the desktop app) ----------
+  function mockApi() {
+    const photos = {};
+    let applied = null;
+    let live = { on: false, running: false, screens: 0, mode: null, error: null, paused: false };
+    return {
+      status: async () => ({ windows: false, build: 0, win11: true, live, startup: false, saved: !!applied, applied, ttb: { installed: false }, waiting: null }),
+      displays: async () => [{ width: 1920, height: 1080 }],
+      apply: async p => {
+        applied = { name: p.name, at: Date.now() };
+        if (p.wallpaper && p.wallpaper.motion === 'animated') live = Object.assign({}, live, { on: true });
+        return { ok: true, preview: true, steps: [], message: 'Preview mode: open Gel on Windows to change your desktop.' };
+      },
+      restore: async () => { applied = null; live = Object.assign({}, live, { on: false }); return { ok: true, message: 'Preview mode: nothing changed.' }; },
+      ttb: async () => ({ ok: false, message: 'TranslucentTB only runs on Windows.' }),
+      live: async () => ({ ok: true, state: live }),
+      setStartup: async () => ({ ok: true, startup: false }),
+      openSettings: async () => ({ ok: true }),
+      savePhoto: async ({ bytes }) => {
+        const id = `mine:${Array.from({ length: 40 }, () => Math.floor(Math.random() * 16).toString(16)).join('')}.png`;
+        photos[id] = bytes;
+        return { ok: true, id };
+      },
+      photoData: async id => (photos[id] ? { ok: true, mime: 'image/png', bytes: photos[id] } : { ok: false }),
+      onEvent: () => () => {},
+    };
+  }
+})();

@@ -56,3 +56,21 @@ contextBridge.exposeInMainWorld('robloxApi', {
     return () => ipcRenderer.removeListener('roblox:event', handler);
   },
 });
+
+contextBridge.exposeInMainWorld('desktopApi', {
+  status: () => ipcRenderer.invoke('desktop:status'),
+  displays: () => ipcRenderer.invoke('desktop:displays'),
+  apply: payload => ipcRenderer.invoke('desktop:apply', payload),
+  restore: () => ipcRenderer.invoke('desktop:restore'),
+  ttb: action => ipcRenderer.invoke('desktop:ttb', action),
+  live: action => ipcRenderer.invoke('desktop:live', action),
+  setStartup: on => ipcRenderer.invoke('desktop:startup', on),
+  openSettings: page => ipcRenderer.invoke('desktop:open-settings', page),
+  savePhoto: payload => ipcRenderer.invoke('desktop:save-photo', payload),
+  photoData: id => ipcRenderer.invoke('desktop:photo-data', id),
+  onEvent: cb => {
+    const handler = (_e, msg) => cb(msg);
+    ipcRenderer.on('desktop:event', handler);
+    return () => ipcRenderer.removeListener('desktop:event', handler);
+  },
+});
