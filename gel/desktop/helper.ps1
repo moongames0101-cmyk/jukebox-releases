@@ -291,32 +291,37 @@ function Read-Cover($props) {
   if (-not $props.Thumbnail) { throw 'no cover' }
   $stream = Wait-WinRt ($props.Thumbnail.OpenReadAsync()) ([Windows.Storage.Streams.IRandomAccessStreamWithContentType])
   try {
-    $size = [uint32]$stream.Size
-    if ($size -eq 0 -or $size -gt 3MB) { throw "cover size $size" }
     $mime = [string]$stream.ContentType
     if ($mime -notmatch '^image/(png|jpeg|jpg|gif|webp|bmp)$') { $mime = 'image/jpeg' }
     $bytes = $null
     $why = @()
-    # First way: read it into a buffer and copy that out
+    # First way: read it in pieces, which works even when Windows doesn't know the size yet
     try {
       $reader = New-Object Windows.Storage.Streams.DataReader($stream.GetInputStreamAt(0))
+      $reader.InputStreamOptions = 'Partial'
+      $all = New-Object System.IO.MemoryStream
       try {
-        $null = Wait-WinRt ($reader.LoadAsync($size)) ([uint32])
-        $buffer = $reader.ReadBuffer($size)
-        $bytes = [System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions]::ToArray($buffer)
+        while ($all.Length -le 3MB) {
+          $n = Wait-WinRt ($reader.LoadAsync(65536)) ([uint32])
+          if ($n -eq 0) { break }
+          $chunk = [System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions]::ToArray($reader.ReadBuffer($n))
+          $all.Write($chunk, 0, $chunk.Length)
+        }
       } finally { Close-WinRt $reader }
-    } catch { $why += "buffer: $($_.Exception.Message)" }
+      $bytes = $all.ToArray()
+    } catch { $why += "pieces: $($_.Exception.Message)" }
     # Second way: treat it as an ordinary .NET stream
     if (-not $bytes -or $bytes.Length -eq 0) {
       try {
         $stream.Seek(0)
         $net = [System.IO.WindowsRuntimeStreamExtensions]::AsStreamForRead($stream)
-        $ms = New-Object System.IO.MemoryStream
-        $net.CopyTo($ms)
-        $bytes = $ms.ToArray()
+        $copy = New-Object System.IO.MemoryStream
+        $net.CopyTo($copy)
+        $bytes = $copy.ToArray()
       } catch { $why += "stream: $($_.Exception.Message)" }
     }
-    if (-not $bytes -or $bytes.Length -eq 0) { throw ($why -join '; ') }
+    if (-not $bytes -or $bytes.Length -eq 0) { throw ("the cover was empty. " + ($why -join '; ')) }
+    if ($bytes.Length -gt 3MB) { throw 'the cover is too big' }
     return @{ mime = $mime; data = [Convert]::ToBase64String($bytes) }
   } finally { Close-WinRt $stream }
 }
