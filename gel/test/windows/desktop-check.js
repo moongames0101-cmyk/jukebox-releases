@@ -58,13 +58,17 @@ async function checkPretendSong(h) {
     const m = await h.call('media', { known: '' }, { timeout: 30000 }).catch(err => ({ state: 'error', error: err.message }));
     if (m.title === 'Gel check song') found = m;
   }
-  try { player.kill(); } catch (_) { /* gone */ }
   if (found) {
     check('reads the song title and artist', found.artist === 'Gel' && found.state === 'playing', `${found.title} / ${found.artist} / ${found.state} / ${found.app}`);
-    check('reads the album cover', !!(found.cover && Buffer.from(found.cover.data, 'base64').subarray(1, 4).toString() === 'PNG'), found.cover ? `${found.cover.mime}, ${found.cover.data.length} chars` : 'no cover');
+    check('reads the album cover', !!(found.cover && Buffer.from(found.cover.data, 'base64').subarray(1, 4).toString() === 'PNG'), found.cover ? `${found.cover.mime}, ${found.cover.data.length} chars` : `no cover: ${found.coverError || 'none given'}`);
     const again = await h.call('media', { known: found.key }, { timeout: 30000 });
     check('the cover is only sent again when the song changes', again.cover == null || again.title !== 'Gel check song');
+    try { player.kill(); } catch (_) { /* gone */ }
+    await new Promise(r => setTimeout(r, 1500));
+    const gone = await h.call('media', { known: found.key }, { timeout: 30000 });
+    check('an app closing mid-song is fine', typeof gone.state === 'string', JSON.stringify(gone).slice(0, 120));
   } else {
+    try { player.kill(); } catch (_) { /* gone */ }
     notes.push(`note: this build machine didn't show the pretend song (${said.trim().split('\n').slice(-2).join(' ').slice(0, 300) || 'no output'})`);
   }
 }

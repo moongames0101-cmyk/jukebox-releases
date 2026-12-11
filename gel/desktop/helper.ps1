@@ -260,7 +260,13 @@ $script:AsTaskOp = $null
 
 function Wait-WinRt($op, [Type]$type, [int]$ms = 5000) {
   $task = $script:AsTaskOp.MakeGenericMethod($type).Invoke($null, @($op))
-  if (-not $task.Wait($ms)) { throw "Windows took too long to say what's playing." }
+  try {
+    if (-not $task.Wait($ms)) { throw "Windows took too long to say what's playing." }
+  } catch {
+    $e = $_.Exception
+    while ($e.InnerException) { $e = $e.InnerException }
+    throw $e.Message
+  }
   return $task.Result
 }
 
@@ -276,20 +282,36 @@ function Initialize-Media {
 }
 
 function Read-Cover($props) {
-  if (-not $props.Thumbnail) { return $null }
+  if (-not $props.Thumbnail) { throw 'no cover' }
   $stream = Wait-WinRt ($props.Thumbnail.OpenReadAsync()) ([Windows.Storage.Streams.IRandomAccessStreamWithContentType])
   try {
     $size = [uint32]$stream.Size
-    if ($size -eq 0 -or $size -gt 3MB) { return $null }
-    $reader = New-Object Windows.Storage.Streams.DataReader($stream.GetInputStreamAt(0))
+    if ($size -eq 0 -or $size -gt 3MB) { throw "cover size $size" }
+    $mime = [string]$stream.ContentType
+    if ($mime -notmatch '^image/(png|jpeg|jpg|gif|webp|bmp)$') { $mime = 'image/jpeg' }
+    $bytes = $null
+    $why = @()
+    # First way: read it into a buffer and copy that out
     try {
-      $null = Wait-WinRt ($reader.LoadAsync($size)) ([uint32])
-      $bytes = New-Object byte[] $size
-      $reader.ReadBytes($bytes)
-      $mime = [string]$stream.ContentType
-      if ($mime -notmatch '^image/(png|jpeg|jpg|gif|webp|bmp)$') { $mime = 'image/jpeg' }
-      return @{ mime = $mime; data = [Convert]::ToBase64String($bytes) }
-    } finally { $reader.Dispose() }
+      $reader = New-Object Windows.Storage.Streams.DataReader($stream.GetInputStreamAt(0))
+      try {
+        $null = Wait-WinRt ($reader.LoadAsync($size)) ([uint32])
+        $buffer = $reader.ReadBuffer($size)
+        $bytes = [System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions]::ToArray($buffer)
+      } finally { $reader.Dispose() }
+    } catch { $why += "buffer: $($_.Exception.Message)" }
+    # Second way: treat it as an ordinary .NET stream
+    if (-not $bytes -or $bytes.Length -eq 0) {
+      try {
+        $stream.Seek(0)
+        $net = [System.IO.WindowsRuntimeStreamExtensions]::AsStreamForRead($stream)
+        $ms = New-Object System.IO.MemoryStream
+        $net.CopyTo($ms)
+        $bytes = $ms.ToArray()
+      } catch { $why += "stream: $($_.Exception.Message)" }
+    }
+    if (-not $bytes -or $bytes.Length -eq 0) { throw ($why -join '; ') }
+    return @{ mime = $mime; data = [Convert]::ToBase64String($bytes) }
   } finally { $stream.Dispose() }
 }
 
@@ -304,10 +326,13 @@ function Get-NowPlaying([string]$known) {
   }
   if (-not $session) { $session = $script:Media.GetCurrentSession() }
   if (-not $session) { return @{ state = 'none' } }
-  $props = Wait-WinRt ($session.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties])
-  if (-not $props -or -not $props.Title) { return @{ state = 'none' } }
-  $status = ([string]$session.GetPlaybackInfo().PlaybackStatus).ToLowerInvariant()
-  $tl = $session.GetTimelineProperties()
+  # The app can close while Gel is asking; that just means nothing is playing
+  try {
+    $props = Wait-WinRt ($session.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties])
+    if (-not $props -or -not $props.Title) { return @{ state = 'none' } }
+    $status = ([string]$session.GetPlaybackInfo().PlaybackStatus).ToLowerInvariant()
+    $tl = $session.GetTimelineProperties()
+  } catch { return @{ state = 'none' } }
   $app = [string]$session.SourceAppUserModelId
   $key = [string]::Join([string][char]31, @([string]$props.Title, [string]$props.Artist, [string]$props.AlbumTitle, $app))
   $r = @{
@@ -323,7 +348,7 @@ function Get-NowPlaying([string]$known) {
     cover = $null
   }
   if ($key -ne $known) {
-    try { $r.cover = Read-Cover $props } catch { $r.cover = $null }
+    try { $r.cover = Read-Cover $props } catch { $r.cover = $null; $r.coverError = [string]$_.Exception.Message }
   }
   return $r
 }
