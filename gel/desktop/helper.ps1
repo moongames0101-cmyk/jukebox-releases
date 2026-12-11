@@ -287,38 +287,42 @@ function Close-WinRt($o) {
   try { $o.Dispose() } catch { try { $o.Close() } catch { } }
 }
 
+# PowerShell sees the cover as a bare COM object, so its methods are called through the
+# WinRT interface types (reflection asks Windows for the right interface each time).
 function Read-Cover($props) {
   if (-not $props.Thumbnail) { throw 'no cover' }
   $stream = Wait-WinRt ($props.Thumbnail.OpenReadAsync()) ([Windows.Storage.Streams.IRandomAccessStreamWithContentType])
   try {
-    $mime = [string]$stream.ContentType
+    $mime = $null
+    try { $mime = [string][Windows.Storage.Streams.IContentTypeProvider].GetProperty('ContentType').GetValue($stream) } catch { }
     if ($mime -notmatch '^image/(png|jpeg|jpg|gif|webp|bmp)$') { $mime = 'image/jpeg' }
     $bytes = $null
     $why = @()
-    # First way: read it in pieces, which works even when Windows doesn't know the size yet
+    # First way: as an ordinary .NET stream
     try {
-      $reader = New-Object Windows.Storage.Streams.DataReader($stream.GetInputStreamAt(0))
-      $reader.InputStreamOptions = 'Partial'
-      $all = New-Object System.IO.MemoryStream
-      try {
-        while ($all.Length -le 3MB) {
-          $n = Wait-WinRt ($reader.LoadAsync(65536)) ([uint32])
-          if ($n -eq 0) { break }
-          $chunk = [System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions]::ToArray($reader.ReadBuffer($n))
-          $all.Write($chunk, 0, $chunk.Length)
-        }
-      } finally { Close-WinRt $reader }
-      $bytes = $all.ToArray()
-    } catch { $why += "pieces: $($_.Exception.Message)" }
-    # Second way: treat it as an ordinary .NET stream
+      $asStream = [System.IO.WindowsRuntimeStreamExtensions].GetMethod('AsStreamForRead', [Type[]]@([Windows.Storage.Streams.IInputStream]))
+      $net = $asStream.Invoke($null, @($stream))
+      $copy = New-Object System.IO.MemoryStream
+      $net.CopyTo($copy)
+      $bytes = $copy.ToArray()
+    } catch { $why += "stream: $($_.Exception.Message)" }
+    # Second way: read it in pieces through Windows' own reader
     if (-not $bytes -or $bytes.Length -eq 0) {
       try {
-        $stream.Seek(0)
-        $net = [System.IO.WindowsRuntimeStreamExtensions]::AsStreamForRead($stream)
-        $copy = New-Object System.IO.MemoryStream
-        $net.CopyTo($copy)
-        $bytes = $copy.ToArray()
-      } catch { $why += "stream: $($_.Exception.Message)" }
+        $input = [Windows.Storage.Streams.IRandomAccessStream].GetMethod('GetInputStreamAt').Invoke($stream, @([uint64]0))
+        $reader = [Windows.Storage.Streams.DataReader].GetConstructor([Type[]]@([Windows.Storage.Streams.IInputStream])).Invoke(@($input))
+        $reader.InputStreamOptions = 'Partial'
+        $all = New-Object System.IO.MemoryStream
+        try {
+          while ($all.Length -le 3MB) {
+            $n = Wait-WinRt ($reader.LoadAsync(65536)) ([uint32])
+            if ($n -eq 0) { break }
+            $chunk = [System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions]::ToArray($reader.ReadBuffer($n))
+            $all.Write($chunk, 0, $chunk.Length)
+          }
+        } finally { Close-WinRt $reader }
+        $bytes = $all.ToArray()
+      } catch { $why += "pieces: $($_.Exception.Message)" }
     }
     if (-not $bytes -or $bytes.Length -eq 0) { throw ("the cover was empty. " + ($why -join '; ')) }
     if ($bytes.Length -gt 3MB) { throw 'the cover is too big' }
