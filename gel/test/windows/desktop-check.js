@@ -73,6 +73,43 @@ async function checkPretendSong(h) {
   }
 }
 
+// Spicetify and TranslucentTB that the build put in vendor\ (they go into the installer)
+async function checkBundled(h) {
+  const { execFileSync } = require('child_process');
+  const vendor = path.join(__dirname, '..', '..', 'vendor');
+  if (!fs.existsSync(path.join(vendor, 'vendor.json'))) { notes.push('note: no bundled programs in this build'); return; }
+  const info = JSON.parse(fs.readFileSync(path.join(vendor, 'vendor.json'), 'utf8').replace(/^\uFEFF/, ''));
+  const v = execFileSync(path.join(vendor, 'spicetify', 'spicetify.exe'), ['-v'], { encoding: 'utf8', windowsHide: true, timeout: 30000 }).trim();
+  check('the bundled Spicetify runs', v.includes(info.spicetify.version), `${v} (expected ${info.spicetify.version})`);
+  check('licences are included', fs.existsSync(path.join(vendor, 'spicetify', 'LICENSE.txt')) && fs.existsSync(path.join(vendor, 'translucenttb', 'LICENSE.txt')));
+
+  // Put TranslucentTB where Gel runs it from, then start, find, add to start-up and stop it
+  const home = path.join(process.env.LOCALAPPDATA, 'Gel', 'TranslucentTB');
+  const exe = path.join(home, 'TranslucentTB.exe');
+  fs.mkdirSync(home, { recursive: true });
+  fs.cpSync(path.join(vendor, 'translucenttb'), home, { recursive: true, force: true });
+  await rejects('only Gel\'s own TranslucentTB can be stopped', h.call('ttb-stop', { exe: 'C:\\Windows\\notepad.exe' }), /isn't Gel's/);
+  await rejects('only Gel\'s own TranslucentTB can start with Windows', h.call('ttb-startup', { exe: 'C:\\Windows\\System32\\cmd.exe', on: true }), /isn't Gel's/);
+  check('adds TranslucentTB to start-up', (await h.call('ttb-startup', { exe, on: true })) === true);
+  check('takes TranslucentTB out of start-up', (await h.call('ttb-startup', { exe, on: false })) === false);
+  await h.call('ttb-launch', { exe });
+  let found = null;
+  for (let i = 0; i < 8 && !found; i++) {
+    await new Promise(r => setTimeout(r, 1000));
+    const t = await h.call('ttb', {}, { timeout: 60000 });
+    if (t.running && t.exe && t.exe.toLowerCase() === exe.toLowerCase()) found = t;
+  }
+  if (found) {
+    check('finds Gel\'s TranslucentTB running', true, found.exe);
+    const stopped = await h.call('ttb-stop', { exe });
+    await new Promise(r => setTimeout(r, 1500));
+    const after = await h.call('ttb', {}, { timeout: 60000 });
+    check('stops Gel\'s TranslucentTB', stopped >= 1 && !(after.running && after.exe && after.exe.toLowerCase() === exe.toLowerCase()), `stopped ${stopped}`);
+  } else {
+    notes.push(`note: TranslucentTB ${info.translucenttb.version} didn't stay running on this build machine (it needs Windows 11)`);
+  }
+}
+
 (async () => {
   const h = createHelper({ dataDir: 'C:\\Gel Zoë 桜' });
   try {
@@ -129,6 +166,8 @@ async function checkPretendSong(h) {
     check('full-screen check answers', typeof cov.full === 'boolean', JSON.stringify(cov));
     const ttb = await h.call('ttb', {}, { timeout: 60000 });
     check('TranslucentTB check answers', typeof ttb.installed === 'boolean', JSON.stringify(ttb));
+
+    await checkBundled(h);
 
     // What's playing: Windows' media controls must answer, playing or not
     const idle = await h.call('media', { known: '' }, { timeout: 30000 });

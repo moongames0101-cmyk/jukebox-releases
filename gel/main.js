@@ -60,11 +60,20 @@ function whichSpicetify() {
   });
 }
 
+// Gel carries its own copy of Spicetify (added by the Windows build, in resources\vendor).
+// It's used when there's no Spicetify of your own, so nothing has to be downloaded.
+function bundledSpicetify() {
+  if (!IS_WIN) return null;
+  const base = app.isPackaged ? process.resourcesPath : __dirname;
+  const exe = path.join(base, 'vendor', 'spicetify', 'spicetify.exe');
+  try { return fs.existsSync(exe) ? exe : null; } catch (_) { return null; }
+}
+
 async function findSpicetify() {
   for (const p of spicetifyCandidates()) {
     try { if (fs.existsSync(p)) return p; } catch (_) { /* keep looking */ }
   }
-  return whichSpicetify();
+  return (await whichSpicetify()) || bundledSpicetify();
 }
 
 function readIni(file) {
@@ -182,7 +191,7 @@ ipcMain.handle('gel:status', async () => {
   const cfg = readIni(path.join(userdata, 'config-xpui.ini'));
   return {
     platform: process.platform,
-    spicetify: exe ? { path: exe, version } : null,
+    spicetify: exe ? { path: exe, version, bundled: exe === bundledSpicetify() } : null,
     userdata,
     themeDir: themeDir(),
     currentTheme: cfg['Setting.current_theme'] || '',
@@ -276,6 +285,7 @@ ipcMain.handle('gel:upgrade-spicetify', async () => withSpicetify(async exe => {
 
 ipcMain.handle('gel:install-spicetify', async () => {
   try {
+    if (bundledSpicetify()) return { ok: true, message: 'Spicetify comes with Gel, so there is nothing to install. Press Check again.' };
     if (IS_WIN) {
       const cmd = "Write-Host 'Installing Spicetify for Gel. Answer the questions below, then close this window and press Check again in Gel.' -ForegroundColor Cyan; iwr -useb https://raw.githubusercontent.com/spicetify/cli/main/install.ps1 | iex";
       const child = spawn('powershell.exe', ['-NoExit', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', cmd], { detached: true, stdio: 'ignore' });

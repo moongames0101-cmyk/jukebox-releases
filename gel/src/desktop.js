@@ -661,13 +661,15 @@
       if (ttb.error) {
         steps.push(`<li class="step todo"><h4>Gel couldn't check for TranslucentTB</h4><p>${escapeHtml(ttb.error)}</p></li>`);
       } else if (!ttb.installed) {
-        steps.push(`<li class="step${state.settings.taskbar.glass ? ' todo' : ''}"><h4>Get TranslucentTB for the glass taskbar</h4><p>A free, open-source app from the Microsoft Store that makes the taskbar see-through. Press Get, then Get again in the Store. Gel notices, opens it, and after you press Agree in it, Gel sets your colours.</p>
+        steps.push(`<li class="step${state.settings.taskbar.glass ? ' todo' : ''}"><h4>Get TranslucentTB for the glass taskbar</h4><p>A free, open-source app that makes the taskbar see-through. Gel brings its own copy on Windows 11; on this PC it comes from the Microsoft Store. Press Get, then Get again in the Store. Gel notices, opens it, and after you press Agree in it, Gel sets your colours.</p>
           <div class="row-actions"><button class="btn small" data-dt-act="ttb-get">Get TranslucentTB</button></div></li>`);
       } else if (!ttb.settingsExists) {
-        steps.push(`<li class="step todo"><h4>Press Agree in TranslucentTB</h4><p>TranslucentTB shows a welcome window the first time it opens. Press Agree there and Gel finishes your glass taskbar.</p>
+        const own = ttb.bundled ? ' It comes with Gel, so there\u2019s nothing to download.' : '';
+        steps.push(`<li class="step${state.settings.taskbar.glass ? ' todo' : ''}"><h4>Press Agree in TranslucentTB</h4><p>TranslucentTB makes the taskbar see-through.${own} The first time it opens it shows a welcome window: press Agree there and Gel finishes your glass taskbar.</p>
           <div class="row-actions"><button class="btn small" data-dt-act="ttb-open">Open TranslucentTB</button></div></li>`);
       } else {
-        steps.push(`<li class="step done"><h4>TranslucentTB is ready</h4><p>Gel picks its look and colours when you apply. Right-click its icon by the clock to have it start with Windows.</p>
+        const how = ttb.bundled ? 'It comes with Gel and starts with Windows.' : 'Right-click its icon by the clock to have it start with Windows.';
+        steps.push(`<li class="step done"><h4>TranslucentTB is ready</h4><p>Gel picks its look and colours when you apply. ${how}</p>
           <div class="row-actions"><button class="btn small ghost" data-dt-act="ttb-open">Open TranslucentTB</button></div></li>`);
       }
       if (s.applied) steps.push(`<li class="step done"><h4>"${escapeHtml(s.applied.name)}" is on your desktop</h4><p>Change anything and press Apply again. Back to my normal desktop puts everything back as it was before Gel.</p></li>`);

@@ -95,10 +95,11 @@ or **Match my Spotify theme**, then press **Apply to desktop**.
     bar and a glow taken from the cover. Pick **All screens** or one screen; **Which screen is
     which?** puts each screen's number on it.
 - **Taskbar**: a glass taskbar tinted in the theme (frosted, blurred, clear or solid) through
-  [TranslucentTB](https://github.com/TranslucentTB/TranslucentTB), a free app from the
-  Microsoft Store. Gel opens the Store for you, opens TranslucentTB once it's installed, and
-  after you press **Agree** in TranslucentTB's welcome window, Gel writes its colours. Icons can
-  sit on the left or in the middle (Windows 11).
+  [TranslucentTB](https://github.com/TranslucentTB/TranslucentTB). On Windows 11 it comes with
+  Gel (see below); on Windows 10 Gel opens the Microsoft Store for it. Either way, after you
+  press **Agree** in TranslucentTB's welcome window, Gel writes its colours. If you already have
+  TranslucentTB from the Store, Gel uses yours. Icons can sit on the left or in the middle
+  (Windows 11).
 - **Colours**: Windows' own dark or light mode and accent colour, optionally on Start, the
   taskbar and title bars.
 
@@ -106,6 +107,24 @@ Gel only changes your own settings (`HKEY_CURRENT_USER`), your wallpaper and Tra
 settings. Before its first change it saves how everything was, and **Back to my normal
 desktop** puts it all back. The Windows work happens in `desktop/helper.ps1`, a hidden
 PowerShell that refuses any registry value outside its short allow-list.
+
+## What comes with Gel
+
+Every Windows build of Gel includes the newest release of these two free, open-source programs,
+unchanged, with their licences, in `resources\vendor` of Gel's install folder (the versions are
+in `resources\vendor\vendor.json`):
+
+- [Spicetify](https://github.com/spicetify/cli) (LGPL-2.1), which puts themes into Spotify. Gel
+  uses it when you don't have Spicetify of your own, so there's nothing to download or install.
+- [TranslucentTB](https://github.com/TranslucentTB/TranslucentTB) (GPL-3.0), portable version,
+  for the glass taskbar on Windows 11. Gel copies it to `%LOCALAPPDATA%\Gel\TranslucentTB`,
+  where it keeps its settings across Gel updates, and starts it with Windows through a
+  "TranslucentTB (Gel)" shortcut in your Startup folder. Back to my normal desktop closes it
+  and removes the shortcut.
+
+Their source code is on their GitHub pages above. The YouTube extension is Gel's own and is
+part of Gel too: Gel writes it to `Documents\Gel\YouTube extension`, the folder your browser
+loads it from, so it keeps working across Gel updates.
 
 ## Developing
 

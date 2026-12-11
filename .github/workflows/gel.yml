@@ -48,6 +48,59 @@ jobs:
       - name: Test
         run: npm test
 
+      # Gel carries Spicetify (for Spotify themes) and the portable TranslucentTB (for the glass
+      # taskbar), both unchanged from their own latest releases, with their licences. They end up
+      # in Gel's install folder under resources\vendor.
+      - name: Bundle Spicetify and TranslucentTB
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vendor = Join-Path $PWD 'vendor'
+          if (Test-Path $vendor) { Remove-Item $vendor -Recurse -Force }
+          $info = [ordered]@{}
+          function Get-Bundle($repo, $pattern, $name) {
+            $rel = gh api "repos/$repo/releases/latest" | ConvertFrom-Json
+            $asset = $rel.assets | Where-Object { $_.name -like $pattern } | Select-Object -First 1
+            if (-not $asset) { throw "$repo $($rel.tag_name) has no $pattern" }
+            $zip = Join-Path $env:RUNNER_TEMP $asset.name
+            gh release download $rel.tag_name --repo $repo --pattern $asset.name --dir $env:RUNNER_TEMP --clobber
+            if ($asset.digest -and $asset.digest -like 'sha256:*') {
+              $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+              if ("sha256:$hash" -ne $asset.digest) { throw "$($asset.name) doesn't match its published checksum" }
+            }
+            $tmp = Join-Path $env:RUNNER_TEMP "unzip-$name"
+            if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }
+            Expand-Archive $zip $tmp -Force
+            return @{ release = $rel; folder = $tmp }
+          }
+          function Save-Licence($repo, $dest) {
+            $lic = gh api "repos/$repo/license" | ConvertFrom-Json
+            [IO.File]::WriteAllBytes((Join-Path $dest 'LICENSE.txt'), [Convert]::FromBase64String($lic.content))
+            return $lic.license.spdx_id
+          }
+
+          $sp = Get-Bundle 'spicetify/cli' 'spicetify-*-windows-x64.zip' 'spicetify'
+          $exe = Get-ChildItem $sp.folder -Recurse -Filter 'spicetify.exe' | Select-Object -First 1
+          if (-not $exe) { throw 'spicetify.exe is missing from the download' }
+          $dest = Join-Path $vendor 'spicetify'
+          New-Item -ItemType Directory -Force $dest | Out-Null
+          Copy-Item (Join-Path $exe.Directory.FullName '*') $dest -Recurse -Force
+          $info.spicetify = [ordered]@{ version = $sp.release.tag_name.TrimStart('v'); licence = (Save-Licence 'spicetify/cli' $dest); source = $sp.release.html_url }
+
+          $tb = Get-Bundle 'TranslucentTB/TranslucentTB' 'TranslucentTB-portable-x64.zip' 'translucenttb'
+          $exe = Get-ChildItem $tb.folder -Recurse -Filter 'TranslucentTB.exe' | Select-Object -First 1
+          if (-not $exe) { throw 'TranslucentTB.exe is missing from the download' }
+          $dest = Join-Path $vendor 'translucenttb'
+          New-Item -ItemType Directory -Force $dest | Out-Null
+          Copy-Item (Join-Path $exe.Directory.FullName '*') $dest -Recurse -Force
+          $info.translucenttb = [ordered]@{ version = $tb.release.tag_name; licence = (Save-Licence 'TranslucentTB/TranslucentTB' $dest); source = $tb.release.html_url }
+
+          $info | ConvertTo-Json -Depth 4 | Set-Content (Join-Path $vendor 'vendor.json') -Encoding utf8
+          Get-Content (Join-Path $vendor 'vendor.json')
+          & (Join-Path $vendor 'spicetify\spicetify.exe') -v
+
       - name: Check the desktop helper on Windows
         run: node test/windows/desktop-check.js
 
@@ -95,6 +148,9 @@ jobs:
           if (Test-Path "$dir\resources\app.asar") { throw "the old app.asar is still there" }
           if (-not (Test-Path "$dir\resources\app\main.js")) { throw "the new files are missing" }
           if (-not (Test-Path "$dir\Gel.exe")) { throw "Gel.exe is missing after the update" }
+          foreach ($f in 'resources\vendor\spicetify\spicetify.exe', 'resources\vendor\translucenttb\TranslucentTB.exe', 'resources\vendor\vendor.json') {
+            if (-not (Test-Path (Join-Path $dir $f))) { throw "$f is missing from the installed Gel" }
+          }
           "The update closed the program holding Gel's files and went through."
 
       - uses: actions/upload-artifact@v4

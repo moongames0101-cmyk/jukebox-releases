@@ -861,7 +861,8 @@
     const steps = [];
 
     if (s.spicetify) {
-      steps.push(`<li class="step done"><h4>Spicetify is installed</h4><p>Version ${escapeHtml(s.spicetify.version || 'unknown')}</p>
+      const own = !!s.spicetify.bundled;
+      steps.push(`<li class="step done"><h4>${own ? 'Spicetify comes with Gel' : 'Spicetify is installed'}</h4><p>Version ${escapeHtml(s.spicetify.version || 'unknown')}.${own ? ' Nothing to download: each Gel update brings the newest Spicetify.' : ''}</p>
         <div class="row-actions"><button class="btn ghost small" data-act="upgrade">Update Spicetify</button></div></li>`);
     } else {
       steps.push(`<li class="step todo"><h4>Install Spicetify</h4>

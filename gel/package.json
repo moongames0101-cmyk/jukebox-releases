@@ -65,6 +65,15 @@
         "url": "https://github.com/moongames0101-cmyk/jukebox-releases/releases/download/gel",
         "channel": "latest"
       }
+    ],
+    "extraResources": [
+      {
+        "from": "vendor",
+        "to": "vendor",
+        "filter": [
+          "**/*"
+        ]
+      }
     ]
   },
   "devDependencies": {

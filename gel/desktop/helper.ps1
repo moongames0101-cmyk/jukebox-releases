@@ -368,6 +368,17 @@ function Get-NowPlaying([string]$known) {
   return $r
 }
 
+# Gel's own copy of TranslucentTB lives in %LOCALAPPDATA%\Gel\TranslucentTB. Stopping it and
+# adding it to start-up is only allowed for that copy.
+function Assert-GelTtb([string]$exe) {
+  $ttbHome = Join-Path $env:LOCALAPPDATA 'Gel\TranslucentTB'
+  $full = [IO.Path]::GetFullPath($exe)
+  if (-not $full.StartsWith($ttbHome + '\', [StringComparison]::OrdinalIgnoreCase) -or (Split-Path -Leaf $full) -ne 'TranslucentTB.exe') {
+    throw "That isn't Gel's TranslucentTB."
+  }
+  return $full
+}
+
 function Invoke-Gel([string]$cmd, $a) {
   switch ($cmd) {
     'ping' { return @{ pong = $true; dataDir = $DataDir; bits = [IntPtr]::Size * 8 } }
@@ -406,6 +417,27 @@ function Invoke-Gel([string]$cmd, $a) {
     }
     'ttb' { return (Get-TranslucentTB) }
     'media' { return (Get-NowPlaying ([string]$a.known)) }
+    'ttb-stop' {
+      $exe = Assert-GelTtb ([string]$a.exe)
+      $procs = @(Get-Process -Name 'TranslucentTB' -ErrorAction SilentlyContinue | Where-Object { $_.Path -and ($_.Path -ieq $exe) })
+      foreach ($p in $procs) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+      return $procs.Count
+    }
+    'ttb-startup' {
+      $exe = Assert-GelTtb ([string]$a.exe)
+      $lnk = Join-Path ([Environment]::GetFolderPath('Startup')) 'TranslucentTB (Gel).lnk'
+      if ($a.on -eq $true) {
+        $shell = New-Object -ComObject WScript.Shell
+        $sc = $shell.CreateShortcut($lnk)
+        $sc.TargetPath = $exe
+        $sc.WorkingDirectory = Split-Path -Parent $exe
+        $sc.Description = 'Glass taskbar, set up by Gel'
+        $sc.Save()
+      } else {
+        Remove-Item -LiteralPath $lnk -ErrorAction SilentlyContinue
+      }
+      return (Test-Path -LiteralPath $lnk)
+    }
     'ttb-launch' {
       $family = [string]$a.family
       $appId = [string]$a.appId

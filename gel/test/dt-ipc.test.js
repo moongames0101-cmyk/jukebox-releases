@@ -10,7 +10,7 @@ const APP_DIR = path.join(__dirname, '..');
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(120, 7)]);
 const PNG2 = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(120, 9)]);
 
-let root, userData, appData, localAppData, handlers, sent, calls, registry, ttb, liveCalls, liveState, startup, opened, desktop;
+let root, userData, appData, localAppData, handlers, sent, calls, registry, ttb, liveCalls, liveState, startup, opened, desktop, startupShortcut;
 
 function write(file, content) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -44,7 +44,14 @@ function fakeHelper() {
         case 'broadcast': case 'refresh-wallpaper': return true;
         case 'desktop-mode': return 'raised';
         case 'ttb': return Object.assign({}, ttb);
-        case 'ttb-launch': ttb.running = true; return true;
+        case 'ttb-launch':
+          ttb.running = true;
+          if (args.exe) Object.assign(ttb, { installed: true, exe: args.exe });
+          return true;
+        case 'ttb-stop':
+          if (ttb.exe && ttb.exe === args.exe) ttb.running = false;
+          return 1;
+        case 'ttb-startup': startupShortcut = args.on ? args.exe : null; return !!args.on;
         default: throw new Error(`unexpected ${cmd}`);
       }
     },
@@ -79,6 +86,7 @@ function register(extra = {}) {
     localAppData,
     helper: fakeHelper(),
     live: fakeLive(),
+    vendorDir: path.join(root, 'no-vendor'),
     setTimer: () => 0,
     clearTimer: () => {},
   }, extra));
@@ -103,6 +111,7 @@ beforeEach(() => {
   calls = []; sent = []; liveCalls = []; opened = [];
   liveState = { on: false, running: false, screens: 0, mode: null, error: null, paused: false };
   startup = false;
+  startupShortcut = null;
   register();
 });
 
@@ -199,7 +208,7 @@ test('a fresh TranslucentTB is opened so you can press Agree, and Gel never writ
   assert.deepEqual(named('ttb-launch')[0].args, { family: 'Tb.Family_abc', appId: 'App', exe: '' });
   assert.equal(fs.existsSync(ttbFile()), false, "TranslucentTB's welcome and licence screen is left for you");
   const orig = JSON.parse(fs.readFileSync(path.join(userData, 'desktop', 'original.json'), 'utf8'));
-  assert.deepEqual(orig.ttb, { existed: false, content: null, setUpByGel: true });
+  assert.deepEqual(orig.ttb, { existed: false, content: null, setUpByGel: true, bundled: false });
 });
 
 test('once TranslucentTB is set up, Gel writes its colours and keeps your own TranslucentTB settings', async () => {
@@ -339,4 +348,81 @@ test('screens are listed left to right with their names, and the preview can ask
   assert.equal(m.cover, 'data:image/png;base64,AAAA');
   register({ platform: 'linux' });
   assert.deepEqual(await call('desktop:media'), { state: 'none' });
+});
+
+// ---------- The TranslucentTB that comes with Gel ----------
+function withBundledTtb(version = '2026.2') {
+  const vendor = path.join(root, 'vendor');
+  write(path.join(vendor, 'translucenttb', 'TranslucentTB.exe'), `exe ${version}`);
+  write(path.join(vendor, 'translucenttb', 'ExplorerTAP.dll'), `dll ${version}`);
+  write(path.join(vendor, 'vendor.json'), JSON.stringify({ translucenttb: { version } }));
+  register({ vendorDir: vendor });
+  return path.join(localAppData, 'Gel', 'TranslucentTB');
+}
+const GLASS = { glass: true, look: 'acrylic', color: '0C0A1A73', solid: '0C0A1A', maximised: 'keep' };
+
+test('on Windows 11 the glass taskbar uses the TranslucentTB that comes with Gel, with nothing to download', async () => {
+  const home = withBundledTtb();
+  const st = await call('desktop:status');
+  assert.deepEqual([st.ttb.installed, st.ttb.bundled, st.ttb.bundledAvailable, st.ttb.settingsExists], [true, true, true, false]);
+  const res = await call('desktop:apply', { name: 'x', taskbar: GLASS });
+  const step = res.steps.find(s => s.area === 'taskbar');
+  assert.deepEqual([step.waiting, step.need], [true, 'ttb-agree']);
+  assert.match(step.message, /comes with Gel/);
+  assert.equal(fs.readFileSync(path.join(home, 'TranslucentTB.exe'), 'utf8'), 'exe 2026.2', 'copied into Gel\'s own data folder');
+  assert.equal(fs.existsSync(path.join(home, 'ExplorerTAP.dll')), true);
+  assert.equal(fs.existsSync(path.join(home, 'settings.json')), false, 'its welcome and licence screen is still left for you');
+  assert.equal(startupShortcut, path.join(home, 'TranslucentTB.exe'), 'it starts with Windows');
+  assert.equal(named('ttb-launch')[0].args.exe, path.join(home, 'TranslucentTB.exe'));
+  assert.equal(opened.length, 0, 'no Microsoft Store');
+  const orig = JSON.parse(fs.readFileSync(path.join(userData, 'desktop', 'original.json'), 'utf8'));
+  assert.equal(orig.ttb.bundled, true);
+
+  // You press Agree; TranslucentTB writes its settings. The next apply sets the colours.
+  write(path.join(home, 'settings.json'), JSON.stringify({ language: 'en' }));
+  const again = await call('desktop:apply', { name: 'x', taskbar: GLASS });
+  assert.equal(again.ok, true, again.message);
+  const now = JSON.parse(fs.readFileSync(path.join(home, 'settings.json'), 'utf8'));
+  assert.deepEqual([now.language, now.desktop_appearance.accent], ['en', 'acrylic']);
+  assert.equal(named('ttb-launch').length, 1, 'already running, so it just reloads');
+});
+
+test("a Gel update with a newer TranslucentTB swaps it in and keeps its settings", async () => {
+  let home = withBundledTtb('2026.2');
+  await call('desktop:apply', { name: 'x', taskbar: GLASS });
+  write(path.join(home, 'settings.json'), JSON.stringify({ language: 'en' }));
+  home = withBundledTtb('2026.3');
+  const res = await call('desktop:apply', { name: 'x', taskbar: GLASS });
+  assert.equal(res.ok, true, res.message);
+  assert.ok(named('ttb-stop').length >= 1, 'the old one is closed first');
+  assert.equal(fs.readFileSync(path.join(home, 'TranslucentTB.exe'), 'utf8'), 'exe 2026.3');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(home, 'settings.json'), 'utf8')).language, 'en');
+  assert.equal(named('ttb-launch').length, 2, 'and the new one started');
+});
+
+test("back to normal closes Gel's TranslucentTB and takes it out of start-up", async () => {
+  const home = withBundledTtb();
+  await call('desktop:apply', { name: 'x', taskbar: GLASS });
+  write(path.join(home, 'settings.json'), JSON.stringify({}));
+  await call('desktop:apply', { name: 'x', taskbar: GLASS });
+  const res = await call('desktop:restore');
+  assert.equal(res.ok, true, res.message);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(home, 'settings.json'), 'utf8')).desktop_appearance.accent, 'normal');
+  assert.equal(ttb.running, false);
+  assert.equal(startupShortcut, null);
+  assert.doesNotMatch(res.message, /still installed/);
+});
+
+test('your own TranslucentTB from the Store comes first, and Windows 10 still uses the Store', async () => {
+  withBundledTtb();
+  ttb = { installed: true, running: false, store: true, family: 'Tb.Family_abc', appId: 'App', exe: null };
+  const st = await call('desktop:status');
+  assert.equal(st.ttb.bundled, undefined);
+  assert.equal(st.ttb.store, true);
+
+  ttb = { installed: false, running: false, store: false, family: null, appId: null, exe: null };
+  register({ vendorDir: path.join(root, 'vendor'), osRelease: '10.0.19045' });
+  const res = await call('desktop:apply', { name: 'x', taskbar: GLASS });
+  assert.equal(res.steps.find(s => s.area === 'taskbar').need, 'ttb-install');
+  assert.equal(fs.existsSync(path.join(localAppData, 'Gel', 'TranslucentTB')), false);
 });

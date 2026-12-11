@@ -38,6 +38,7 @@ function registerDesktop({
   platform = process.platform, osRelease = os.release(),
   appData = process.env.APPDATA || '', localAppData = process.env.LOCALAPPDATA || '',
   helper: injectedHelper = null, live: injectedLive = null,
+  vendorDir = null,
   openMain = () => {}, quit = () => {}, setTimer = setTimeout, clearTimer = clearTimeout,
 }) {
   const isWin = platform === 'win32';
@@ -55,6 +56,13 @@ function registerDesktop({
   let pendingTaskbar = null;
   let ttbWatch = null;
   let ttbCache = null;
+  // Gel carries the portable TranslucentTB (added by the Windows build, in resources\vendor) and
+  // runs it from its own data folder, where TranslucentTB keeps its settings next to itself.
+  const vendor = vendorDir || (app.isPackaged ? path.join(process.resourcesPath, 'vendor') : path.join(appDir, 'vendor'));
+  const ttbSource = path.join(vendor, 'translucenttb');
+  const ttbHome = path.join(localAppData, 'Gel', 'TranslucentTB');
+  const ttbHomeExe = path.join(ttbHome, 'TranslucentTB.exe');
+  const sameFile = (a, b) => !!a && !!b && path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
 
   const log = line => { try { console.log(`[gel desktop] ${line}`); } catch (_) { /* no console */ } };
   const send = msg => {
@@ -149,9 +157,35 @@ function registerDesktop({
   }
 
   // ---------- TranslucentTB ----------
+  // The portable TranslucentTB only works on Windows 11, so Windows 10 still uses the Store.
+  const bundledTtbVersion = () => ((readJson(path.join(vendor, 'vendor.json'), {}) || {}).translucenttb || {}).version || 'bundled';
+  const bundledTtbAvailable = () => isWin && (!build || build >= 22000) && localAppData !== '' && fs.existsSync(path.join(ttbSource, 'TranslucentTB.exe'));
+
+  // Copies Gel's TranslucentTB into Gel's data folder (again only when Gel brings a new version).
+  // Its settings.json there is never touched.
+  const bundledTtbOutdated = () => {
+    const stamp = readJson(path.join(ttbHome, 'gel-version.json'), {}) || {};
+    return stamp.version !== bundledTtbVersion() || !fs.existsSync(ttbHomeExe);
+  };
+  async function prepareBundledTtb(info) {
+    const want = bundledTtbVersion();
+    if (!bundledTtbOutdated()) return;
+    if (info && info.running) await getHelper().call('ttb-stop', { exe: ttbHomeExe });
+    fs.mkdirSync(ttbHome, { recursive: true });
+    fs.cpSync(ttbSource, ttbHome, { recursive: true, force: true, filter: src => path.basename(src).toLowerCase() !== 'settings.json' });
+    writeJson(path.join(ttbHome, 'gel-version.json'), { version: want });
+  }
+
   async function ttbInfo(fresh = false) {
     if (!fresh && ttbCache && Date.now() - ttbCache.at < 4000) return ttbCache.info;
-    const info = Object.assign({ installed: false }, await getHelper().call('ttb', {}, { timeout: 20000 }));
+    const found = await getHelper().call('ttb', {}, { timeout: 20000 });
+    const info = Object.assign({ installed: false }, found);
+    const ours = sameFile(info.exe, ttbHomeExe);
+    // Your own TranslucentTB (from the Store, or another copy you run) always comes first
+    if (!info.store && (ours || (!info.installed && bundledTtbAvailable()))) {
+      Object.assign(info, { installed: true, bundled: true, exe: ttbHomeExe, running: ours && !!found.running });
+    }
+    info.bundledAvailable = bundledTtbAvailable();
     info.settingsPath = info.family ? path.join(localAppData, 'Packages', info.family, 'RoamingState', 'settings.json')
       : info.exe ? path.join(path.dirname(info.exe), 'settings.json') : null;
     info.settingsExists = !!info.settingsPath && fs.existsSync(info.settingsPath);
@@ -166,6 +200,11 @@ function registerDesktop({
   }
 
   async function launchTtb(info) {
+    if (info.bundled) {
+      await prepareBundledTtb(info);
+      // The portable TranslucentTB starts with Windows through a shortcut in your Startup folder
+      await getHelper().call('ttb-startup', { exe: ttbHomeExe, on: true });
+    }
     await getHelper().call('ttb-launch', { family: info.family || '', appId: info.appId || 'App', exe: info.exe || '' });
     ttbCache = null;
   }
@@ -176,10 +215,16 @@ function registerDesktop({
       orig.ttb = { existed: true, content: fs.readFileSync(info.settingsPath, 'utf8'), setUpByGel: false };
       saveOriginal(orig);
     }
+    // A Gel update may bring a newer TranslucentTB: swap it in (its settings stay where they are)
+    let launch = !info.running;
+    if (info.bundled && bundledTtbOutdated()) {
+      await prepareBundledTtb(info);
+      launch = true;
+    }
     let current = {};
     try { current = JSON.parse(fs.readFileSync(info.settingsPath, 'utf8')); } catch (_) { current = {}; }
     writeTtbFile(info.settingsPath, JSON.stringify(S.ttbMerge(current, t), null, '\t'));
-    if (!info.running) await launchTtb(info);
+    if (launch) await launchTtb(Object.assign({}, info, { running: false }));
   }
 
   function stopTtbWatch() {
@@ -199,7 +244,7 @@ function registerDesktop({
         if (info.installed && !info.settingsExists && pendingTaskbar && !ttbWatch.launched) {
           ttbWatch.launched = true;
           const orig = loadOriginal();
-          if (!orig.ttb) { orig.ttb = { existed: false, content: null, setUpByGel: true }; saveOriginal(orig); }
+          if (!orig.ttb) { orig.ttb = { existed: false, content: null, setUpByGel: true, bundled: !!info.bundled }; saveOriginal(orig); }
           await launchTtb(info);
           send({ type: 'ttb', state: 'agree', message: 'TranslucentTB is open. Press Agree in its window and Gel will finish your glass taskbar.' });
         } else if (info.installed && info.settingsExists) {
@@ -304,11 +349,11 @@ function registerDesktop({
     }
     if (!info.settingsExists) {
       pendingTaskbar = t;
-      if (!orig.ttb) { orig.ttb = { existed: false, content: null, setUpByGel: true }; saveOriginal(orig); }
+      if (!orig.ttb) { orig.ttb = { existed: false, content: null, setUpByGel: true, bundled: !!info.bundled }; saveOriginal(orig); }
       if (!info.running) await launchTtb(info);
       watchTtb();
       if (ttbWatch) ttbWatch.launched = true;
-      return { waiting: true, need: 'ttb-agree', message: 'TranslucentTB is open. Press Agree in its window and Gel will finish your glass taskbar.' };
+      return { waiting: true, need: 'ttb-agree', message: `${info.bundled ? 'TranslucentTB, which comes with Gel, is' : 'TranslucentTB is'} open. Press Agree in its window and Gel will finish your glass taskbar.` };
     }
     pendingTaskbar = null;
     await writeTaskbar(t, info, orig);
@@ -316,6 +361,19 @@ function registerDesktop({
   }
 
   async function restoreTtb(saved, info) {
+    // Gel's own TranslucentTB: put Windows' look back, then close it and take it out of start-up
+    if (info.bundled && saved.setUpByGel) {
+      if (info.settingsPath && fs.existsSync(info.settingsPath)) {
+        let current = {};
+        try { current = JSON.parse(fs.readFileSync(info.settingsPath, 'utf8')); } catch (_) { current = {}; }
+        writeTtbFile(info.settingsPath, JSON.stringify(S.ttbNormal(current), null, '\t'));
+        if (info.running) await new Promise(r => setTimeout(r, 1500));
+      }
+      await getHelper().call('ttb-stop', { exe: ttbHomeExe });
+      await getHelper().call('ttb-startup', { exe: ttbHomeExe, on: false });
+      ttbCache = null;
+      return;
+    }
     if (!info.settingsPath || !fs.existsSync(info.settingsPath)) return;
     if (saved.existed && !saved.setUpByGel && typeof saved.content === 'string') {
       writeTtbFile(info.settingsPath, saved.content);
@@ -407,7 +465,7 @@ function registerDesktop({
       try { fs.unlinkSync(originalPath); } catch (_) { /* nothing saved */ }
       try { fs.unlinkSync(appliedPath); } catch (_) { /* nothing applied */ }
       cleanWallpapers(0);
-      const keepTtb = orig.ttb ? ' TranslucentTB is still installed; you can remove it in Windows Settings > Apps if you like.' : '';
+      const keepTtb = orig.ttb && !orig.ttb.bundled ? ' TranslucentTB is still installed; you can remove it in Windows Settings > Apps if you like.' : '';
       return { ok: true, message: `Your desktop is back to how it was before Gel.${keepTtb}` };
     } catch (err) {
       return { ok: false, message: err.message };
