@@ -281,6 +281,12 @@ function Initialize-Media {
   $script:Media = Wait-WinRt ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])
 }
 
+# WinRT objects in PowerShell can be closed one way or the other, depending on the object
+function Close-WinRt($o) {
+  if ($null -eq $o) { return }
+  try { $o.Dispose() } catch { try { $o.Close() } catch { } }
+}
+
 function Read-Cover($props) {
   if (-not $props.Thumbnail) { throw 'no cover' }
   $stream = Wait-WinRt ($props.Thumbnail.OpenReadAsync()) ([Windows.Storage.Streams.IRandomAccessStreamWithContentType])
@@ -298,7 +304,7 @@ function Read-Cover($props) {
         $null = Wait-WinRt ($reader.LoadAsync($size)) ([uint32])
         $buffer = $reader.ReadBuffer($size)
         $bytes = [System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions]::ToArray($buffer)
-      } finally { $reader.Dispose() }
+      } finally { Close-WinRt $reader }
     } catch { $why += "buffer: $($_.Exception.Message)" }
     # Second way: treat it as an ordinary .NET stream
     if (-not $bytes -or $bytes.Length -eq 0) {
@@ -312,7 +318,7 @@ function Read-Cover($props) {
     }
     if (-not $bytes -or $bytes.Length -eq 0) { throw ($why -join '; ') }
     return @{ mime = $mime; data = [Convert]::ToBase64String($bytes) }
-  } finally { $stream.Dispose() }
+  } finally { Close-WinRt $stream }
 }
 
 # The song (or video) Windows says is playing. The cover only comes back when the song changed
