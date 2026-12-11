@@ -28,6 +28,11 @@ function createLive({ BrowserWindow, screen, helper, appDir, attachHow = '', onC
   let pollTimer = null;
   let displayTimer = null;
   let polling = false;
+  // What's playing, for the now-playing card
+  let mediaTimer = null;
+  let mediaBusy = false;
+  let media = null;
+  let cover = null;
 
   const state = () => ({
     on: wanted,
@@ -71,7 +76,7 @@ function createLive({ BrowserWindow, screen, helper, appDir, attachHow = '', onC
       backgroundColor: '#' + (config.bg || '000000'), title: 'Gel animated wallpaper',
       webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, spellcheck: false },
     });
-    const entry = { win, display: display.id, rect: screen.dipToScreenRect ? screen.dipToScreenRect(null, b) : b, purposely: false, covered: false };
+    const entry = { win, display: display.id, rect: screen.dipToScreenRect ? screen.dipToScreenRect(null, b) : b, purposely: false, covered: false, showMedia: !!display.showMedia, sentKey: null };
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     win.webContents.on('will-navigate', e => e.preventDefault());
     win.on('closed', () => {
@@ -90,10 +95,11 @@ function createLive({ BrowserWindow, screen, helper, appDir, attachHow = '', onC
     building = (async () => {
       closeAll();
       if (!wanted || !config) { changed(); return; }
-      const hash = encodeURIComponent(JSON.stringify(Object.assign({}, config, { img: pathToFileURL(config.image).href + '?v=' + Date.now() })));
+      const img = pathToFileURL(config.image).href + '?v=' + Date.now();
       try {
         const made = [];
-        for (const d of screen.getAllDisplays()) {
+        for (const d of mediaScreens(screen.getAllDisplays())) {
+          const hash = encodeURIComponent(JSON.stringify(Object.assign({}, config, { img, showMedia: d.showMedia })));
           const entry = await makeWindow(d, hash);
           made.push(entry);
           wins.push(entry);
@@ -103,8 +109,7 @@ function createLive({ BrowserWindow, screen, helper, appDir, attachHow = '', onC
         }
         error = null;
         failures = 0;
-        if (wanted) startPolling();
-        else closeAll();
+        if (wanted) { startPolling(); startMedia(); } else closeAll();
         log(`animated wallpaper on ${made.length} screen(s), ${mode}`);
       } catch (err) {
         error = err.message;
@@ -133,6 +138,7 @@ function createLive({ BrowserWindow, screen, helper, appDir, attachHow = '', onC
     if (retryTimer) { clearTimer(retryTimer); retryTimer = null; }
     if (building) { try { await building; } catch (_) { /* ignore */ } }
     stopPolling();
+    stopMedia();
     closeAll();
     error = null;
     changed();
@@ -152,9 +158,10 @@ function createLive({ BrowserWindow, screen, helper, appDir, attachHow = '', onC
     if (polling || !wins.length) return;
     polling = true;
     try {
-      let cover = { full: false, rect: null };
-      if (!manualPause && config && config.pauseCovered) cover = await helper.call('covered', {}, { timeout: 8000 });
-      for (const w of wins) setPaused(w, manualPause || !!cover.full || overlaps(w.rect, cover.rect));
+      let hidden = { full: false, rect: null };
+      if (!manualPause && config && config.pauseCovered) hidden = await helper.call('covered', {}, { timeout: 8000 });
+      for (const w of wins) setPaused(w, manualPause || !!hidden.full || overlaps(w.rect, hidden.rect));
+      if (config && config.media && wins.some(w => w.showMedia && !w.covered && w.sentKey === null)) pollMedia();
     } catch (_) { /* try again next time */ }
     polling = false;
   }
@@ -166,6 +173,55 @@ function createLive({ BrowserWindow, screen, helper, appDir, attachHow = '', onC
   function stopPolling() {
     if (pollTimer) clearInterval(pollTimer);
     pollTimer = null;
+  }
+
+  // Which screens show the now-playing card: all of them, or the one you picked
+  // (the main screen if the one you picked isn't plugged in).
+  function mediaScreens(displays) {
+    const want = config && config.media ? String(config.mediaScreen || 'all') : 'none';
+    const found = displays.some(d => String(d.id) === want);
+    const primary = screen.getPrimaryDisplay ? screen.getPrimaryDisplay().id : displays[0] && displays[0].id;
+    return displays.map(d => Object.assign({}, d, {
+      showMedia: want === 'all' || (found ? String(d.id) === want : want !== 'none' && d.id === primary),
+    }));
+  }
+
+  function pushMedia(entry) {
+    if (entry.win.isDestroyed() || !entry.showMedia) return;
+    const m = media || { state: 'none' };
+    const withCover = entry.sentKey !== (m.key || '');
+    const payload = Object.assign({}, m, { cover: withCover ? cover : undefined });
+    entry.sentKey = m.key || '';
+    entry.win.webContents.executeJavaScript(`window.gelLive && window.gelLive.media(${JSON.stringify(payload)})`).catch(() => {});
+  }
+
+  async function pollMedia() {
+    if (mediaBusy || !config || !config.media) return;
+    const targets = wins.filter(w => w.showMedia && !w.win.isDestroyed());
+    if (!targets.length || targets.every(w => w.covered)) return;
+    mediaBusy = true;
+    try {
+      const m = await helper.call('media', { known: media && media.key ? media.key : '' }, { timeout: 10000 });
+      const next = m && m.state && m.state !== 'none' ? m : { state: 'none' };
+      if (next.key && (!media || media.key !== next.key)) cover = next.cover ? `data:${next.cover.mime};base64,${next.cover.data}` : null;
+      delete next.cover;
+      media = next;
+      for (const w of targets) pushMedia(w);
+    } catch (err) {
+      log(`now playing: ${err.message}`);
+    }
+    mediaBusy = false;
+  }
+  function startMedia() {
+    stopMedia();
+    if (!config || !config.media) return;
+    for (const w of wins) w.sentKey = null;
+    pollMedia();
+    mediaTimer = setInterval(pollMedia, 2000);
+  }
+  function stopMedia() {
+    if (mediaTimer) clearInterval(mediaTimer);
+    mediaTimer = null;
   }
 
   function pause(on) {
@@ -185,7 +241,7 @@ function createLive({ BrowserWindow, screen, helper, appDir, attachHow = '', onC
     for (const ev of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(ev, onDisplays);
   }
 
-  return { start, stop, pause, state, wanted: () => wanted, rebuild: build };
+  return { start, stop, pause, state, wanted: () => wanted, rebuild: build, nowPlaying: () => media };
 }
 
 module.exports = { createLive, overlaps };

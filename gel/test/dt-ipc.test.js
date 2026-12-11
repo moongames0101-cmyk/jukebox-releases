@@ -319,3 +319,24 @@ test('only known Windows settings pages can be opened', async () => {
   assert.equal(opened.pop(), 'ms-settings:colors');
   assert.equal((await call('desktop:open-settings', 'file:///C:/Windows/System32/cmd.exe')).ok, false);
 });
+
+test('screens are listed left to right with their names, and the preview can ask what is playing', async () => {
+  const screen = {
+    getPrimaryDisplay: () => ({ id: 7 }),
+    getAllDisplays: () => [
+      { id: 9, label: 'BenQ GL2450H', bounds: { x: 1920, y: 0 }, size: { width: 1920, height: 1080 }, scaleFactor: 1 },
+      { id: 7, label: 'VG240Y S', bounds: { x: 0, y: 0 }, size: { width: 1280, height: 720 }, scaleFactor: 1.5 },
+    ],
+  };
+  const h = fakeHelper();
+  const real = h.call;
+  h.call = async (cmd, args) => (cmd === 'media' ? { state: 'playing', title: 'Song', key: 'k', cover: { mime: 'image/png', data: 'AAAA' } } : real(cmd, args));
+  register({ screen, helper: h });
+  const list = await call('desktop:displays');
+  assert.deepEqual(list.map(d => [d.id, d.label, d.primary, d.width, d.height]), [['7', 'VG240Y S', true, 1920, 1080], ['9', 'BenQ GL2450H', false, 1920, 1080]]);
+  const m = await call('desktop:media');
+  assert.equal(m.title, 'Song');
+  assert.equal(m.cover, 'data:image/png;base64,AAAA');
+  register({ platform: 'linux' });
+  assert.deepEqual(await call('desktop:media'), { state: 'none' });
+});

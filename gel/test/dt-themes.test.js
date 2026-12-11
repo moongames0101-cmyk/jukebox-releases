@@ -82,6 +82,10 @@ test('the animated wallpaper gets particle colours, glow colours and its switche
   assert.ok(live.colors.length >= 2);
   assert.equal(live.glow.length, 3);
   assert.equal(live.clock, false);
+  assert.deepEqual([live.media, live.mediaScreen], [true, 'all'], 'now playing is on by default, on every screen');
+  st.wallpaper.nowPlayingScreen = '42';
+  assert.equal(D.livePlan(th, D.sanitizeSettings(st)).mediaScreen, '42');
+  assert.equal(D.sanitizeSettings({ wallpaper: { nowPlayingScreen: 'x<y' } }).wallpaper.nowPlayingScreen, 'all');
   assert.equal(live.bg, th.colors.bg);
   for (const e of D.EFFECTS) for (const c of D.particleColors(e, th.colors)) assert.match(c, /^[0-9A-F]{6}$/);
 });

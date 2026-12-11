@@ -90,6 +90,10 @@ or **Match my Spotify theme**, then press **Apply to desktop**.
     glow and an optional big clock. It pauses behind games and full-screen windows, and Gel
     can start with Windows to keep it going. A Gel jelly by the clock lets you pause it or
     turn it off.
+  - **Now playing** (animated only): the song, artist and album cover from Spotify, or anything
+    else Windows' media controls know about, in a glass card under the clock, with a progress
+    bar and a glow taken from the cover. Pick **All screens** or one screen; **Which screen is
+    which?** puts each screen's number on it.
 - **Taskbar**: a glass taskbar tinted in the theme (frosted, blurred, clear or solid) through
   [TranslucentTB](https://github.com/TranslucentTB/TranslucentTB), a free app from the
   Microsoft Store. Gel opens the Store for you, opens TranslucentTB once it's installed, and

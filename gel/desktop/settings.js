@@ -182,6 +182,8 @@ function validateApply(p) {
         clockGlow: hex6(live.clockGlow) || 'FF5FA2',
         bg: hex6(live.bg) || '0C0A1A',
         pauseCovered: live.pauseCovered !== false,
+        media: live.media === true,
+        mediaScreen: /^(all|-?\d{1,20})$/.test(String(live.mediaScreen)) ? String(live.mediaScreen) : 'all',
       } : null,
     };
     if (animated && !out.wallpaper.live.colors.length) out.wallpaper.live.colors = ['FFFFFF'];

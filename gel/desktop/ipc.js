@@ -437,12 +437,64 @@ function registerDesktop({
     return s;
   });
 
-  ipcMain.handle('desktop:displays', async () => {
-    if (!screen) return [{ width: 1920, height: 1080 }];
-    return screen.getAllDisplays().map(d => ({
-      width: Math.round(d.size.width * (d.scaleFactor || 1)),
-      height: Math.round(d.size.height * (d.scaleFactor || 1)),
-    }));
+  // Your screens, left to right, with the names Windows gives them
+  function displayList() {
+    if (!screen) return [{ id: '1', label: '', primary: true, width: 1920, height: 1080, x: 0 }];
+    const primary = screen.getPrimaryDisplay().id;
+    return screen.getAllDisplays()
+      .map(d => ({
+        id: String(d.id),
+        label: String(d.label || '').trim().slice(0, 60),
+        primary: d.id === primary,
+        width: Math.round(d.size.width * (d.scaleFactor || 1)),
+        height: Math.round(d.size.height * (d.scaleFactor || 1)),
+        x: d.bounds.x,
+        y: d.bounds.y,
+      }))
+      .sort((a, b) => a.x - b.x || a.y - b.y);
+  }
+  ipcMain.handle('desktop:displays', async () => displayList());
+
+  // Shows each screen's name on that screen for a few seconds, so you can tell which is which
+  let identifying = [];
+  ipcMain.handle('desktop:identify', async () => {
+    if (!BrowserWindow || !screen) return { ok: false };
+    for (const w of identifying) { try { if (!w.isDestroyed()) w.destroy(); } catch (_) { /* gone */ } }
+    identifying = [];
+    const list = displayList();
+    for (const d of screen.getAllDisplays()) {
+      const info = list.find(x => x.id === String(d.id));
+      const n = list.indexOf(info) + 1;
+      const name = info.label || `Screen ${n}`;
+      const width = 520, height = 200;
+      const win = new BrowserWindow({
+        x: Math.round(d.workArea.x + (d.workArea.width - width) / 2), y: Math.round(d.workArea.y + (d.workArea.height - height) / 2),
+        width, height, frame: false, transparent: true, alwaysOnTop: true, skipTaskbar: true, focusable: false,
+        resizable: false, movable: false, hasShadow: false, show: false,
+        webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: false },
+      });
+      win.setIgnoreMouseEvents(true);
+      const html = `<!doctype html><meta charset="utf-8"><body style="margin:0;display:grid;place-items:center;height:100vh;font-family:'Segoe UI',sans-serif;color:#fff">
+        <div style="padding:22px 34px;border-radius:24px;background:rgba(20,15,43,.88);border:1.5px solid rgba(255,95,162,.7);box-shadow:0 0 40px rgba(155,107,255,.6);text-align:center">
+        <div style="font-size:64px;font-weight:800;line-height:1">${n}</div><div style="font-size:22px;margin-top:6px">${name.replace(/[<>&"]/g, '')}${info.primary ? ' (main)' : ''}</div></div></body>`;
+      win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`).then(() => { if (!win.isDestroyed()) win.showInactive(); }).catch(() => {});
+      identifying.push(win);
+      setTimer(() => { try { if (!win.isDestroyed()) win.destroy(); } catch (_) { /* gone */ } }, 3000);
+    }
+    return { ok: true };
+  });
+
+  // What's playing right now, for the preview in Gel's window
+  ipcMain.handle('desktop:media', async () => {
+    if (!isWin) return { state: 'none' };
+    try {
+      const m = await getHelper().call('media', { known: '' }, { timeout: 10000 });
+      if (!m || m.state === 'none') return { state: 'none' };
+      const out = Object.assign({}, m, { cover: m.cover ? `data:${m.cover.mime};base64,${m.cover.data}` : null });
+      return out;
+    } catch (err) {
+      return { state: 'none', error: err.message };
+    }
   });
 
   // ---------- TranslucentTB buttons ----------

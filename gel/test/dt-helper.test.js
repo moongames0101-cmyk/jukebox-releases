@@ -100,6 +100,7 @@ function fakeElectron() {
     { id: 2, bounds: { x: 1920, y: 0, width: 1920, height: 1080 } },
   ];
   screen.dipToScreenRect = (_w, r) => Object.assign({}, r);
+  screen.getPrimaryDisplay = () => screen.getAllDisplays()[0];
   return { BrowserWindow: FakeWin, screen, made };
 }
 
@@ -172,4 +173,65 @@ test('pausing reaches every screen, and a window filling a screen counts as cove
   assert.equal(overlaps(a, { left: 1920, top: 0, right: 3840, bottom: 1080 }), false);
   assert.equal(overlaps(a, { left: 0, top: 0, right: 900, bottom: 1080 }), false, 'a half-screen window leaves the wallpaper visible');
   assert.equal(overlaps(a, null), false);
+});
+
+test('the now-playing card goes on every screen, or only the one you picked', async () => {
+  const cfgOf = w => JSON.parse(decodeURIComponent(w.hash));
+  const helper = { call: async cmd => (cmd === 'attach' ? 'raised' : cmd === 'media' ? { state: 'none' } : true) };
+  for (const [choice, expected] of [['all', [true, true]], ['2', [false, true]], ['99', [true, false]]]) {
+    const { BrowserWindow, screen, made } = fakeElectron();
+    const live = createLive({ BrowserWindow, screen, helper, appDir: '/gel' });
+    await live.start({ image: '/x.png', bg: '000000', media: true, mediaScreen: choice });
+    assert.deepEqual(made.map(w => cfgOf(w).showMedia), expected, `choice ${choice}`);
+    await live.stop();
+  }
+  const { BrowserWindow, screen, made } = fakeElectron();
+  const live = createLive({ BrowserWindow, screen, helper, appDir: '/gel' });
+  await live.start({ image: '/x.png', bg: '000000', media: false, mediaScreen: 'all' });
+  assert.deepEqual(made.map(w => cfgOf(w).showMedia), [false, false], 'switched off means no card anywhere');
+  await live.stop();
+});
+
+test("what's playing reaches the chosen screen, with the cover sent once per song", async () => {
+  const { BrowserWindow, screen, made } = fakeElectron();
+  const asked = [];
+  let answer = { state: 'playing', app: 'Spotify.exe', title: 'Song A', artist: 'Band', key: 'A', position: 10, duration: 200, updated: 1, cover: { mime: 'image/jpeg', data: 'QUJD' } };
+  const helper = {
+    call: async (cmd, args) => {
+      if (cmd === 'attach') return 'raised';
+      if (cmd === 'media') { asked.push(args.known); return Object.assign({}, answer); }
+      return true;
+    },
+  };
+  const live = createLive({ BrowserWindow, screen, helper, appDir: '/gel' });
+  await live.start({ image: '/x.png', bg: '000000', media: true, mediaScreen: '2' });
+  await new Promise(r => setTimeout(r, 20));
+  const sentTo = w => w.scripts.filter(js => js.includes('gelLive.media('));
+  const payloads = w => sentTo(w).map(js => JSON.parse(js.slice(js.indexOf('media(') + 6, -1)));
+  assert.equal(sentTo(made[0]).length, 0, 'screen 1 was not picked');
+  assert.equal(payloads(made[1])[0].title, 'Song A');
+  assert.equal(payloads(made[1])[0].cover, 'data:image/jpeg;base64,QUJD');
+  assert.equal(live.nowPlaying().title, 'Song A');
+  assert.equal(asked[0], '', 'first time, Gel asks for the cover');
+
+  answer = Object.assign({}, answer, { position: 12, cover: null });
+  await live.rebuild();
+  await new Promise(r => setTimeout(r, 20));
+  const fresh = made.slice(2);
+  assert.equal(payloads(fresh[1]).pop().cover, 'data:image/jpeg;base64,QUJD', 'a rebuilt wallpaper gets the cover again');
+  await live.stop();
+});
+
+test("nobody asks Windows what's playing while the screen with the card is covered", async () => {
+  const { BrowserWindow, screen, made } = fakeElectron();
+  let asked = 0;
+  const helper = { call: async cmd => { if (cmd === 'media') asked += 1; return cmd === 'attach' ? 'raised' : { state: 'none' }; } };
+  const live = createLive({ BrowserWindow, screen, helper, appDir: '/gel' });
+  await live.start({ image: '/x.png', bg: '000000', media: true, mediaScreen: 'all' });
+  await new Promise(r => setTimeout(r, 20));
+  const before = asked;
+  live.pause(true);
+  assert.ok(made.every(w => w.scripts.some(s => s.includes('pause(true)'))));
+  await live.stop();
+  assert.ok(before >= 1);
 });

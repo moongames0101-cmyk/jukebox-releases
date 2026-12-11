@@ -12,7 +12,22 @@
   <img id="pic" alt="">
   <div id="glow" aria-hidden="true"><i></i><i></i><i></i></div>
   <div id="fx" aria-hidden="true"></div>
-  <div id="clock" hidden><b id="time"></b><span id="date"></span></div>
+  <div id="side">
+    <div id="clock" hidden><b id="time"></b><span id="date"></span></div>
+    <div id="np" class="np" hidden>
+      <div class="np-cover" id="npCoverBox">
+        <svg class="np-note" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 17.5a3 3 0 1 1-2-2.83V5.2l11-2.2v11.5a3 3 0 1 1-2-2.83V6.4l-7 1.4z"/></svg>
+        <img id="npCover" alt="">
+      </div>
+      <div class="np-text" id="npText">
+        <span class="np-app"><i class="np-eq" aria-hidden="true"><b></b><b></b><b></b><b></b></i><span id="npApp"></span></span>
+        <b class="np-title" id="npTitle"></b>
+        <span class="np-artist" id="npArtist"></span>
+        <div class="np-bar" id="npBar"><i id="npFill"></i></div>
+        <div class="np-times" id="npTimes"><span id="npPos"></span><span id="npDur"></span></div>
+      </div>
+    </div>
+  </div>
   <script src="../lib/color.js"></script>
   <script src="../lib/fx.js"></script>
   <script src="live.js"></script>

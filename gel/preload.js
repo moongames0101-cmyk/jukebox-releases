@@ -60,6 +60,8 @@ contextBridge.exposeInMainWorld('robloxApi', {
 contextBridge.exposeInMainWorld('desktopApi', {
   status: () => ipcRenderer.invoke('desktop:status'),
   displays: () => ipcRenderer.invoke('desktop:displays'),
+  identify: () => ipcRenderer.invoke('desktop:identify'),
+  media: () => ipcRenderer.invoke('desktop:media'),
   apply: payload => ipcRenderer.invoke('desktop:apply', payload),
   restore: () => ipcRenderer.invoke('desktop:restore'),
   ttb: action => ipcRenderer.invoke('desktop:ttb', action),

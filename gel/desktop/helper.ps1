@@ -254,6 +254,80 @@ function Get-TranslucentTB {
   return $r
 }
 
+# ---------- What's playing (Windows' media controls, the same ones the volume pop-up shows) ----------
+$script:Media = $null
+$script:AsTaskOp = $null
+
+function Wait-WinRt($op, [Type]$type, [int]$ms = 5000) {
+  $task = $script:AsTaskOp.MakeGenericMethod($type).Invoke($null, @($op))
+  if (-not $task.Wait($ms)) { throw "Windows took too long to say what's playing." }
+  return $task.Result
+}
+
+function Initialize-Media {
+  if ($script:Media) { return }
+  Add-Type -AssemblyName System.Runtime.WindowsRuntime
+  $script:AsTaskOp = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
+    $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1'
+  } | Select-Object -First 1
+  $null = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType = WindowsRuntime]
+  $null = [Windows.Storage.Streams.DataReader, Windows.Storage.Streams, ContentType = WindowsRuntime]
+  $script:Media = Wait-WinRt ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])
+}
+
+function Read-Cover($props) {
+  if (-not $props.Thumbnail) { return $null }
+  $stream = Wait-WinRt ($props.Thumbnail.OpenReadAsync()) ([Windows.Storage.Streams.IRandomAccessStreamWithContentType])
+  try {
+    $size = [uint32]$stream.Size
+    if ($size -eq 0 -or $size -gt 3MB) { return $null }
+    $reader = New-Object Windows.Storage.Streams.DataReader($stream.GetInputStreamAt(0))
+    try {
+      $null = Wait-WinRt ($reader.LoadAsync($size)) ([uint32])
+      $bytes = New-Object byte[] $size
+      $reader.ReadBytes($bytes)
+      $mime = [string]$stream.ContentType
+      if ($mime -notmatch '^image/(png|jpeg|jpg|gif|webp|bmp)$') { $mime = 'image/jpeg' }
+      return @{ mime = $mime; data = [Convert]::ToBase64String($bytes) }
+    } finally { $reader.Dispose() }
+  } finally { $stream.Dispose() }
+}
+
+# The song (or video) Windows says is playing. The cover only comes back when the song changed
+# since `known`, so asking every couple of seconds stays cheap.
+function Get-NowPlaying([string]$known) {
+  Initialize-Media
+  $sessions = @($script:Media.GetSessions())
+  $session = $null
+  foreach ($s in $sessions) {
+    if ([string]$s.GetPlaybackInfo().PlaybackStatus -eq 'Playing') { $session = $s; break }
+  }
+  if (-not $session) { $session = $script:Media.GetCurrentSession() }
+  if (-not $session) { return @{ state = 'none' } }
+  $props = Wait-WinRt ($session.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties])
+  if (-not $props -or -not $props.Title) { return @{ state = 'none' } }
+  $status = ([string]$session.GetPlaybackInfo().PlaybackStatus).ToLowerInvariant()
+  $tl = $session.GetTimelineProperties()
+  $app = [string]$session.SourceAppUserModelId
+  $key = [string]::Join([string][char]31, @([string]$props.Title, [string]$props.Artist, [string]$props.AlbumTitle, $app))
+  $r = @{
+    state = $status
+    app = $app
+    title = [string]$props.Title
+    artist = [string]$props.Artist
+    album = [string]$props.AlbumTitle
+    position = [double]$tl.Position.TotalSeconds
+    duration = [double]($tl.EndTime - $tl.StartTime).TotalSeconds
+    updated = [double]$tl.LastUpdatedTime.ToUnixTimeMilliseconds()
+    key = $key
+    cover = $null
+  }
+  if ($key -ne $known) {
+    try { $r.cover = Read-Cover $props } catch { $r.cover = $null }
+  }
+  return $r
+}
+
 function Invoke-Gel([string]$cmd, $a) {
   switch ($cmd) {
     'ping' { return @{ pong = $true; dataDir = $DataDir; bits = [IntPtr]::Size * 8 } }
@@ -291,6 +365,7 @@ function Invoke-Gel([string]$cmd, $a) {
       return @{ full = ($parts[0] -eq '1'); rect = $rect }
     }
     'ttb' { return (Get-TranslucentTB) }
+    'media' { return (Get-NowPlaying ([string]$a.known)) }
     'ttb-launch' {
       $family = [string]$a.family
       $appId = [string]$a.appId

@@ -26,6 +26,8 @@
     applying: false,
     photos: {},
     opened: false,
+    displays: [],
+    media: null,
   };
   if (!loadJSON('gel.dt.current', null)) state.theme = D.fromPreset(D.THEMES[0]);
 
@@ -180,6 +182,8 @@
     $('#dtEmblem').checked = !!th.emblem;
     $('#dtMascot').checked = th.mascot;
     $('#dtClock').checked = w.clock;
+    $('#dtNowPlaying').checked = w.nowPlaying;
+    renderScreens();
     $('#dtPause').checked = w.pauseCovered;
     $('#dtStartup').checked = w.startup;
     $('#dtPhotoWrap').hidden = th.scene !== 'photo';
@@ -193,6 +197,50 @@
     $('#dtReduceNote').hidden = !(animated && reduce);
     $$('#dtFx [data-dt-fx]').forEach(b => b.setAttribute('aria-checked', String(b.dataset.dtFx === th.effect)));
     $$('#dtScenes [data-dt-scene]').forEach(b => b.setAttribute('aria-checked', String(b.dataset.dtScene === th.scene)));
+  }
+
+  // Which screen shows the now-playing card
+  const screenName = (d, i) => d.label || `Screen ${i + 1}`;
+  function renderScreens() {
+    const w = state.settings.wallpaper;
+    const list = state.displays;
+    const field = $('#dtNpScreenField');
+    const show = w.motion === 'animated' && w.nowPlaying && list.length > 1;
+    field.hidden = !show;
+    if (!show) return;
+    const known = w.nowPlayingScreen === 'all' || list.some(d => d.id === w.nowPlayingScreen);
+    $('#dtNpScreens').innerHTML = [`<button role="radio" data-dt-screen="all" aria-checked="${w.nowPlayingScreen === 'all'}">All screens</button>`]
+      .concat(list.map((d, i) => `<button role="radio" data-dt-screen="${escapeHtml(d.id)}" aria-checked="${w.nowPlayingScreen === d.id}">${i + 1}. ${escapeHtml(screenName(d, i))}<small>${d.primary ? 'Main screen' : `${d.width}\u00d7${d.height}`}</small></button>`))
+      .join('');
+    const help = $('#dtNpScreenHelp');
+    help.querySelector('.dt-missing') && help.querySelector('.dt-missing').remove();
+    if (!known) help.insertAdjacentHTML('afterbegin', '<span class="dt-missing">The screen you picked isn\u2019t plugged in, so it shows on your main screen for now. </span>');
+  }
+  async function loadDisplays() {
+    try { state.displays = (await api.displays()) || []; } catch (_) { state.displays = []; }
+    renderScreens();
+  }
+
+  // What's playing now, for the card in the preview
+  async function refreshMedia() {
+    const w = state.settings.wallpaper;
+    if (ui.getApp() !== 'desktop' || !(w.on && w.motion === 'animated' && w.nowPlaying)) return;
+    try { state.media = await api.media(); } catch (_) { state.media = null; }
+    renderMockMedia();
+  }
+  function renderMockMedia() {
+    const w = state.settings.wallpaper;
+    const card = $('#dtMockNp');
+    card.hidden = !(w.on && w.motion === 'animated' && w.nowPlaying);
+    if (card.hidden) return;
+    const m = state.media && state.media.state && state.media.state !== 'none' ? state.media : null;
+    card.classList.toggle('paused', !!m && m.state !== 'playing');
+    $('#dtMockNpApp').textContent = m ? (m.state === 'playing' ? 'Playing now' : 'Paused') : 'Nothing playing';
+    $('#dtMockNpTitle').textContent = m ? m.title : 'Your song';
+    $('#dtMockNpArtist').textContent = m ? (m.artist || m.album || '') : 'Play some music and it shows here';
+    $('#dtMockNpCover').style.backgroundImage = m && m.cover ? `url("${m.cover}")` : '';
+    const pct = m && m.duration > 0 ? Math.min(100, ((m.position + (m.state === 'playing' ? (Date.now() - m.updated) / 1000 : 0)) / m.duration) * 100) : 34;
+    $('#dtMockNpFill').style.width = `${pct.toFixed(1)}%`;
   }
 
   // ---------- Taskbar tab ----------
@@ -283,8 +331,12 @@
     }
     const clock = $('#dtMockClock');
     clock.hidden = !(animated && st.wallpaper.clock);
-    clock.style.setProperty('--ink', hex(th.colors.ink));
-    clock.style.setProperty('--glow', hex(th.colors.accent));
+    screen.style.setProperty('--ink', hex(th.colors.ink));
+    screen.style.setProperty('--glow', hex(th.colors.accent));
+    screen.style.setProperty('--a1', hex(th.colors.accent));
+    screen.style.setProperty('--a2', hex(th.colors.accent2));
+    screen.style.setProperty('--dbg', hex(th.colors.bg));
+    renderMockMedia();
     renderMock();
   }
 
@@ -400,7 +452,7 @@
 
   // Wallpaper tab
   $('#dtWallOn').addEventListener('change', e => { state.settings.wallpaper.on = e.target.checked; changed(); });
-  $$('[data-dt-motion]').forEach(b => b.addEventListener('click', () => { state.settings.wallpaper.motion = b.dataset.dtMotion; changed(); }));
+  $$('[data-dt-motion]').forEach(b => b.addEventListener('click', () => { state.settings.wallpaper.motion = b.dataset.dtMotion; changed(); refreshMedia(); }));
   $('#dtScenes').addEventListener('click', e => {
     const b = e.target.closest('[data-dt-scene]');
     if (!b) return;
@@ -424,6 +476,14 @@
   });
   $('#dtMascot').addEventListener('change', e => { state.theme.mascot = e.target.checked; changed(); });
   $('#dtClock').addEventListener('change', e => { state.settings.wallpaper.clock = e.target.checked; changed(); });
+  $('#dtNowPlaying').addEventListener('change', e => { state.settings.wallpaper.nowPlaying = e.target.checked; changed(); refreshMedia(); });
+  $('#dtNpScreens').addEventListener('click', e => {
+    const b = e.target.closest('[data-dt-screen]');
+    if (!b) return;
+    state.settings.wallpaper.nowPlayingScreen = b.dataset.dtScreen;
+    changed();
+  });
+  $('#dtIdentify').addEventListener('click', () => { api.identify(); });
   $('#dtPause').addEventListener('change', e => { state.settings.wallpaper.pauseCovered = e.target.checked; changed(); });
   $('#dtStartup').addEventListener('change', e => { state.settings.wallpaper.startup = e.target.checked; changed(); });
   $('#dtTint').addEventListener('input', e => { state.settings.wallpaper.photoTint = Number(e.target.value); changed(); paintScenes(); });
@@ -648,6 +708,7 @@
   // ---------- Opening the Desktop section ----------
   let resizeObs = null;
   let clockTimer = null;
+  let mediaTimer = null;
   function open() {
     if (!state.opened) {
       state.opened = true;
@@ -661,6 +722,10 @@
     tickMockClock();
     clearInterval(clockTimer);
     clockTimer = setInterval(tickMockClock, 15000);
+    loadDisplays();
+    refreshMedia();
+    clearInterval(mediaTimer);
+    mediaTimer = setInterval(refreshMedia, 5000);
     renderStatus();
     refreshStatus();
   }
@@ -668,6 +733,7 @@
     if (e.detail === 'desktop') open();
     else {
       clearInterval(clockTimer);
+      clearInterval(mediaTimer);
       if (fxEngine) { fxEngine.destroy(); fxEngine = null; fxKey = ''; }
     }
   });
@@ -680,7 +746,12 @@
     let live = { on: false, running: false, screens: 0, mode: null, error: null, paused: false };
     return {
       status: async () => ({ windows: false, build: 0, win11: true, live, startup: false, saved: !!applied, applied, ttb: { installed: false }, waiting: null }),
-      displays: async () => [{ width: 1920, height: 1080 }],
+      displays: async () => [
+        { id: '1', label: 'Left screen', primary: true, width: 1920, height: 1080, x: 0 },
+        { id: '2', label: 'Right screen', primary: false, width: 1920, height: 1080, x: 1920 },
+      ],
+      identify: async () => ({ ok: true }),
+      media: async () => ({ state: 'none' }),
       apply: async p => {
         applied = { name: p.name, at: Date.now() };
         if (p.wallpaper && p.wallpaper.motion === 'animated') live = Object.assign({}, live, { on: true });

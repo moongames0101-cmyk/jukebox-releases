@@ -19,6 +19,56 @@ const rejects = async (name, p, pattern) => {
 const ALL = S.itemsOf('colours').concat(S.itemsOf('align'), S.itemsOf('wallpaper'));
 const clean = list => list.filter(v => v.name !== 'WallPaper').map(v => `${v.name}=${v.kind}:${v.value}`);
 
+// Plays a pretend song through Windows' media controls (no sound needed) to check Gel reads its
+// title, artist and cover. Build machines without media support just get a note.
+async function checkPretendSong(h) {
+  const { spawn } = require('child_process');
+  const cover = path.join(os.tmpdir(), 'gel-check-cover.png');
+  fs.writeFileSync(cover, solidPng(96, 96, [255, 95, 162]));
+  const script = [
+    "$ErrorActionPreference = 'Stop'",
+    'Add-Type -AssemblyName System.Runtime.WindowsRuntime',
+    "$asTask = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' } | Select-Object -First 1",
+    '$null = [Windows.Media.Playback.MediaPlayer, Windows.Media, ContentType = WindowsRuntime]',
+    '$null = [Windows.Storage.StorageFile, Windows.Storage, ContentType = WindowsRuntime]',
+    '$null = [Windows.Storage.Streams.RandomAccessStreamReference, Windows.Storage.Streams, ContentType = WindowsRuntime]',
+    '$p = New-Object Windows.Media.Playback.MediaPlayer',
+    '$p.CommandManager.IsEnabled = $false',
+    '$smtc = $p.SystemMediaTransportControls',
+    '$smtc.IsEnabled = $true; $smtc.IsPlayEnabled = $true; $smtc.IsPauseEnabled = $true',
+    "$smtc.PlaybackStatus = 'Playing'",
+    '$u = $smtc.DisplayUpdater',
+    "$u.Type = 'Music'",
+    "$u.MusicProperties.Title = 'Gel check song'",
+    "$u.MusicProperties.Artist = 'Gel'",
+    `$t = $asTask.MakeGenericMethod([Windows.Storage.StorageFile]).Invoke($null, @([Windows.Storage.StorageFile]::GetFileFromPathAsync('${cover.replace(/'/g, "''")}')))`,
+    '$null = $t.Wait(5000)',
+    '$u.Thumbnail = [Windows.Storage.Streams.RandomAccessStreamReference]::CreateFromFile($t.Result)',
+    '$u.Update()',
+    "'ready'",
+    'Start-Sleep -Seconds 30',
+  ].join('\n');
+  const player = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true });
+  let said = '';
+  player.stdout.on('data', d => { said += d; });
+  player.stderr.on('data', d => { said += d; });
+  let found = null;
+  for (let i = 0; i < 12 && !found; i++) {
+    await new Promise(r => setTimeout(r, 1500));
+    const m = await h.call('media', { known: '' }, { timeout: 30000 }).catch(err => ({ state: 'error', error: err.message }));
+    if (m.title === 'Gel check song') found = m;
+  }
+  try { player.kill(); } catch (_) { /* gone */ }
+  if (found) {
+    check('reads the song title and artist', found.artist === 'Gel' && found.state === 'playing', `${found.title} / ${found.artist} / ${found.state} / ${found.app}`);
+    check('reads the album cover', !!(found.cover && Buffer.from(found.cover.data, 'base64').subarray(1, 4).toString() === 'PNG'), found.cover ? `${found.cover.mime}, ${found.cover.data.length} chars` : 'no cover');
+    const again = await h.call('media', { known: found.key }, { timeout: 30000 });
+    check('the cover is only sent again when the song changes', again.cover == null || again.title !== 'Gel check song');
+  } else {
+    notes.push(`note: this build machine didn't show the pretend song (${said.trim().split('\n').slice(-2).join(' ').slice(0, 300) || 'no output'})`);
+  }
+}
+
 (async () => {
   const h = createHelper({ dataDir: 'C:\\Gel Zoë 桜' });
   try {
@@ -75,6 +125,11 @@ const clean = list => list.filter(v => v.name !== 'WallPaper').map(v => `${v.nam
     check('full-screen check answers', typeof cov.full === 'boolean', JSON.stringify(cov));
     const ttb = await h.call('ttb', {}, { timeout: 60000 });
     check('TranslucentTB check answers', typeof ttb.installed === 'boolean', JSON.stringify(ttb));
+
+    // What's playing: Windows' media controls must answer, playing or not
+    const idle = await h.call('media', { known: '' }, { timeout: 30000 });
+    check("asks Windows what's playing", typeof idle.state === 'string', JSON.stringify(idle).slice(0, 200));
+    await checkPretendSong(h);
   } catch (err) {
     check('no unexpected errors', false, err.message);
   }

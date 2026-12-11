@@ -1167,7 +1167,24 @@ body:not([data-app="desktop"]) [data-only="desktop"] { display: none !important;
 @keyframes d-drift-a { to { transform: translate(18%, 14%) scale(1.15); } }
 @keyframes d-drift-b { to { transform: translate(-16%, 22%) scale(.88); } }
 @keyframes d-drift-c { to { transform: translate(-26%, -18%) scale(1.18); } }
-.d-clock { position: absolute; right: 6%; top: 30%; text-align: right; font-family: var(--display); color: var(--ink); text-shadow: 0 0 16px var(--glow), 0 2px 6px rgba(0,0,0,.35); pointer-events: none; }
+.d-side { position: absolute; right: 6%; top: 26%; display: flex; flex-direction: column; align-items: flex-end; gap: 2cqw; pointer-events: none; color: var(--ink); }
+.d-clock { text-align: right; font-family: var(--display); color: var(--ink); text-shadow: 0 0 16px var(--glow), 0 2px 6px rgba(0,0,0,.35); }
+.d-np {
+  display: flex; align-items: center; gap: 1.1cqw; width: 30cqw; padding: 1cqw 1.3cqw 1cqw 1cqw; border-radius: 1.6cqw;
+  background: color-mix(in srgb, var(--dbg, #140f2b) 58%, transparent); border: 1px solid rgba(255,255,255,.16);
+  backdrop-filter: blur(14px) saturate(1.4); box-shadow: 0 1.2cqw 3cqw -1cqw rgba(0,0,0,.5);
+}
+.d-np.paused { opacity: .7; }
+.d-np-cover { flex: none; width: 7cqw; height: 7cqw; border-radius: 1cqw; background: linear-gradient(135deg, var(--a1, #ff5fa2), var(--a2, #9b6bff)) center / cover; box-shadow: 0 0 2.6cqw -.4cqw var(--glow); }
+.d-np-text { min-width: 0; flex: 1; display: grid; gap: .3cqw; }
+.d-np-text small { font-size: .9cqw; font-weight: 600; opacity: .75; }
+.d-np-text b { font-family: var(--display); font-weight: 700; font-size: 1.5cqw; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.d-np-text > span { font-size: 1.1cqw; opacity: .82; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.d-np-bar { display: block; height: .32cqw; margin-top: .4cqw; border-radius: .3cqw; background: rgba(255,255,255,.16); overflow: hidden; }
+.d-np-bar i { display: block; height: 100%; width: 34%; background: linear-gradient(90deg, var(--a1, #ff5fa2), var(--a2, #9b6bff)); }
+.d-screen.light-theme .d-np-bar { background: rgba(0,0,0,.1); }
+.dt-screens { grid-auto-flow: row !important; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
+.dt-screens button small { display: block; font-size: 11px; font-weight: 500; opacity: .7; }
 .d-clock b { display: block; font-weight: 800; font-size: 6.2cqw; line-height: 1; letter-spacing: -.02em; }
 .d-clock span { display: block; margin-top: .8cqw; font-weight: 500; font-size: 1.35cqw; opacity: .85; }
 

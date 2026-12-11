@@ -77,6 +77,7 @@ async function selftest({ app, BrowserWindow, screen, appDir }) {
       const st = await live.start({
         image: img, effect: 'none', colors: ['FFFFFF'], glow: ['FF5FA2', 'FF5FA2', 'FF5FA2'], amount: 0.5, speed: 1,
         drift: true, clock: true, clockInk: 'FFFFFF', clockGlow: 'FF5FA2', bg: 'FF5FA2', pauseCovered: true,
+        media: true, mediaScreen: 'all',
       });
       run.live = st;
       await new Promise(res => setTimeout(res, 3500));
@@ -86,6 +87,12 @@ async function selftest({ app, BrowserWindow, screen, appDir }) {
         run.pages.push(await w.webContents.executeJavaScript(
           '({ picture: document.getElementById("pic").classList.contains("ready"), animations: document.getAnimations().length, clock: document.getElementById("time").textContent, visible: document.visibilityState })'));
       }
+      // The now-playing card shows a song it's given
+      run.nowPlaying = await Promise.all(BrowserWindow.getAllWindows().map(async w => {
+        await w.webContents.executeJavaScript(`window.gelLive.media(${JSON.stringify({ state: 'playing', app: 'Spotify.exe', title: 'Gel check song', artist: 'Gel', key: 'x', position: 30, duration: 200, updated: Date.now(), cover: null })})`);
+        await new Promise(res => setTimeout(res, 900));
+        return w.webContents.executeJavaScript('({ on: document.getElementById("np").classList.contains("on"), title: document.getElementById("npTitle").textContent, app: document.getElementById("npApp").textContent, time: document.getElementById("npPos").textContent })');
+      }));
       showDesktop();
       run.pixels = samplePixels(points);
       run.shot = tinyShot(r);
@@ -98,6 +105,7 @@ async function selftest({ app, BrowserWindow, screen, appDir }) {
       run.windowsAfterStop = BrowserWindow.getAllWindows().length;
       run.pixelsAfter = samplePixels(points);
       run.ok = !!st.running && run.attached.length > 0 && run.attached.every(Boolean) && run.pages.every(p => p.picture && p.animations > 0 && p.clock)
+        && run.nowPlaying.every(n => n.on && n.title === 'Gel check song' && n.app === 'Spotify')
         && run.runningWhilePaused.every(n => n === 0) && run.windowsAfterStop === 0;
       result.runs.push(run);
     }

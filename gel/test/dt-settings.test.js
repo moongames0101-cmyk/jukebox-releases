@@ -111,6 +111,12 @@ test('what the window sends is checked before anything happens', () => {
   assert.equal(p.wallpaper.live.pauseCovered, true);
   assert.deepEqual(p.windows, { mode: null, accent: null, accentBars: null, accentTitles: true, transparency: null });
   assert.deepEqual(p.taskbar, { glass: true, look: 'acrylic', color: '12345678', solid: '00FF00', maximised: 'solid', align: null });
+  assert.equal(p.wallpaper.live.media, false);
+  assert.equal(p.wallpaper.live.mediaScreen, 'all');
+  const np = S.validateApply({ wallpaper: { still: PNG, base: PNG, motion: 'animated', live: { media: true, mediaScreen: '2779098405' } } });
+  assert.deepEqual([np.wallpaper.live.media, np.wallpaper.live.mediaScreen], [true, '2779098405']);
+  const odd = S.validateApply({ wallpaper: { still: PNG, base: PNG, motion: 'animated', live: { media: true, mediaScreen: '../x' } } });
+  assert.equal(odd.wallpaper.live.mediaScreen, 'all');
   const still = S.validateApply({ wallpaper: { still: PNG, base: PNG, motion: 'still' } });
   assert.equal(still.wallpaper.base, null);
   assert.equal(still.wallpaper.live, null);

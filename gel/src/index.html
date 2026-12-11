@@ -472,6 +472,14 @@
               <label class="switch"><input type="checkbox" id="dtEmblem"><span class="switch-track" aria-hidden="true"></span><span>The theme's emblem<small>A small symbol like a blossom, a star or a flame.</small></span></label>
               <label class="switch"><input type="checkbox" id="dtMascot"><span class="switch-track" aria-hidden="true"></span><span>Gel the jelly<small>Gel's mascot keeps you company in the corner.</small></span></label>
               <label class="switch" data-dt-anim><input type="checkbox" id="dtClock"><span class="switch-track" aria-hidden="true"></span><span>Big clock<small>The time and date, on the right of your animated wallpaper.</small></span></label>
+              <label class="switch" data-dt-anim><input type="checkbox" id="dtNowPlaying"><span class="switch-track" aria-hidden="true"></span><span>Now playing<small>The song, artist and cover from Spotify, or anything else playing, with a progress bar. It fades away when nothing plays.</small></span></label>
+            </div>
+            <div class="field" data-dt-anim id="dtNpScreenField">
+              <span class="label">Show now playing on</span>
+              <div class="segmented dt-screens" role="radiogroup" aria-label="Show now playing on" id="dtNpScreens"></div>
+              <p class="help" id="dtNpScreenHelp"><button class="link" id="dtIdentify">Which screen is which?</button> puts each screen's number on it for a few seconds.</p>
+            </div>
+            <div class="toggles">
               <label class="switch" data-dt-anim><input type="checkbox" id="dtPause"><span class="switch-track" aria-hidden="true"></span><span>Pause behind games and full-screen windows<small>When nothing can see it, it stops moving, so games stay smooth.</small></span></label>
               <label class="switch" data-dt-anim><input type="checkbox" id="dtStartup"><span class="switch-track" aria-hidden="true"></span><span>Start with Windows<small>Gel opens quietly when you turn your PC on, so the wallpaper keeps moving. A Gel jelly by the clock lets you pause or stop it.</small></span></label>
             </div>
@@ -924,7 +932,13 @@
             <canvas id="dtCanvas" aria-label="Wallpaper preview"></canvas>
             <div class="d-glow" id="dtGlow" aria-hidden="true"><i></i><i></i><i></i></div>
             <div class="d-fx" id="dtFxLayer" aria-hidden="true"></div>
-            <div class="d-clock" id="dtMockClock" hidden><b></b><span></span></div>
+            <div class="d-side" aria-hidden="true">
+              <div class="d-clock" id="dtMockClock" hidden><b></b><span></span></div>
+              <div class="d-np" id="dtMockNp" hidden>
+                <span class="d-np-cover" id="dtMockNpCover"></span>
+                <span class="d-np-text"><small id="dtMockNpApp"></small><b id="dtMockNpTitle"></b><span id="dtMockNpArtist"></span><i class="d-np-bar"><i id="dtMockNpFill"></i></i></span>
+              </div>
+            </div>
             <div class="d-icons" aria-hidden="true">
               <span><i class="ic-pc"></i>This PC</span>
               <span><i class="ic-bin"></i>Recycle Bin</span>
