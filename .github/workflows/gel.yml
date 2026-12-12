@@ -104,6 +104,17 @@ jobs:
       - name: Check the desktop helper on Windows
         run: node test/windows/desktop-check.js
 
+      # Gel starts its own updates. The installer's clean-up has to close that Gel too, or it keeps
+      # running from a temporary folder after the update and every newly opened Gel hands over to it.
+      - name: Check an update closes the Gel that started it
+        continue-on-error: true
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File test/windows/free-files-check.ps1
+
+      # The animated wallpaper must never stop Gel from quitting ("Quit Gel", "Restart and update").
+      - name: Check Gel quits completely with the animated wallpaper on
+        continue-on-error: true
+        run: node test/windows/quit-check.js
+
       # Reports what it finds without holding up a release: the build machine's screen can be
       # covered by other windows, so the screen-pixel part isn't always conclusive there.
       - name: Check the animated wallpaper goes behind the desktop icons

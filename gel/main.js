@@ -383,6 +383,13 @@ const youtube = registerYoutube({ ipcMain, app, shell, appDir: __dirname });
 const BACKGROUND = process.argv.includes(BACKGROUND_ARG);
 // Used by the Windows build check only (desktop/selftest.js)
 const SELFTEST = process.argv.includes('--gel-desktop-selftest');
+// Used by the Windows build check only (test/windows/quit-check.js): once Gel is up with the
+// animated wallpaper on, it quits the way the tray's "Quit Gel" does, noting each step.
+const QUIT_CHECK = process.argv.includes('--gel-quit-check');
+const quitNote = line => {
+  if (!QUIT_CHECK || !process.env.GEL_QUIT_CHECK_OUT) return;
+  try { fs.appendFileSync(process.env.GEL_QUIT_CHECK_OUT, `${Date.now()} ${line}\n`); } catch (_) { /* nowhere to write */ }
+};
 const desktop = registerDesktop({
   ipcMain, app, shell, screen, BrowserWindow, Tray, Menu, nativeImage,
   getWin: () => win, appDir: __dirname,
@@ -498,6 +505,10 @@ app.whenReady().then(() => {
   roblox.startWatching();
   youtube.refresh();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
+  if (QUIT_CHECK) {
+    quitNote(`started, animated wallpaper saved: ${liveOn}`);
+    setTimeout(() => { quitNote(`wallpaper ${JSON.stringify(desktop.liveState())}`); quitNote('quitting'); app.quit(); }, 12000);
+  }
 });
 
 // Closing Gel's window keeps it running only while the animated wallpaper is on (see the jelly by the clock).
@@ -505,7 +516,10 @@ app.on('window-all-closed', () => { if (!IS_MAC && !SELFTEST && !desktop.keepsRu
 
 // Take the animated wallpaper down tidily so its last frame doesn't stay on the desktop.
 let desktopCleaned = false;
+app.on('before-quit', () => quitNote('before-quit'));
+app.on('quit', () => quitNote('quit'));
 app.on('will-quit', e => {
+  quitNote('will-quit');
   if (desktopCleaned || !desktop.needsCleanup()) return;
   e.preventDefault();
   desktopCleaned = true;

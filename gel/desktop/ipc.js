@@ -642,6 +642,7 @@ function registerDesktop({
     start,
     shutdown,
     keepsRunning: () => liveState().on,
+    liveState,
     needsCleanup: () => liveState().running || (helper && helper.running && helper.running()),
     BACKGROUND_ARG,
   };
