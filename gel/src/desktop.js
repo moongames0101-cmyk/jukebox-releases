@@ -572,13 +572,19 @@
       await ensureFonts();
       let displays = [];
       try { displays = await api.displays(); } catch (_) { displays = []; }
-      const width = Math.min(3840, Math.max(1280, ...displays.map(d => d.width || 0)));
-      const height = Math.min(2160, Math.max(720, ...displays.map(d => d.height || 0)));
+      // A picture painted for each screen shape, so every screen shows the whole scene
+      const sizes = D.wallpaperSizes(displays);
+      const { width, height } = sizes.main;
       const animated = st.wallpaper.motion === 'animated';
+      const screens = [];
+      if (animated) {
+        for (const o of sizes.others) screens.push({ ids: o.ids, base: await renderPng(o.width, o.height, false) });
+      }
       payload.wallpaper = {
         motion: st.wallpaper.motion,
         still: await renderPng(width, height, th.effect !== 'none'),
         base: animated ? await renderPng(width, height, false) : null,
+        screens,
         live: animated ? D.livePlan(th, st) : null,
       };
     }

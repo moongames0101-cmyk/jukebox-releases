@@ -271,7 +271,7 @@ function registerDesktop({
   // ---------- Applying ----------
   function cleanWallpapers(keep) {
     let files = [];
-    try { files = fs.readdirSync(wallpaperDir).filter(f => /^gel-[0-9a-z]+(-moving)?\.png$/.test(f)); } catch (_) { return; }
+    try { files = fs.readdirSync(wallpaperDir).filter(f => /^gel-[0-9a-z]+(-moving(-\d+)?)?\.png$/.test(f)); } catch (_) { return; }
     const stamps = [...new Set(files.map(f => f.match(/^gel-([0-9a-z]+)/)[1]))].sort((a, b) => parseInt(b, 36) - parseInt(a, 36));
     const keepStamps = new Set(stamps.slice(0, keep));
     for (const f of files) {
@@ -287,9 +287,16 @@ function registerDesktop({
     const still = path.join(wallpaperDir, `gel-${stamp}.png`);
     fs.writeFileSync(still, w.still);
     let moving = null;
+    const images = {};
     if (w.base) {
       moving = path.join(wallpaperDir, `gel-${stamp}-moving.png`);
       fs.writeFileSync(moving, w.base);
+      // Screens that are a different shape from the main one have their own pictures
+      (w.screens || []).forEach((sc, i) => {
+        const file = path.join(wallpaperDir, `gel-${stamp}-moving-${i + 1}.png`);
+        fs.writeFileSync(file, sc.base);
+        for (const id of sc.ids) images[id] = file;
+      });
     }
     cleanWallpapers(2);
     // Windows may rebuild the layer behind the icons when the wallpaper changes, so take the
@@ -302,7 +309,7 @@ function registerDesktop({
       updateTray();
       return { message: 'Your new wallpaper is on.' };
     }
-    const config = Object.assign({}, w.live, { image: moving });
+    const config = Object.assign({}, w.live, { image: moving }, Object.keys(images).length ? { images } : {});
     writeJson(livePath, { on: true, config });
     const l = getLive();
     if (!l) throw new Error("Your picture is on, but this copy of Gel can't run the animated version.");
@@ -631,15 +638,28 @@ function registerDesktop({
     return on;
   }
 
+  // Gel is about to quit: the animated wallpaper's windows have to go first (see live.dropAll).
+  // The wallpaper stays saved, so it comes back the next time Gel starts.
+  let repaintOnQuit = false;
+  function beforeQuit() {
+    if (!live || !live.dropAll) return;
+    try { if (live.dropAll().refresh) repaintOnQuit = true; } catch (_) { /* quitting anyway */ }
+  }
+
   async function shutdown() {
     stopTtbWatch();
     try { if (live && live.state().running) await live.stop(); } catch (_) { /* quitting anyway */ }
+    if (repaintOnQuit && helper) {
+      repaintOnQuit = false;
+      try { await helper.call('refresh-wallpaper', {}, { timeout: 2500 }); } catch (_) { /* not important */ }
+    }
     if (helper) helper.stop();
     if (tray) { try { tray.destroy(); } catch (_) { /* gone */ } tray = null; }
   }
 
   return {
     start,
+    beforeQuit,
     shutdown,
     keepsRunning: () => liveState().on,
     liveState,

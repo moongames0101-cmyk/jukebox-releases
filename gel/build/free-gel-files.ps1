@@ -100,15 +100,20 @@ if ($files.Count -gt 0) {
   }
 }
 # Never close this script or whatever started it: Gel's installer or uninstaller, which keeps its
-# own log inside Gel's folder while it works.
+# own log inside Gel's folder while it works. Gel itself is the exception. When Gel updates itself
+# it starts the installer, so it's one of the installer's parents, and it has to close: otherwise
+# it keeps running from a temporary folder after the update and every Gel you open hands over to it.
 # (Windows reuses process ids, so a chain of parents can loop back on itself: stop after a few.)
+$gelExe = Join-Path $Path 'Gel.exe'
 $all = @{}
 Get-CimInstance Win32_Process | ForEach-Object { $all[[int]$_.ProcessId] = [int]$_.ParentProcessId }
 $id = $PID
 $seen = @{}
 for ($i = 0; $i -lt 16 -and $id -and -not $seen.ContainsKey($id); $i++) {
   $seen[$id] = $true
-  $targets.Remove($id)
+  $p = $targets[$id]
+  $isGel = $p -and $p.Path -and [string]::Equals($p.Path, $gelExe, [StringComparison]::OrdinalIgnoreCase)
+  if (-not $isGel) { $targets.Remove($id) }
   if (-not $all.ContainsKey($id)) { break }
   $id = $all[$id]
 }

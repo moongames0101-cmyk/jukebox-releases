@@ -81,7 +81,9 @@ ad blockers. After a Gel update that changes the extension, press the reload arr
 Switch to **Desktop** at the top of Gel. Pick one of 19 themes (glass, anime, neon and calm),
 or **Match my Spotify theme**, then press **Apply to desktop**.
 
-- **Wallpaper**: Gel paints a picture in the theme's colours at your screen's full size:
+- **Wallpaper**: Gel paints a picture in the theme's colours at your screen's full size (each
+  screen shape gets its own, so the whole scene fits; an upright screen shows the middle of a
+  square one):
   glass panes, aurora, a neon horizon, blossom, starry hills, waves, Gel the jelly, speed
   lines, a soft glow, or your own picture tinted to match. Add particles, your own words,
   the theme's emblem or the jelly mascot.
@@ -140,7 +142,10 @@ and publishes `Gel-Setup.exe` and `latest.yml` to the `gel` release as version
 `1.3.<run number>`. Branches named `gel-check/...` run the same build and Windows checks
 without publishing. The Windows checks drive the real desktop helper
 (`test/windows/desktop-check.js`) and open the animated wallpaper behind the desktop icons,
-reading screen pixels to make sure it shows (`test/windows/run-selftest.js`).
+reading screen pixels to make sure it shows (`test/windows/run-selftest.js`). Two more make
+sure updates can always replace Gel: Gel has to close completely when it quits with the
+animated wallpaper on (`test/windows/quit-check.js`), and the installer's clean-up has to
+close the Gel that started the update (`test/windows/free-files-check.ps1`).
 
 Some Roblox avatar-background tests need Roblox's own avatar scene file, which isn't kept
 in this repository, so they only run on a developer's computer.

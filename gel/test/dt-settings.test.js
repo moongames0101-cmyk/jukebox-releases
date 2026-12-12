@@ -138,3 +138,22 @@ test('every registry value Gel saves and restores is one the Windows helper allo
   ];
   for (const p of planned) assert.ok(S.AREAS.colours.concat(S.AREAS.wallpaper, S.AREAS.align).some(([k, n]) => k === p.path && n === p.name), `${p.name} is saved before Gel changes it`);
 });
+
+test('pictures for other screens come through with their screen ids, and odd ones are dropped', () => {
+  const PNGX = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(100, 3)]);
+  const out = S.validateApply({
+    wallpaper: {
+      motion: 'animated', still: PNGX, base: PNGX, live: { effect: 'snow' },
+      screens: [
+        { ids: ['3062662662', 'nope', 42], base: PNGX },
+        { ids: ['7'], base: null },
+        { ids: [], base: PNGX },
+        'junk',
+      ],
+    },
+  });
+  assert.deepEqual(out.wallpaper.screens.map(s => s.ids), [['3062662662', '42']]);
+  assert.ok(Buffer.isBuffer(out.wallpaper.screens[0].base));
+  assert.throws(() => S.validateApply({ wallpaper: { motion: 'animated', still: PNGX, screens: [{ ids: ['1'], base: Buffer.from('not a png, but long enough to look like something else entirely, honestly') }] } }), /isn't a PNG/);
+  assert.deepEqual(S.validateApply({ wallpaper: { motion: 'still', still: PNGX, screens: [{ ids: ['1'], base: PNGX }] } }).wallpaper.screens, [], 'a still wallpaper has no moving pictures');
+});

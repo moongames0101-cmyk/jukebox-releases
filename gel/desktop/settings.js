@@ -169,6 +169,13 @@ function validateApply(p) {
     out.wallpaper = {
       still,
       base: animated ? png(w.base || w.still, 'animated wallpaper') : null,
+      // Pictures for screens that are a different shape from the main one
+      screens: animated ? (Array.isArray(w.screens) ? w.screens : []).slice(0, 6).map(sc => {
+        if (!sc || typeof sc !== 'object') return null;
+        const ids = (Array.isArray(sc.ids) ? sc.ids : []).map(String).filter(id => /^-?\d{1,20}$/.test(id)).slice(0, 8);
+        const base = png(sc.base, 'animated wallpaper');
+        return ids.length && base ? { ids, base } : null;
+      }).filter(Boolean) : [],
       motion: animated ? 'animated' : 'still',
       live: animated ? {
         effect: EFFECTS.includes(live.effect) ? live.effect : 'none',

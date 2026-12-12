@@ -426,3 +426,47 @@ test('your own TranslucentTB from the Store comes first, and Windows 10 still us
   assert.equal(res.steps.find(s => s.area === 'taskbar').need, 'ttb-install');
   assert.equal(fs.existsSync(path.join(localAppData, 'Gel', 'TranslucentTB')), false);
 });
+
+test('quitting takes the animated wallpaper down first, keeps it saved for next time and repaints the desktop', async () => {
+  let dropped = 0;
+  const live = Object.assign(fakeLive(), {
+    dropAll: () => { dropped += 1; liveState = Object.assign({}, liveState, { on: false, running: false, screens: 0 }); return { refresh: true }; },
+  });
+  register({ live });
+  const livePath = path.join(userData, 'desktop', 'live.json');
+  write(livePath, JSON.stringify({ on: true, config: { image: path.join(root, 'x.png') } }));
+  await live.start({ image: path.join(root, 'x.png') });
+  desktop.beforeQuit();
+  assert.equal(dropped, 1);
+  assert.equal(desktop.needsCleanup(), true, 'the helper still has to be stopped');
+  await desktop.shutdown();
+  assert.equal(named('refresh-wallpaper').length, 1);
+  assert.equal(liveCalls.filter(c => c[0] === 'stop').length, 0);
+  assert.equal(JSON.parse(fs.readFileSync(livePath, 'utf8')).on, true, 'it comes back the next time Gel starts');
+});
+
+test('quitting without the animated wallpaper is a no-op', async () => {
+  desktop.beforeQuit();
+  await desktop.shutdown();
+  assert.equal(named('refresh-wallpaper').length, 0);
+});
+
+test('an animated wallpaper keeps a picture for each screen shape and tells the wallpaper which is which', async () => {
+  const res = await call('desktop:apply', {
+    name: 'Snow Day',
+    wallpaper: { still: PNG, base: PNG, motion: 'animated', live: { effect: 'snow' }, screens: [{ ids: ['3062662662'], base: PNG2 }] },
+  });
+  assert.equal(res.ok, true, res.message);
+  const cfg = liveCalls.find(c => c[0] === 'start')[1];
+  assert.match(path.basename(cfg.image), /^gel-[0-9a-z]+-moving\.png$/);
+  assert.deepEqual(Object.keys(cfg.images), ['3062662662']);
+  assert.match(path.basename(cfg.images['3062662662']), /^gel-[0-9a-z]+-moving-1\.png$/);
+  assert.deepEqual(fs.readFileSync(cfg.images['3062662662']), PNG2);
+  const saved = JSON.parse(fs.readFileSync(path.join(userData, 'desktop', 'live.json'), 'utf8'));
+  assert.deepEqual(saved.config.images, cfg.images, 'they come back after a restart too');
+
+  // Old pictures for other screens are tidied up with the rest
+  for (let i = 0; i < 3; i++) await call('desktop:apply', { name: 'Again', wallpaper: { still: PNG, base: PNG, motion: 'animated', live: {}, screens: [{ ids: ['7'], base: PNG2 }] } });
+  const files = fs.readdirSync(path.join(userData, 'desktop', 'wallpaper'));
+  assert.equal(files.length, 6, files.join(', '));
+});

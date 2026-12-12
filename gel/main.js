@@ -520,16 +520,27 @@ app.whenReady().then(() => {
 // Closing Gel's window keeps it running only while the animated wallpaper is on (see the jelly by the clock).
 app.on('window-all-closed', () => { if (!IS_MAC && !SELFTEST && !desktop.keepsRunning()) app.quit(); });
 
-// Take the animated wallpaper down tidily so its last frame doesn't stay on the desktop.
+// Quitting ("Quit Gel", "Restart and update"):
+// 1. The animated wallpaper's windows go first, on purpose, so they're never put back and never
+//    hold the quit up (Windows gives them no close button once they're part of the desktop).
+// 2. Gel's clean-up (the helper, the jelly by the clock) runs, then Gel exits outright. Asking to
+//    quit a second time from here is lost: Electron is still finishing the step it paused, and
+//    ignores it, which left Gel running with no windows and blocked updates.
+// 3. Whatever happens, Gel is gone within 10 seconds: a Gel that never closes stops updates from
+//    replacing it and every Gel you open from starting.
 let desktopCleaned = false;
-app.on('before-quit', () => quitNote('before-quit'));
+let quitWatchdog = null;
+app.on('before-quit', () => {
+  quitNote('before-quit');
+  desktop.beforeQuit();
+  if (!quitWatchdog) quitWatchdog = setTimeout(() => { quitNote('forced'); app.exit(0); }, 10000);
+});
 app.on('quit', () => quitNote('quit'));
 app.on('will-quit', e => {
   quitNote('will-quit');
   if (desktopCleaned || !desktop.needsCleanup()) return;
   e.preventDefault();
   desktopCleaned = true;
-  quitNote(`cleaning up: ${JSON.stringify(desktop.liveState())}`);
-  const done = () => { quitNote('cleaned up, quitting again'); app.quit(); quitNote('app.quit() returned'); };
-  Promise.race([desktop.shutdown().then(() => quitNote('shutdown finished')), new Promise(r => setTimeout(r, 3000))]).then(done, done);
+  const done = () => setTimeout(() => app.exit(0), 0);
+  Promise.race([desktop.shutdown(), new Promise(r => setTimeout(r, 3000))]).then(done, done);
 });

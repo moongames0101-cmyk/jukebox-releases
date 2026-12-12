@@ -107,3 +107,25 @@ test('your Spotify theme becomes a matching desktop theme', () => {
   assert.equal(petals.scene, 'blossom');
   assert.notEqual(petals.colors.accent2, petals.colors.accent);
 });
+
+// ---------- Pictures for each screen ----------
+test('each screen shape gets its own picture, painted at the biggest size of that shape', () => {
+  const plan = D.wallpaperSizes([
+    { id: '405055327', primary: true, width: 1920, height: 1080 },
+    { id: '2', primary: false, width: 1366, height: 768 },
+    { id: '3062662662', primary: false, width: 1080, height: 1920 },
+  ]);
+  assert.deepEqual(plan.main, { width: 1920, height: 1080, ids: ['405055327', '2'] }, 'the 1366×768 screen is the same shape, so it shares');
+  assert.deepEqual(plan.others, [{ width: 1920, height: 1920, ids: ['3062662662'] }], 'an upright screen gets a square picture to show the middle of');
+});
+
+test('the main picture is the main screen’s shape, and sizes stay within 4K', () => {
+  const plan = D.wallpaperSizes([
+    { id: '1', primary: false, width: 1920, height: 1080 },
+    { id: '2', primary: true, width: 5120, height: 1440 },
+  ]);
+  assert.deepEqual(plan.main, { width: 3840, height: 1080, ids: ['2'] });
+  assert.deepEqual(plan.others, [{ width: 1920, height: 1080, ids: ['1'] }]);
+  assert.deepEqual(D.wallpaperSizes([]), { main: { width: 1920, height: 1080, ids: [] }, others: [] }, 'no screens known: a normal 1080p picture');
+  assert.deepEqual(D.wallpaperSizes([{ id: '9', primary: true, width: 100, height: 50 }]).main, { width: 640, height: 320, ids: ['9'] });
+});

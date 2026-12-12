@@ -235,3 +235,55 @@ test("nobody asks Windows what's playing while the screen with the card is cover
   await live.stop();
   assert.ok(before >= 1);
 });
+
+// Once the wallpaper is part of the desktop its windows have no close button, so Electron won't
+// close them and would call off the whole quit. Quitting takes them down first, at once.
+test("quitting takes the wallpaper windows down at once and doesn't put them back", async () => {
+  const { BrowserWindow, screen, made } = fakeElectron();
+  const timers = [];
+  const helper = { call: async cmd => (cmd === 'attach' ? 'classic' : true) };
+  const live = createLive({ BrowserWindow, screen, helper, appDir: '/gel', setTimer: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimer: () => {} });
+  await live.start({ image: '/x.png', bg: '000000' });
+  const res = live.dropAll();
+  assert.ok(made.length === 2 && made.every(w => w.destroyed), 'every window is gone before Electron starts closing windows');
+  assert.deepEqual(res, { refresh: true }, 'the older desktop needs a repaint afterwards');
+  assert.deepEqual([live.state().on, live.state().running], [false, false]);
+  assert.equal(timers.length, 0, 'nothing is scheduled to bring them back');
+  screen.emit('display-added');
+  assert.equal(timers.length, 0, 'not even when a screen changes');
+  assert.deepEqual(live.dropAll(), { refresh: false }, 'a second time does nothing');
+});
+
+test('quitting while the wallpaper is still going up stops it part way', async () => {
+  const { BrowserWindow, screen, made } = fakeElectron();
+  let release;
+  const gate = new Promise(r => { release = r; });
+  const helper = { call: async cmd => { if (cmd === 'attach') { await gate; return 'raised'; } return true; } };
+  const live = createLive({ BrowserWindow, screen, helper, appDir: '/gel' });
+  const starting = live.start({ image: '/x.png', bg: '000000' });
+  await new Promise(r => setImmediate(r));
+  assert.equal(made.length, 1, 'the first screen is waiting to go behind the icons');
+  live.dropAll();
+  release();
+  await starting;
+  assert.equal(made.length, 1, "the second screen's window is never made");
+  assert.ok(made.every(w => w.destroyed && !w.shown));
+  assert.equal(live.state().running, false);
+});
+
+test('each screen shows its own picture, and the main one if its own has gone missing', async () => {
+  const { BrowserWindow, screen, made } = fakeElectron();
+  const helper = { call: async cmd => (cmd === 'attach' ? 'raised' : true) };
+  const have = new Set(['/data/gel-1-moving.png', '/data/gel-1-moving-1.png']);
+  const live = createLive({ BrowserWindow, screen, helper, appDir: '/gel', exists: f => have.has(f) });
+  await live.start({ image: '/data/gel-1-moving.png', images: { 2: '/data/gel-1-moving-1.png' }, bg: '000000' });
+  const shown = made.map(w => JSON.parse(decodeURIComponent(w.hash)));
+  assert.match(shown[0].img, /gel-1-moving\.png\?v=/);
+  assert.match(shown[1].img, /gel-1-moving-1\.png\?v=/);
+  assert.ok(shown.every(c => c.images === undefined), "the page isn't handed the list of files");
+  await live.stop();
+  have.delete('/data/gel-1-moving-1.png');
+  await live.start({ image: '/data/gel-1-moving.png', images: { 2: '/data/gel-1-moving-1.png' }, bg: '000000' });
+  assert.match(JSON.parse(decodeURIComponent(made[3].hash)).img, /gel-1-moving\.png\?v=/);
+  await live.stop();
+});

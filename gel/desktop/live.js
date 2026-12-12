@@ -2,6 +2,7 @@
 // Each window shows the picture Gel made plus moving particles, a slow glow and an optional clock
 // (src/desktop/live.html). If Explorer restarts or a screen is added, Gel puts them back.
 
+const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
 
@@ -14,7 +15,7 @@ const overlaps = (a, r) => !!r && a.x < r.right && a.x + a.width > r.left && a.y
   && Math.min(a.x + a.width, r.right) - Math.max(a.x, r.left) >= a.width * 0.9
   && Math.min(a.y + a.height, r.bottom) - Math.max(a.y, r.top) >= a.height * 0.9;
 
-function createLive({ BrowserWindow, screen, helper, appDir, attachHow = '', onChange = () => {}, log = () => {}, setTimer = setTimeout, clearTimer = clearTimeout }) {
+function createLive({ BrowserWindow, screen, helper, appDir, attachHow = '', onChange = () => {}, log = () => {}, setTimer = setTimeout, clearTimer = clearTimeout, exists = fs.existsSync }) {
   const page = path.join(appDir, 'src', 'desktop', 'live.html');
   let wins = [];
   let config = null;
@@ -95,16 +96,23 @@ function createLive({ BrowserWindow, screen, helper, appDir, attachHow = '', onC
     building = (async () => {
       closeAll();
       if (!wanted || !config) { changed(); return; }
-      const img = pathToFileURL(config.image).href + '?v=' + Date.now();
+      const stamp = Date.now();
+      // Each screen has a picture painted for its shape; the main one stands in if it's missing
+      const imageFor = d => {
+        const own = config.images && config.images[String(d.id)];
+        return pathToFileURL(own && exists(own) ? own : config.image).href + '?v=' + stamp;
+      };
       try {
         const made = [];
         for (const d of mediaScreens(screen.getAllDisplays())) {
-          const hash = encodeURIComponent(JSON.stringify(Object.assign({}, config, { img, showMedia: d.showMedia })));
+          if (!wanted) break;
+          const hash = encodeURIComponent(JSON.stringify(Object.assign({}, config, { images: undefined, img: imageFor(d), showMedia: d.showMedia })));
           const entry = await makeWindow(d, hash);
           made.push(entry);
           wins.push(entry);
           const r = entry.rect;
           mode = await helper.call('attach', { hwnd: hwndOf(entry.win), x: r.x, y: r.y, w: r.width, h: r.height, how: attachHow });
+          if (!wanted) break;
           entry.win.showInactive();
         }
         error = null;
@@ -130,6 +138,20 @@ function createLive({ BrowserWindow, screen, helper, appDir, attachHow = '', onC
     manualPause = false;
     if (retryTimer) { clearTimer(retryTimer); retryTimer = null; }
     return build();
+  }
+
+  // Gel is quitting: take every wallpaper window down right now. Once a window is part of the
+  // desktop Windows gives it no close button, and Electron calls off the whole quit when a window
+  // won't close. Says whether the older desktop needs a repaint afterwards.
+  function dropAll() {
+    const wasRunning = wins.length > 0;
+    wanted = false;
+    if (retryTimer) { clearTimer(retryTimer); retryTimer = null; }
+    if (displayTimer) { clearTimer(displayTimer); displayTimer = null; }
+    stopPolling();
+    stopMedia();
+    closeAll();
+    return { refresh: wasRunning && mode === 'classic' };
   }
 
   async function stop() {
@@ -241,7 +263,7 @@ function createLive({ BrowserWindow, screen, helper, appDir, attachHow = '', onC
     for (const ev of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(ev, onDisplays);
   }
 
-  return { start, stop, pause, state, wanted: () => wanted, rebuild: build, nowPlaying: () => media };
+  return { start, stop, dropAll, pause, state, wanted: () => wanted, rebuild: build, nowPlaying: () => media };
 }
 
 module.exports = { createLive, overlaps };

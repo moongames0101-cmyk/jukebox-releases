@@ -229,9 +229,33 @@
     };
   }
 
+  // Which pictures to paint for your screens. Every screen shape gets its own picture, painted at
+  // the biggest size of that shape, so nothing is cut off. The scenes are made for wide pictures,
+  // so a screen turned upright gets a square one, and shows the middle of it.
+  // main: the picture for the main screen (also the still Windows wallpaper); others: the rest.
+  function wallpaperSizes(displays) {
+    const groups = [];
+    for (const d of Array.isArray(displays) ? displays : []) {
+      let w = Number(d.width) || 1920, h = Number(d.height) || 1080;
+      if (h > w) w = h;
+      const k = Math.min(3840 / Math.max(w, h), Math.max(1, 640 / Math.max(w, h)));
+      const width = Math.round(w * k), height = Math.round(h * k);
+      const key = (width / height).toFixed(2);
+      let g = groups.find(x => x.key === key);
+      if (!g) { g = { key, width, height, ids: [], primary: false }; groups.push(g); }
+      if (width > g.width) { g.width = width; g.height = height; }
+      g.ids.push(String(d.id));
+      if (d.primary) g.primary = true;
+    }
+    const plain = g => ({ width: g.width, height: g.height, ids: g.ids });
+    if (!groups.length) return { main: { width: 1920, height: 1080, ids: [] }, others: [] };
+    const main = groups.find(g => g.primary) || groups[0];
+    return { main: plain(main), others: groups.filter(g => g !== main).map(plain) };
+  }
+
   const api = {
     GROUPS, SCENES, THEMES, EFFECTS, presetOf, defaultSettings, sanitizeSettings, sanitizeTheme, sanitizeColors,
-    fromPreset, fromSpotify, isLight, particleColors, taskbarPlan, windowsPlan, livePlan,
+    fromPreset, fromSpotify, isLight, particleColors, taskbarPlan, windowsPlan, livePlan, wallpaperSizes,
   };
   if (isNode) module.exports = api;
   else (root.Gel = root.Gel || {}).desktop = api;
