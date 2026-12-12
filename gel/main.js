@@ -507,7 +507,13 @@ app.whenReady().then(() => {
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
   if (QUIT_CHECK) {
     quitNote(`started, animated wallpaper saved: ${liveOn}`);
-    setTimeout(() => { quitNote(`wallpaper ${JSON.stringify(desktop.liveState())}`); quitNote('quitting'); app.quit(); }, 12000);
+    setTimeout(() => {
+      quitNote(`wallpaper ${JSON.stringify(desktop.liveState())}`);
+      quitNote('quitting');
+      app.quit();
+      let beat = 0;
+      setInterval(() => quitNote(`still running: ${++beat} windows ${BrowserWindow.getAllWindows().length}`), 2000);
+    }, 12000);
   }
 });
 
@@ -523,6 +529,7 @@ app.on('will-quit', e => {
   if (desktopCleaned || !desktop.needsCleanup()) return;
   e.preventDefault();
   desktopCleaned = true;
-  const done = () => app.quit();
-  Promise.race([desktop.shutdown(), new Promise(r => setTimeout(r, 3000))]).then(done, done);
+  quitNote(`cleaning up: ${JSON.stringify(desktop.liveState())}`);
+  const done = () => { quitNote('cleaned up, quitting again'); app.quit(); quitNote('app.quit() returned'); };
+  Promise.race([desktop.shutdown().then(() => quitNote('shutdown finished')), new Promise(r => setTimeout(r, 3000))]).then(done, done);
 });
