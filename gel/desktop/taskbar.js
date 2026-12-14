@@ -160,7 +160,7 @@ function createTaskbar({
   helper, shell, nativeImage, spawn, dataDir, gelPid = process.pid, log = () => {},
   getFileIcon = async () => null, loadOriginal, saveOriginal,
   killPid = pid => { try { process.kill(pid); } catch (_) { /* already gone */ } },
-  setTimer = setTimeout, clearTimer = clearTimeout,
+  setTimer = setTimeout, clearTimer = clearTimeout, env = process.env,
 }) {
   let on = false;
   let guard = null;
@@ -172,6 +172,9 @@ function createTaskbar({
   let appNames = new Map();
   let items = new Map();
   const icons = new Map();
+  // Turning on and off run one after the other, so the last one asked for wins
+  let chain = Promise.resolve();
+  const serial = fn => { const p = chain.then(fn); chain = p.catch(() => {}); return p; };
 
   const savedAutoHide = () => {
     const o = loadOriginal() || {};
@@ -203,7 +206,9 @@ function createTaskbar({
     if (on && !checkTimer) checkTimer = setTimer(check, CHECK_MS);
   }
 
-  async function enable() {
+  const enable = () => serial(doEnable);
+  const disable = () => serial(doDisable);
+  async function doEnable() {
     if (on) return true;
     const original = loadOriginal() || {};
     if (!original.taskbarHide) {
@@ -217,10 +222,11 @@ function createTaskbar({
       try { guard = startGuard(original.taskbarHide.autohide); } catch (err) { log(`taskbar watcher: ${err.message}`); }
     }
     if (!checkTimer) checkTimer = setTimer(check, CHECK_MS);
+    readPins().catch(err => log(`pins: ${err.message}`));
     return true;
   }
 
-  async function disable() {
+  async function doDisable() {
     if (!on) return true;
     on = false;
     peeking = false;
@@ -253,8 +259,18 @@ function createTaskbar({
     return true;
   }
 
-  async function readPins() {
-    if (pins && Date.now() - pinsAt < PINS_MS) return pins;
+  let reading = null;
+  function readPins() {
+    if (!reading) reading = loadPins().finally(() => { reading = null; });
+    return reading;
+  }
+  // The pins hardly change: use what's known and look again in the background now and then
+  async function knownPins() {
+    if (!pins) return readPins();
+    if (Date.now() - pinsAt >= PINS_MS) readPins().catch(err => log(`pins: ${err.message}`));
+    return pins;
+  }
+  async function loadPins() {
     const raw = await helper.call('pins-raw');
     appNames = new Map(((raw && raw.apps) || []).filter(a => a && a.id).map(a => [lower(a.id), String(a.name || '')]));
     pins = parsePins(raw).map(p => {
@@ -277,7 +293,10 @@ function createTaskbar({
     const tries = [];
     if (item.aumid) tries.push(['logo', item.aumid]);
     if (item.pin && item.pin.kind === 'lnk') {
-      if (item.pin.iconFile) tries.push(['file', item.pin.iconFile]);
+      // An icon library (.dll) would give the library's own icon, so only .ico and programs
+      const file = String(item.pin.iconFile || '').replace(/%([^%]+)%/g, (m, v) => env[v] || env[Object.keys(env).find(k => k.toLowerCase() === v.toLowerCase())] || m);
+      if (/\.(ico|exe)$/i.test(file) && !file.includes('%')) tries.push(['file', file]);
+      if (item.pin.target) tries.push(['file', item.pin.target]);
       tries.push(['file', item.pin.path]);
     }
     if (item.exe) tries.push(['file', item.exe]);
@@ -303,7 +322,7 @@ function createTaskbar({
 
   async function dock() {
     let p = [];
-    try { p = await readPins(); } catch (err) { log(`pins: ${err.message}`); }
+    try { p = await knownPins(); } catch (err) { log(`pins: ${err.message}`); }
     let w = [];
     try { w = parseWindows(await helper.call('windows')); } catch (err) { log(`windows: ${err.message}`); }
     const list = buildDock(p, w, appNames);
@@ -318,6 +337,10 @@ function createTaskbar({
   async function open(item) {
     if (item.pin && item.pin.kind === 'lnk') {
       const err = await shell.openPath(item.pin.path);
+      return err ? { ok: false, error: err } : { ok: true, did: 'open' };
+    }
+    if (!item.aumid && item.kind === 'window' && /\.exe$/i.test(item.exe)) {
+      const err = await shell.openPath(item.exe);
       return err ? { ok: false, error: err } : { ok: true, did: 'open' };
     }
     const id = item.aumid;

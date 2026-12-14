@@ -94,20 +94,22 @@ function setup(extra = {}) {
   const killed = [];
   const timers = [];
   const opened = [];
+  const iconAsks = [];
   let original = {};
   const tb = createTaskbar({
     helper, dataDir: dir, appDir: path.join(__dirname, '..'), gelPid: 4242,
     spawn: (cmd, args, opts) => { const p = { pid: 9000 + spawned.length, unref() {} }; spawned.push({ cmd, args, opts }); return p; },
     killPid: pid => killed.push(pid),
-    shell: { openPath: async p => { opened.push(p); return ''; }, readShortcutLink: () => ({ target: 'C:\\Users\\moong\\AppData\\Local\\Discord\\Update.exe' }) },
-    getFileIcon: async () => ({ toDataURL: () => 'data:image/png;base64,AAA' }),
+    shell: { openPath: async p => { opened.push(p); return ''; }, readShortcutLink: extra.link || (() => ({ target: 'C:\\Users\\moong\\AppData\\Local\\Discord\\Update.exe' })) },
+    getFileIcon: async p => { iconAsks.push(p); if (extra.noIcon && extra.noIcon.test(p)) throw new Error('Failed to get file icon'); return { toDataURL: () => 'data:image/png;base64,AAA' }; },
     nativeImage: { createFromPath: () => ({ isEmpty: () => false, toDataURL: () => 'data:image/png;base64,BBB' }) },
     loadOriginal: () => original, saveOriginal: o => { original = JSON.parse(JSON.stringify(o)); },
     setTimer: (fn, ms) => { const t = { fn, ms, live: true }; timers.push(t); return t; },
     clearTimer: t => { if (t) t.live = false; },
+    env: extra.env || {},
   });
   return {
-    tb, calls, spawned, killed, timers, opened, dir, original: () => original, bar: () => bar,
+    tb, calls, spawned, killed, timers, opened, iconAsks, dir, original: () => original, bar: () => bar,
     failHide: () => { hideFails = true; }, setBar: patch => { bar = Object.assign({}, bar, patch); },
   };
 }
@@ -215,4 +217,52 @@ test('the 5-second check re-hides a taskbar that came back, but not while it is 
   const during = s.calls.filter(c => c[0] === 'taskbar-hide').length;
   await check().fn();
   assert.equal(s.calls.filter(c => c[0] === 'taskbar-hide').length, during, 'peeking: left alone');
+});
+
+test('switching on and off quickly ends the way it was last asked', async () => {
+  const s = setup();
+  const a = s.tb.enable();
+  const b = s.tb.disable();
+  await Promise.all([a, b]);
+  assert.equal(s.tb.on(), false);
+  assert.equal(s.bar().visible, 3, 'the taskbar is showing');
+  assert.equal(s.original().taskbarHide, undefined);
+  assert.deepEqual(s.killed, [9000], 'and the watcher is gone');
+});
+
+test("a shortcut's icon comes from its own icon file or program, not from a library of icons", async () => {
+  const s = setup({
+    raw: { dir: DIR, lnks: ['Windows PowerShell 5.1.lnk', 'Discord.lnk'], favorites: null, apps: APPS },
+    link: p => (/PowerShell/.test(p)
+      ? { target: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', icon: '%SystemRoot%\\system32\\imageres.dll' }
+      : { target: 'C:\\Users\\moong\\AppData\\Local\\Discord\\Update.exe', args: '--processStart Discord.exe', icon: 'C:\\Users\\moong\\AppData\\Local\\Discord\\app.ico' }),
+    noIcon: /\\Discord\\Discord\.exe$/,
+  });
+  await s.tb.dock();
+  assert.deepEqual(s.iconAsks, [
+    'C:\\Users\\moong\\AppData\\Local\\Discord\\app.ico',
+    'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
+  ]);
+});
+
+test('middle-click on an open app that is not pinned starts another of the same program', async () => {
+  const s = setup({ windows: '88\tNotes\tC:\\Apps\\notes.exe\t\t0\t0' });
+  await s.tb.dock();
+  assert.deepEqual(await s.tb.act('w88', 'new'), { ok: true, did: 'open' });
+  assert.deepEqual(s.opened, ['C:\\Apps\\notes.exe']);
+});
+
+test('the pinned list is read ahead and refreshed in the background, so the dock opens at once', async () => {
+  const s = setup();
+  await s.tb.enable();
+  await new Promise(r => setImmediate(r));
+  assert.equal(s.calls.filter(c => c[0] === 'pins-raw').length, 1, 'read when the mode goes on');
+  await s.tb.dock();
+  assert.equal(s.calls.filter(c => c[0] === 'pins-raw').length, 1, 'and not again straight away');
+});
+
+test('an icon path written with %folders% is filled in first', async () => {
+  const s = setup({ link: () => ({ target: 'C:\\Apps\\a.exe', icon: '%LocalAppData%\\Discord\\app.ico' }), env: { LOCALAPPDATA: 'C:\\Users\\moong\\AppData\\Local' } });
+  await s.tb.dock();
+  assert.deepEqual(s.iconAsks, ['C:\\Users\\moong\\AppData\\Local\\Discord\\app.ico']);
 });
