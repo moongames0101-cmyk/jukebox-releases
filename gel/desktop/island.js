@@ -18,6 +18,7 @@ function createIsland({ BrowserWindow, screen, helper, appDir, preload, getSetti
   let known = '';
   let noVolume = false;
   let starting = null;
+  let takingClicks = false;
   const timers = { media: null, volume: null, covered: null, display: null };
 
   const alive = () => !!(win && !(win.isDestroyed && win.isDestroyed()));
@@ -77,6 +78,16 @@ function createIsland({ BrowserWindow, screen, helper, appDir, preload, getSetti
     const d = screen.getAllDisplays().find(x => String(x.id) === displayId) || screen.getPrimaryDisplay();
     const mine = screen.dipToScreenRect ? screen.dipToScreenRect(null, d.bounds) : d.bounds;
     const hide = !!(c && sameScreen(c.screen, mine) && (c.whole || c.full));
+    // The page didn't see the pointer leave (it can jump straight off the window): let clicks
+    // through again so the island never blocks what's under it
+    if (takingClicks && screen.getCursorScreenPoint) {
+      const p = screen.getCursorScreenPoint();
+      const b = win.getBounds();
+      if (p.x < b.x || p.y < b.y || p.x >= b.x + b.width || p.y >= b.y + b.height) {
+        mouse(false);
+        popup('left');
+      }
+    }
     if (hide && !hidden) {
       hidden = true;
       win.hide();
@@ -154,6 +165,7 @@ function createIsland({ BrowserWindow, screen, helper, appDir, preload, getSetti
   }
 
   function mouse(inside) {
+    takingClicks = !!inside;
     if (alive()) win.setIgnoreMouseEvents(!inside, { forward: true });
   }
 

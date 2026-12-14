@@ -228,3 +228,20 @@ test('news for the island (like the animated wallpaper pausing) reaches its page
   assert.deepEqual(f.made[0].sent.at(-1), ['island:update', { live: { on: true, paused: true } }]);
   isl.drop();
 });
+
+test("if the pointer left without the page noticing, clicks go through again", async () => {
+  const f = fakes({ answers: { covered: { full: false, whole: false }, media: { state: 'none' }, volume: { ok: true, level: 0.5, muted: false } } });
+  let cursor = { x: 900, y: 20 };
+  f.screen.getCursorScreenPoint = () => cursor;
+  const { isl } = island(f);
+  await isl.start();
+  const w = f.made[0];
+  isl.mouse(true);
+  await f.run(2000);
+  assert.deepEqual(w.ignore, [false, { forward: true }], 'still over the island');
+  cursor = { x: 900, y: 600 };
+  await f.run(2000);
+  assert.deepEqual(w.ignore, [true, { forward: true }]);
+  assert.deepEqual(w.sent.at(-1), ['island:popup', { kind: 'left', data: {} }]);
+  isl.drop();
+});

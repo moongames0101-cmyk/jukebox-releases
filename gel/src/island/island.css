@@ -1,0 +1,148 @@
+@font-face { font-family: 'Gel Display'; src: url('../fonts/unbounded.woff2') format('woff2'); font-weight: 200 900; }
+@font-face { font-family: 'Gel Sans'; src: url('../fonts/outfit.woff2') format('woff2'); font-weight: 100 900; }
+
+:root {
+  --accent: #ff5fa2;
+  --ink: #f5f5f7;
+  --soft: rgba(245, 245, 247, 0.6);
+  --faint: rgba(245, 245, 247, 0.14);
+  --spring: cubic-bezier(0.2, 0.9, 0.25, 1.15);
+  --morph: 340ms;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; user-select: none; }
+body { font-family: 'Gel Sans', 'Segoe UI', sans-serif; color: var(--ink); -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+svg { display: block; }
+
+/* ---------- The island and its sizes ---------- */
+.stage { position: absolute; left: 50%; top: 8px; transform: translateX(-50%); width: var(--w); height: var(--h); }
+/* A slightly bigger area to hover over, so the thin line is easy to find */
+.stage::before { content: ''; position: absolute; inset: -8px -24px -14px; }
+.stage.idle-line { --w: 124px; --h: 6px; --r: 3px; }
+.stage.idle-hide { --w: 124px; --h: 6px; --r: 3px; }
+.stage.pill { --w: 196px; --h: 36px; --r: 18px; }
+.stage.open { --w: 440px; --h: 134px; --r: 32px; }
+.stage.gel { --w: 440px; --h: 186px; --r: 32px; }
+.stage.pop-song { --w: 340px; --h: 52px; --r: 26px; }
+.stage.pop-volume { --w: 300px; --h: 44px; --r: 22px; }
+.stage.pop-theme { --w: 330px; --h: 48px; --r: 24px; }
+.stage.pop-update { --w: 380px; --h: 52px; --r: 26px; }
+.stage, .island, .glow { transition: width var(--morph) var(--spring), height var(--morph) var(--spring), border-radius var(--morph) var(--spring), opacity 240ms ease, background 400ms ease; }
+
+.island {
+  position: absolute; inset: 0; border-radius: var(--r); background: #000; overflow: hidden;
+  box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.08), 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+.stage.idle-line .island { background: #000; box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.18), 0 0 12px 1px var(--accent); opacity: 0.9; }
+.stage.idle-hide .island { opacity: 0; }
+
+/* The cover's colour glowing out from behind the island */
+.glow {
+  position: absolute; inset: -6px -10px; border-radius: var(--r); z-index: -1; opacity: 0;
+  background: var(--accent); filter: blur(22px);
+}
+.stage.playing:not(.idle-line):not(.idle-hide) .glow { opacity: 0.38; }
+.stage.open.playing .glow, .stage.gel .glow { opacity: 0.5; }
+
+/* ---------- Faces: only the one for the state shows ---------- */
+.face { position: absolute; inset: 0; opacity: 0; pointer-events: none; transition: opacity 160ms ease; display: flex; align-items: center; }
+.stage.pill .face-pill, .stage.open .face-open, .stage.gel .face-gel,
+.stage.pop-song .face-pop-song, .stage.pop-volume .face-pop-volume,
+.stage.pop-theme .face-pop-theme, .stage.pop-update .face-pop-update {
+  opacity: 1; pointer-events: auto; transition: opacity 220ms ease 120ms;
+}
+
+.cover { object-fit: cover; background: linear-gradient(135deg, var(--accent), #2b2b33); flex: none; }
+.cover.sm { width: 24px; height: 24px; border-radius: 7px; }
+.cover.xs { width: 32px; height: 32px; border-radius: 9px; }
+.cover.lg { width: 82px; height: 82px; border-radius: 16px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45); }
+
+/* Moving bars, in the cover's colour, only while playing */
+.bars { display: flex; align-items: flex-end; gap: 2.5px; height: 14px; }
+.bars i { width: 3px; height: 30%; border-radius: 2px; background: var(--accent); }
+.stage.playing .bars i { animation: bar 900ms ease-in-out infinite alternate; }
+.stage.playing .bars i:nth-child(2) { animation-duration: 700ms; animation-delay: -200ms; }
+.stage.playing .bars i:nth-child(3) { animation-duration: 1100ms; animation-delay: -500ms; }
+.stage.playing .bars i:nth-child(4) { animation-duration: 800ms; animation-delay: -350ms; }
+@keyframes bar { from { height: 20%; } to { height: 100%; } }
+
+.face-pill { justify-content: space-between; padding: 0 14px 0 6px; }
+
+/* ---------- The player ---------- */
+.face-open { padding: 0 22px 0 26px; gap: 16px; }
+.meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; padding-top: 2px; }
+.title { font-family: 'Gel Display', 'Segoe UI', sans-serif; font-weight: 700; font-size: 15px; line-height: 1.25; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 44px; }
+.sub { font-size: 12.5px; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 44px; }
+.track { display: flex; align-items: center; gap: 8px; margin-top: 7px; font-size: 10.5px; color: var(--soft); font-variant-numeric: tabular-nums; }
+.bar { position: relative; flex: 1; height: 4px; border-radius: 2px; background: var(--faint); overflow: hidden; }
+.bar b { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--ink); border-radius: 2px; }
+.bar.seekable { cursor: pointer; }
+.bar.seekable:hover { height: 6px; }
+.ctrls { display: flex; justify-content: center; align-items: center; gap: 26px; margin-top: 4px; }
+.ctrls button { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 50%; transition: background 150ms, transform 120ms; }
+.ctrls button svg { width: 20px; height: 20px; fill: var(--ink); }
+.ctrls button.big svg { width: 26px; height: 26px; }
+.ctrls button:hover { background: var(--faint); }
+.ctrls button:active { transform: scale(0.9); }
+.ctrls button:disabled { opacity: 0.3; cursor: default; background: none; }
+.ctrls .i-play { display: none; }
+.stage:not(.playing) .ctrls .i-play { display: block; }
+.stage:not(.playing) .ctrls .i-pause { display: none; }
+.chip { position: absolute; top: 16px; right: 18px; font-size: 11px; font-weight: 600; padding: 4px 10px; border-radius: 999px; background: var(--faint); color: var(--ink); }
+.chip:hover { background: var(--accent); color: #000; }
+.face-open.nothing .cover.lg, .face-open.nothing .track, .face-open.nothing .ctrls { display: none; }
+
+/* ---------- The Gel tab ---------- */
+.face-gel { flex-direction: column; align-items: stretch; padding: 14px 22px 14px; gap: 8px; }
+.tabs { display: flex; gap: 4px; align-self: center; background: var(--faint); border-radius: 999px; padding: 3px; }
+.tabs button { font-size: 11.5px; font-weight: 600; padding: 3px 14px; border-radius: 999px; color: var(--soft); }
+.tabs button.on { background: var(--ink); color: #000; }
+.tabs .t-music:disabled { opacity: 0.4; cursor: default; }
+.theme-row { display: flex; align-items: center; gap: 8px; }
+.theme-row > button { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; flex: none; }
+.theme-row > button svg { width: 18px; height: 18px; fill: none; stroke: var(--ink); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.theme-row > button:hover { background: var(--faint); }
+.theme { flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; justify-content: center; }
+.tname { font-family: 'Gel Display', 'Segoe UI', sans-serif; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tnote { font-size: 11px; color: var(--soft); white-space: nowrap; }
+.sw { display: inline-flex; flex: none; }
+.sw i { width: 12px; height: 12px; border-radius: 50%; margin-left: -4px; box-shadow: 0 0 0 1.5px #000; }
+.sw i:first-child { margin-left: 0; }
+.row { display: flex; align-items: center; justify-content: space-between; font-size: 12.5px; color: var(--soft); min-height: 26px; }
+.btns { display: flex; gap: 6px; }
+.lbtn { font-size: 11.5px; font-weight: 600; padding: 4px 11px; border-radius: 999px; background: var(--faint); color: var(--ink); }
+.lbtn:hover, .lbtn.on { background: var(--ink); color: #000; }
+.lbtn[hidden] { display: none; }
+.switch { width: 34px; height: 20px; border-radius: 999px; background: var(--faint); position: relative; transition: background 160ms; }
+.switch i { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--ink); transition: transform 180ms var(--spring); }
+.switch[aria-checked="true"] { background: var(--accent); }
+.switch[aria-checked="true"] i { transform: translateX(14px); }
+.switch:disabled { opacity: 0.35; cursor: default; }
+.open-gel { align-self: center; font-size: 11.5px; color: var(--soft); padding: 2px 10px; border-radius: 999px; }
+.open-gel:hover { color: var(--ink); background: var(--faint); }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ---------- Pop-ups ---------- */
+.face-pop-song { padding: 0 16px 0 10px; gap: 11px; }
+.pmeta { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
+.plabel { font-size: 10.5px; color: var(--soft); }
+.ptitle { font-family: 'Gel Display', 'Segoe UI', sans-serif; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.face-pop-volume { padding: 0 18px; gap: 12px; }
+.vicon { width: 20px; height: 20px; flex: none; fill: none; stroke: var(--ink); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.vicon .spk { fill: var(--ink); }
+.vicon .x { display: none; }
+.face-pop-volume.muted .vicon .x { display: block; }
+.face-pop-volume.muted .vicon .w1, .face-pop-volume.muted .vicon .w2, .face-pop-volume.low .vicon .w2 { display: none; }
+.vbar { flex: 1; height: 6px; border-radius: 3px; background: var(--faint); overflow: hidden; }
+.vbar b { display: block; height: 100%; width: 0; background: var(--ink); border-radius: 3px; transition: width 120ms ease; }
+.vnum { font-size: 12px; color: var(--soft); width: 32px; text-align: right; font-variant-numeric: tabular-nums; }
+.face-pop-theme { padding: 0 20px; gap: 12px; justify-content: center; font-size: 13px; }
+.face-pop-update { padding: 0 10px 0 22px; gap: 12px; justify-content: space-between; font-size: 13px; }
+.ptext { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ptext b { font-family: 'Gel Display', 'Segoe UI', sans-serif; font-size: 12.5px; }
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --spring: ease; --morph: 160ms; }
+  .stage.playing .bars i { animation: none; height: 60%; }
+}

@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:">
+  <title>Gel island</title>
+  <link rel="stylesheet" href="island.css">
+</head>
+<body>
+  <div id="stage" class="stage idle-line">
+    <div class="glow" aria-hidden="true"></div>
+    <div id="island" class="island" role="region" aria-label="Gel island">
+
+      <!-- At rest while music plays -->
+      <div class="face face-pill">
+        <img class="cover sm" alt="">
+        <span class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+      </div>
+
+      <!-- Hovered: the player -->
+      <div class="face face-open">
+        <img class="cover lg" alt="">
+        <div class="meta">
+          <div class="title"></div>
+          <div class="sub"></div>
+          <div class="track">
+            <span class="t-now">0:00</span>
+            <div class="bar" role="slider" aria-label="Where you are in the song"><b></b></div>
+            <span class="t-end">0:00</span>
+          </div>
+          <div class="ctrls">
+            <button data-act="previous" aria-label="Previous song"><svg viewBox="0 0 24 24"><path d="M7 5h2v14H7zM20 5.5v13L10.5 12z"/></svg></button>
+            <button data-act="toggle" class="big" aria-label="Play or pause">
+              <svg class="i-pause" viewBox="0 0 24 24"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg>
+              <svg class="i-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+            </button>
+            <button data-act="next" aria-label="Next song"><svg viewBox="0 0 24 24"><path d="M15 5h2v14h-2zM4 5.5v13L13.5 12z"/></svg></button>
+          </div>
+        </div>
+        <button class="chip" data-go="gel">Gel</button>
+      </div>
+
+      <!-- Hovered, Gel tab -->
+      <div class="face face-gel">
+        <div class="tabs" role="tablist">
+          <button role="tab" data-go="open" class="t-music">Music</button>
+          <button role="tab" data-go="gel" class="on">Gel</button>
+        </div>
+        <div class="theme-row">
+          <button data-step="-1" aria-label="Previous theme"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+          <div class="theme"><span class="sw"></span><b class="tname"></b><span class="tnote"></span></div>
+          <button data-step="1" aria-label="Next theme"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+        </div>
+        <div class="row">
+          <span>Animated wallpaper</span>
+          <span class="btns">
+            <button data-gel="live-pause" class="lbtn">Pause</button>
+            <button data-gel="live-off" class="lbtn">Turn off</button>
+            <button data-gel="live-on" class="lbtn">Turn on</button>
+          </span>
+        </div>
+        <div class="row">
+          <span>Now playing on the wallpaper</span>
+          <button class="switch" data-gel="nowplaying" role="switch" aria-checked="false" aria-label="Now playing on the wallpaper"><i></i></button>
+        </div>
+        <button class="open-gel" data-gel="open-gel">Open Gel</button>
+      </div>
+
+      <!-- Pop-ups -->
+      <div class="face face-pop-song">
+        <img class="cover xs" alt="">
+        <div class="pmeta"><span class="plabel">Now playing</span><b class="ptitle"></b></div>
+        <span class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+      </div>
+      <div class="face face-pop-volume">
+        <svg class="vicon" viewBox="0 0 24 24"><path class="spk" d="M4 9h4l5-4v14l-5-4H4z"/><path class="w1" d="M16 9.5a3.5 3.5 0 010 5"/><path class="w2" d="M18.5 7a7 7 0 010 10"/><path class="x" d="M16 9l5 6M21 9l-5 6"/></svg>
+        <div class="vbar"><b></b></div>
+        <span class="vnum"></span>
+      </div>
+      <div class="face face-pop-theme">
+        <span class="sw"></span>
+        <span class="ptext"></span>
+      </div>
+      <div class="face face-pop-update">
+        <span class="ptext"></span>
+        <button data-gel="restart-update" class="lbtn on">Restart</button>
+      </div>
+    </div>
+  </div>
+  <script src="../lib/color.js"></script>
+  <script src="../lib/glyphs.js"></script>
+  <script src="../lib/desktop-themes.js"></script>
+  <script src="../lib/scenes.js"></script>
+  <script src="../lib/desktop-apply.js"></script>
+  <script src="island.js"></script>
+</body>
+</html>
