@@ -76,6 +76,7 @@ test('opens at the top centre of the main screen without taking focus', async ()
   assert.equal(w.opts.focusable, false);
   assert.equal(w.opts.transparent, true);
   assert.equal(w.opts.skipTaskbar, true);
+  assert.equal(w.opts.type, 'toolbar', "kept out of Alt+Tab");
   assert.deepEqual(w.shownWith, ['showInactive'], 'shown without taking focus');
   assert.deepEqual(w.ignore, [true, { forward: true }], 'clicks go through until the pointer is over the pill');
   assert.deepEqual(w.top[0], [true, 'screen-saver']);

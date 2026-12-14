@@ -370,11 +370,11 @@
       clearPop();
       setView(restView());
     } else if (p.kind === 'open') {
-      // Ctrl+Alt+G: open the Gel tab and take clicks until the pointer leaves, or for a few seconds
+      // Ctrl+Alt+G: open the Gel tab for a few seconds. Clicks only stop going through once the
+      // pointer is over it (hovering does that), so it never blocks what's under it.
       clearPop();
       setView('gel');
-      api.mouse(true);
-      st.popTimer = setTimeout(() => { st.popTimer = null; if (!st.hover) { api.mouse(false); rest(); } }, SHORTCUT_MS);
+      st.popTimer = setTimeout(() => { st.popTimer = null; rest(); }, SHORTCUT_MS);
     }
   });
 

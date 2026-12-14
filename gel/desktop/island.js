@@ -115,7 +115,7 @@ function createIsland({ BrowserWindow, screen, helper, appDir, preload, getSetti
       noVolume = false;
       const w = new BrowserWindow(Object.assign(boundsFor(d), {
         frame: false, transparent: true, resizable: false, movable: false, minimizable: false, maximizable: false,
-        fullscreenable: false, focusable: false, skipTaskbar: true, alwaysOnTop: true, hasShadow: false, show: false,
+        fullscreenable: false, focusable: false, skipTaskbar: true, type: 'toolbar', alwaysOnTop: true, hasShadow: false, show: false,
         backgroundColor: '#00000000', title: 'Gel island',
         webPreferences: { preload, contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false },
       }));
