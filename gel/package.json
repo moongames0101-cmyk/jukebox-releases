@@ -23,6 +23,7 @@
     "files": [
       "main.js",
       "preload.js",
+      "preload-island.js",
       "src/**/*",
       "youtube/**/*",
       "roblox/**/*",

@@ -52,6 +52,8 @@ function fakeHelper() {
           if (ttb.exe && ttb.exe === args.exe) ttb.running = false;
           return 1;
         case 'ttb-startup': startupShortcut = args.on ? args.exe : null; return !!args.on;
+        case 'media-control': return { ok: true };
+        case 'volume': return { ok: true, level: args.level == null ? 0.5 : args.level, muted: false };
         default: throw new Error(`unexpected ${cmd}`);
       }
     },
@@ -68,10 +70,24 @@ function fakeLive() {
   };
 }
 
+let islandLog = [];
+function fakeIsland() {
+  return {
+    start: async () => { islandLog.push('start'); },
+    stop: async () => { islandLog.push('stop'); },
+    drop: () => { islandLog.push('drop'); },
+    refresh: () => { islandLog.push('refresh'); },
+    mouse: inside => { islandLog.push(['mouse', inside]); },
+    popup: (kind, data) => { islandLog.push(['popup', kind, data]); },
+    tell: data => { islandLog.push(['tell', data]); },
+    state: () => ({ shown: true, hidden: false, bounds: null, screenId: '1' }),
+  };
+}
+
 function register(extra = {}) {
   handlers = {};
   desktop = registerDesktop(Object.assign({
-    ipcMain: { handle: (ch, fn) => { handlers[ch] = fn; } },
+    ipcMain: { handle: (ch, fn) => { handlers[ch] = fn; }, on: (ch, fn) => { handlers[ch] = fn; } },
     app: {
       getPath: () => userData,
       getLoginItemSettings: () => ({ openAtLogin: startup }),
@@ -87,6 +103,7 @@ function register(extra = {}) {
     helper: fakeHelper(),
     live: fakeLive(),
     vendorDir: path.join(root, 'no-vendor'),
+    island: fakeIsland(),
     setTimer: () => 0,
     clearTimer: () => {},
   }, extra));
@@ -112,6 +129,7 @@ beforeEach(() => {
   liveState = { on: false, running: false, screens: 0, mode: null, error: null, paused: false };
   startup = false;
   startupShortcut = null;
+  islandLog = [];
   register();
 });
 
@@ -469,4 +487,102 @@ test('an animated wallpaper keeps a picture for each screen shape and tells the 
   for (let i = 0; i < 3; i++) await call('desktop:apply', { name: 'Again', wallpaper: { still: PNG, base: PNG, motion: 'animated', live: {}, screens: [{ ids: ['7'], base: PNG2 }] } });
   const files = fs.readdirSync(path.join(userData, 'desktop', 'wallpaper'));
   assert.equal(files.length, 6, files.join(', '));
+});
+
+// ---------- The island ----------
+const islandFile = () => path.join(userData, 'desktop', 'island.json');
+
+test('island settings are saved and start or stop the island', async () => {
+  const res = await call('island:settings', { action: 'set', patch: { on: true, idle: 'hide' } });
+  assert.equal(res.ok, true);
+  assert.equal(res.settings.on, true);
+  assert.equal(res.settings.idle, 'hide');
+  assert.ok(islandLog.includes('start'));
+  assert.equal(JSON.parse(fs.readFileSync(islandFile(), 'utf8')).on, true);
+  assert.equal((await call('island:settings', { action: 'get' })).settings.idle, 'hide');
+  await call('island:settings', { action: 'set', patch: { on: false } });
+  assert.ok(islandLog.includes('stop'));
+  assert.equal(desktop.islandOn(), false);
+});
+
+test('keeps running and starts with Windows when only the island is on', async () => {
+  await call('island:settings', { action: 'set', patch: { on: true } });
+  assert.equal(desktop.keepsRunning(), true);
+  assert.equal(startup, true);
+  await call('desktop:apply', { name: 'x', wallpaper: { still: PNG, base: PNG2, motion: 'animated', live: { effect: 'stars' } } });
+  await call('desktop:startup', false);
+  assert.equal(startup, true, "the animated wallpaper not starting with Windows doesn't stop the island");
+  await call('island:gel', { action: 'live-off' });
+  assert.equal(startup, true, 'turning the animated wallpaper off keeps the island starting with Windows');
+  await call('island:settings', { action: 'set', patch: { on: false } });
+  assert.equal(startup, false);
+  assert.equal(desktop.keepsRunning(), false);
+});
+
+test('turning the island off leaves the animated wallpaper starting with Windows', async () => {
+  await call('desktop:apply', { name: 'x', wallpaper: { still: PNG, base: PNG2, motion: 'animated', live: { effect: 'stars' } } });
+  await call('desktop:startup', true);
+  await call('island:settings', { action: 'set', patch: { on: true } });
+  await call('island:settings', { action: 'set', patch: { on: false } });
+  assert.equal(startup, true);
+});
+
+test('the island comes back when Gel starts', () => {
+  write(islandFile(), JSON.stringify({ on: true }));
+  islandLog = [];
+  register();
+  desktop.start();
+  assert.equal(desktop.islandOn(), true);
+  assert.ok(islandLog.includes('start'));
+});
+
+test('quitting takes the island down at once', async () => {
+  await call('island:settings', { action: 'set', patch: { on: true } });
+  desktop.beforeQuit();
+  assert.ok(islandLog.includes('drop'));
+});
+
+test("the island's music buttons and volume go to Windows through the helper", async () => {
+  assert.deepEqual(await call('island:control', { action: 'next' }), { ok: true });
+  assert.deepEqual(named('media-control')[0].args, { action: 'next' });
+  await call('island:control', { action: 'seek', position: 42 });
+  assert.deepEqual(named('media-control')[1].args, { action: 'seek', position: 42 });
+  assert.equal((await call('island:control', { action: 'dance' })).ok, false);
+  assert.equal(named('media-control').length, 2, 'odd buttons never reach Windows');
+  const v = await call('island:volume', { level: 0.3 });
+  assert.equal(v.level, 0.3);
+  assert.deepEqual(named('volume')[0].args, { level: 0.3 });
+  handlers['island:mouse']({ sender: {} }, { inside: true });
+  assert.deepEqual(islandLog.at(-1), ['mouse', true]);
+});
+
+test('Gel pop-ups reach the island only when it is on and wants them', async () => {
+  desktop.islandPopup('update', { version: '1.3.40' });
+  assert.equal(islandLog.filter(x => x[0] === 'popup').length, 0, 'the island is off');
+  await call('island:settings', { action: 'set', patch: { on: true } });
+  desktop.islandPopup('update', { version: '1.3.40' });
+  assert.deepEqual(islandLog.filter(x => x[0] === 'popup').at(-1), ['popup', 'update', { version: '1.3.40' }]);
+  await call('island:settings', { action: 'set', patch: { popups: { gel: false } } });
+  desktop.islandPopup('update', { version: '1.3.41' });
+  assert.equal(islandLog.filter(x => x[0] === 'popup').at(-1)[2].version, '1.3.40');
+  desktop.islandPopup('open');
+  assert.deepEqual(islandLog.filter(x => x[0] === 'popup').at(-1), ['popup', 'open', {}], 'the shortcut always opens it');
+});
+
+test('the island can pause and turn off the animated wallpaper, open Gel, and tell Gel about a new theme', async () => {
+  let opened = 0;
+  register({ openMain: () => { opened += 1; } });
+  await call('desktop:apply', { name: 'x', wallpaper: { still: PNG, base: PNG2, motion: 'animated', live: { effect: 'stars' } } });
+  assert.equal((await call('island:gel', { action: 'live-pause' })).state.paused, true);
+  assert.equal((await call('island:gel', { action: 'live-pause' })).state.paused, false, 'pressing again plays it');
+  assert.equal((await call('island:gel', { action: 'live-off' })).state.on, false);
+  await call('island:gel', { action: 'open-gel' });
+  assert.equal(opened, 1);
+  sent = [];
+  await call('island:gel', { action: 'applied' });
+  assert.deepEqual(sent.at(-1), ['desktop:event', { type: 'theme-changed' }]);
+  assert.equal((await call('island:gel', { action: 'dance' })).ok, false);
+  const ready = await call('island:ready');
+  assert.equal(ready.settings.on, false);
+  assert.equal(typeof ready.live.on, 'boolean');
 });

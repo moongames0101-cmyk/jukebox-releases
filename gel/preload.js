@@ -70,6 +70,7 @@ contextBridge.exposeInMainWorld('desktopApi', {
   openSettings: page => ipcRenderer.invoke('desktop:open-settings', page),
   savePhoto: payload => ipcRenderer.invoke('desktop:save-photo', payload),
   photoData: id => ipcRenderer.invoke('desktop:photo-data', id),
+  island: (action, patch) => ipcRenderer.invoke('island:settings', { action, patch }),
   onEvent: cb => {
     const handler = (_e, msg) => cb(msg);
     ipcRenderer.on('desktop:event', handler);

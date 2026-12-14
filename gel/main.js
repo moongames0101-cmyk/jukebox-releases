@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, shell, dialog, Menu, Tray, nativeImage, screen } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, dialog, Menu, Tray, nativeImage, screen, globalShortcut } = require('electron');
 const { spawn, execFile } = require('child_process');
 const fs = require('fs');
 const path = require('path');
@@ -393,9 +393,25 @@ const quitNote = line => {
 const desktop = registerDesktop({
   ipcMain, app, shell, screen, BrowserWindow, Tray, Menu, nativeImage,
   getWin: () => win, appDir: __dirname,
+  preloadIsland: path.join(__dirname, 'preload-island.js'),
   openMain: () => showMainWindow(),
   quit: () => app.quit(),
+  onRestartUpdate: () => installUpdate(),
+  getUpdate: () => Object.assign({ current: app.getVersion() }, updateState),
+  onIslandSettings: s => syncIslandShortcut(s),
 });
+
+// Ctrl+Alt+G opens the island, while it's on (and the shortcut is wanted)
+const ISLAND_SHORTCUT = 'Control+Alt+G';
+let islandShortcut = false;
+function syncIslandShortcut(s) {
+  const want = !!(s && s.on && s.shortcut);
+  if (want === islandShortcut) return;
+  try {
+    if (want) islandShortcut = globalShortcut.register(ISLAND_SHORTCUT, () => desktop.islandPopup('open'));
+    else { globalShortcut.unregister(ISLAND_SHORTCUT); islandShortcut = false; }
+  } catch (_) { islandShortcut = false; }
+}
 
 // ---------- Updates ----------
 // Gel checks the "gel" release on GitHub, downloads new versions in the background
@@ -422,7 +438,10 @@ function setupUpdates() {
   autoUpdater.on('update-available', info => sendUpdate({ state: 'downloading', version: info.version, percent: 0 }));
   autoUpdater.on('download-progress', p => sendUpdate({ state: 'downloading', percent: Math.round(p.percent || 0) }));
   autoUpdater.on('update-not-available', () => sendUpdate({ state: 'current' }));
-  autoUpdater.on('update-downloaded', info => sendUpdate({ state: 'ready', version: info.version }));
+  autoUpdater.on('update-downloaded', info => {
+    sendUpdate({ state: 'ready', version: info.version });
+    desktop.islandPopup('update', { version: info.version });
+  });
   autoUpdater.on('error', err => { if (updateState.state !== 'ready') sendUpdate({ state: 'error', message: String(err && err.message || err).split('\n')[0] }); });
   setTimeout(checkForUpdates, 4000);
   setInterval(checkForUpdates, 4 * 60 * 60 * 1000);
@@ -433,12 +452,13 @@ ipcMain.handle('gel:update-check', async () => {
   if (updateState.state !== 'ready' && updateState.state !== 'downloading') await checkForUpdates();
   return Object.assign({ current: app.getVersion() }, updateState);
 });
-ipcMain.handle('gel:update-install', () => {
+function installUpdate() {
   if (updateState.state !== 'ready') return { ok: false, message: 'There is no update ready yet.' };
   if (busy) return { ok: false, message: 'Gel is still talking to Spicetify. Try again in a moment.' };
   setImmediate(() => autoUpdater.quitAndInstall(true, true));
   return { ok: true };
-});
+}
+ipcMain.handle('gel:update-install', () => installUpdate());
 
 // ---------- Window ----------
 
@@ -499,7 +519,8 @@ app.whenReady().then(() => {
     return;
   }
   const liveOn = desktop.start();
-  if (BACKGROUND && !liveOn) { app.quit(); return; }
+  if (BACKGROUND && !liveOn && !desktop.islandOn()) { app.quit(); return; }
+  syncIslandShortcut(desktop.islandSettings());
   if (!BACKGROUND) createWindow();
   setupUpdates();
   roblox.startWatching();
@@ -509,6 +530,7 @@ app.whenReady().then(() => {
     quitNote(`started, animated wallpaper saved: ${liveOn}`);
     setTimeout(() => {
       quitNote(`wallpaper ${JSON.stringify(desktop.liveState())}`);
+      quitNote(`island ${JSON.stringify(desktop.islandState())}`);
       quitNote('quitting');
       app.quit();
       let beat = 0;
@@ -517,7 +539,7 @@ app.whenReady().then(() => {
   }
 });
 
-// Closing Gel's window keeps it running only while the animated wallpaper is on (see the jelly by the clock).
+// Closing Gel's window keeps it running only while the animated wallpaper or the island is on (see the jelly by the clock).
 app.on('window-all-closed', () => { if (!IS_MAC && !SELFTEST && !desktop.keepsRunning()) app.quit(); });
 
 // Quitting ("Quit Gel", "Restart and update"):
@@ -538,6 +560,7 @@ app.on('before-quit', () => {
 app.on('quit', () => quitNote('quit'));
 app.on('will-quit', e => {
   quitNote('will-quit');
+  try { globalShortcut.unregisterAll(); } catch (_) { /* quitting anyway */ }
   if (desktopCleaned || !desktop.needsCleanup()) return;
   e.preventDefault();
   desktopCleaned = true;

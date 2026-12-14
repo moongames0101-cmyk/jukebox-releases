@@ -218,3 +218,13 @@ test('drop takes the window down at once, and stop leaves nothing running', asyn
   await isl.stop();
   assert.equal(f.made[1].destroyed, true);
 });
+
+test('news for the island (like the animated wallpaper pausing) reaches its page', async () => {
+  const f = fakes();
+  const { isl } = island(f);
+  isl.tell({ live: { on: true } });
+  await isl.start();
+  isl.tell({ live: { on: true, paused: true } });
+  assert.deepEqual(f.made[0].sent.at(-1), ['island:update', { live: { on: true, paused: true } }]);
+  isl.drop();
+});

@@ -158,12 +158,13 @@ function createIsland({ BrowserWindow, screen, helper, appDir, preload, getSetti
   }
 
   function popup(kind, data) { send('island:popup', { kind, data: data || {} }); }
+  function tell(data) { send('island:update', data); }
 
   function state() {
     return { shown: alive() && !hidden, hidden, bounds: alive() ? win.getBounds() : null, screenId: displayId };
   }
 
-  return { start, stop, drop, refresh, mouse, popup, state };
+  return { start, stop, drop, refresh, mouse, popup, tell, state };
 }
 
 module.exports = { createIsland, ISLAND_W, ISLAND_H };

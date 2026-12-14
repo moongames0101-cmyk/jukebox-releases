@@ -11,6 +11,8 @@ const crypto = require('crypto');
 const S = require('./settings');
 const { createHelper } = require('./helper');
 const { createLive } = require('./live');
+const { createIsland } = require('./island');
+const { loadIsland, saveIsland } = require('./island-settings');
 
 const TTB_STORE = 'ms-windows-store://pdp/?ProductId=9PF4KZ2VN4W9';
 const TTB_WEB = 'https://apps.microsoft.com/detail/9PF4KZ2VN4W9';
@@ -37,9 +39,10 @@ function registerDesktop({
   BrowserWindow = null, screen = null, Tray = null, Menu = null, nativeImage = null,
   platform = process.platform, osRelease = os.release(),
   appData = process.env.APPDATA || '', localAppData = process.env.LOCALAPPDATA || '',
-  helper: injectedHelper = null, live: injectedLive = null,
-  vendorDir = null,
+  helper: injectedHelper = null, live: injectedLive = null, island: injectedIsland = null,
+  vendorDir = null, preloadIsland = null,
   openMain = () => {}, quit = () => {}, setTimer = setTimeout, clearTimer = clearTimeout,
+  onRestartUpdate = () => {}, getUpdate = () => null, onIslandSettings = () => {},
 }) {
   const isWin = platform === 'win32';
   const build = Number(String(osRelease).split('.')[2]) || 0;
@@ -49,9 +52,13 @@ function registerDesktop({
   const originalPath = path.join(dataDir, 'original.json');
   const appliedPath = path.join(dataDir, 'applied.json');
   const livePath = path.join(dataDir, 'live.json');
+  const islandPath = path.join(dataDir, 'island.json');
+  const startupPath = path.join(dataDir, 'startup.json');
   let busy = false;
   let helper = injectedHelper;
   let live = injectedLive;
+  let island = injectedIsland;
+  let islandSettings = loadIsland(islandPath);
   let tray = null;
   let pendingTaskbar = null;
   let ttbWatch = null;
@@ -89,22 +96,57 @@ function registerDesktop({
   }
   const liveState = () => (live ? live.state() : { on: false, running: false, screens: 0, mode: null, error: null, paused: false });
 
-  // ---------- Starting with Windows (only needed for the animated wallpaper) ----------
+  // ---------- Starting with Windows (for the animated wallpaper or the island) ----------
+  // Gel starts with Windows, in the background, when the animated wallpaper is set to, or when
+  // the island is on. The animated wallpaper's own choice is kept in startup.json.
   const loginOpts = () => ({ path: process.execPath, args: [BACKGROUND_ARG] });
   function getStartup() {
     if (!isWin || !app.getLoginItemSettings) return false;
     try { return !!app.getLoginItemSettings(loginOpts()).openAtLogin; } catch (_) { return false; }
   }
-  function setStartup(on) {
+  function liveWantsStartup() {
+    const saved = readJson(startupPath, null);
+    if (saved && typeof saved.live === 'boolean') return saved.live;
+    return getStartup() && !islandSettings.on; // from before the island: only the wallpaper used it
+  }
+  function syncStartup(liveWants = liveWantsStartup()) {
     if (!isWin || !app.setLoginItemSettings) return false;
-    app.setLoginItemSettings(Object.assign({ openAtLogin: !!on }, loginOpts()));
+    writeJson(startupPath, { live: !!liveWants });
+    app.setLoginItemSettings(Object.assign({ openAtLogin: !!liveWants || islandSettings.on }, loginOpts()));
     return getStartup();
+  }
+  const setStartup = on => syncStartup(!!on);
+
+  // ---------- The island ----------
+  function getIsland() {
+    if (!island && BrowserWindow && screen) {
+      island = createIsland({
+        BrowserWindow, screen, helper: getHelper(), appDir, log,
+        preload: preloadIsland || path.join(appDir, 'preload-island.js'),
+        getSettings: () => islandSettings,
+      });
+    }
+    return island;
+  }
+  async function applyIsland() {
+    const isl = isWin ? getIsland() : null;
+    if (isl) {
+      if (islandSettings.on) { await isl.start(); isl.refresh(); } else await isl.stop();
+    }
+    syncStartup();
+    updateTray();
+    try { onIslandSettings(islandSettings); } catch (_) { /* not important */ }
+  }
+  function islandPopup(kind, data) {
+    if (!island || !islandSettings.on) return;
+    if ((kind === 'update' || kind === 'theme') && !islandSettings.popups.gel) return;
+    island.popup(kind, data || {});
   }
 
   // ---------- The little jelly by the clock while the animated wallpaper runs ----------
   function updateTray() {
     const st = liveState();
-    if (!st.on) {
+    if (!st.on && !islandSettings.on) {
       if (tray) { try { tray.destroy(); } catch (_) { /* gone */ } tray = null; }
       return;
     }
@@ -112,26 +154,32 @@ function registerDesktop({
     if (!tray) {
       const icon = nativeImage.createFromPath(path.join(appDir, 'build', 'icon.png')).resize({ width: 16, height: 16 });
       tray = new Tray(icon);
-      tray.setToolTip('Gel: animated wallpaper');
+      tray.setToolTip('Gel');
       tray.on('click', () => openMain());
     }
-    tray.setContextMenu(Menu.buildFromTemplate([
-      { label: 'Open Gel', click: () => openMain() },
-      { label: st.paused ? 'Play the animated wallpaper' : 'Pause the animated wallpaper', click: () => live && live.pause(!st.paused) },
-      { label: 'Turn off the animated wallpaper', click: () => { turnOffLive().catch(() => {}); } },
-      { type: 'separator' },
-      { label: 'Quit Gel', click: () => quit() },
-    ]));
+    const items = [{ label: 'Open Gel', click: () => openMain() }];
+    if (st.on) {
+      items.push(
+        { label: st.paused ? 'Play the animated wallpaper' : 'Pause the animated wallpaper', click: () => live && live.pause(!st.paused) },
+        { label: 'Turn off the animated wallpaper', click: () => { turnOffLive().catch(() => {}); } },
+      );
+    }
+    if (islandSettings.on) {
+      items.push({ label: 'Turn off the island', click: () => { islandSettings = saveIsland(islandPath, { on: false }); applyIsland().catch(() => {}); } });
+    }
+    items.push({ type: 'separator' }, { label: 'Quit Gel', click: () => quit() });
+    tray.setContextMenu(Menu.buildFromTemplate(items));
   }
   function onLiveChange(st) {
     updateTray();
     send({ type: 'live', state: st });
+    if (island) island.tell({ live: st });
   }
 
   async function turnOffLive() {
     writeJson(livePath, { on: false });
     if (live) await live.stop();
-    setStartup(false);
+    syncStartup(false);
     updateTray();
     send({ type: 'live', state: liveState() });
   }
@@ -593,6 +641,46 @@ function registerDesktop({
     return { ok: true, state: liveState() };
   });
 
+  // ---------- The island ----------
+  ipcMain.handle('island:settings', async (_e, req) => {
+    const r = req && typeof req === 'object' ? req : {};
+    if (r.action === 'set') {
+      islandSettings = saveIsland(islandPath, r.patch);
+      await applyIsland();
+    }
+    return { ok: true, settings: islandSettings };
+  });
+  ipcMain.handle('island:ready', async () => ({ ok: true, settings: islandSettings, live: liveState(), update: getUpdate() }));
+  if (ipcMain.on) ipcMain.on('island:mouse', (_e, m) => { if (island) island.mouse(!!(m && m.inside)); });
+  const MUSIC = ['toggle', 'next', 'previous', 'seek'];
+  ipcMain.handle('island:control', async (_e, req) => {
+    const r = req && typeof req === 'object' ? req : {};
+    if (!isWin || !MUSIC.includes(r.action)) return { ok: false };
+    const args = { action: r.action };
+    if (r.action === 'seek') args.position = Math.max(0, Number(r.position) || 0);
+    try { return await getHelper().call('media-control', args); } catch (_) { return { ok: false }; }
+  });
+  ipcMain.handle('island:volume', async (_e, req) => {
+    const r = req && typeof req === 'object' ? req : {};
+    if (!isWin) return { ok: false, reason: 'no-device' };
+    const args = {};
+    if (r.level != null) args.level = Math.min(1, Math.max(0, Number(r.level) || 0));
+    if (r.mute != null) args.mute = !!r.mute;
+    try { return await getHelper().call('volume', args); } catch (_) { return { ok: false }; }
+  });
+  ipcMain.handle('island:gel', async (_e, req) => {
+    const action = req && typeof req === 'object' ? req.action : req;
+    switch (action) {
+      case 'live-pause': if (live) live.pause(!liveState().paused); break;
+      case 'live-off': await turnOffLive(); break;
+      case 'open-gel': openMain(); break;
+      case 'restart-update': onRestartUpdate(); break;
+      case 'applied': send({ type: 'theme-changed' }); break;
+      default: return { ok: false, state: liveState() };
+    }
+    return { ok: true, state: liveState() };
+  });
+
   ipcMain.handle('desktop:open-settings', async (_e, page) => {
     const url = SETTINGS_PAGES[page];
     if (!url) return { ok: false, message: 'Unknown settings page.' };
@@ -629,6 +717,11 @@ function registerDesktop({
 
   // Brings the animated wallpaper back when Gel starts (after a restart, or when you open Gel again).
   function start() {
+    if (islandSettings.on && isWin) {
+      const isl = getIsland();
+      if (isl) isl.start().catch(err => log(`the island didn't start: ${err.message}`));
+      updateTray();
+    }
     const saved = readJson(livePath, null);
     const on = !!(saved && saved.on && saved.config && saved.config.image && fs.existsSync(saved.config.image));
     if (on && isWin) {
@@ -642,6 +735,7 @@ function registerDesktop({
   // The wallpaper stays saved, so it comes back the next time Gel starts.
   let repaintOnQuit = false;
   function beforeQuit() {
+    if (island) { try { island.drop(); } catch (_) { /* quitting anyway */ } }
     if (!live || !live.dropAll) return;
     try { if (live.dropAll().refresh) repaintOnQuit = true; } catch (_) { /* quitting anyway */ }
   }
@@ -661,8 +755,12 @@ function registerDesktop({
     start,
     beforeQuit,
     shutdown,
-    keepsRunning: () => liveState().on,
+    keepsRunning: () => liveState().on || islandSettings.on,
     liveState,
+    islandOn: () => islandSettings.on,
+    islandSettings: () => islandSettings,
+    islandState: () => (island ? island.state() : null),
+    islandPopup,
     needsCleanup: () => liveState().running || (helper && helper.running && helper.running()),
     BACKGROUND_ARG,
   };
