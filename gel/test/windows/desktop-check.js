@@ -198,6 +198,7 @@ async function checkTaskbar(h) {
     const cov = await h.call('covered');
     check('full-screen check answers', typeof cov.full === 'boolean', JSON.stringify(cov));
     check('says when a window fills its whole screen', typeof cov.whole === 'boolean', JSON.stringify(cov));
+    check('says when the window in front is maximised', typeof cov.zoomed === 'boolean', JSON.stringify(cov));
 
     // The island's volume pop-up: Windows' main volume, or no sound device on this machine
     const vol = await h.call('volume', {}, { timeout: 30000 });

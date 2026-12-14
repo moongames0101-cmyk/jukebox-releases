@@ -8,6 +8,7 @@ const path = require('path');
 
 const ISLAND_W = 560;
 const ISLAND_H = 240;
+const ISLAND_TASKBAR_W = 900; // as the taskbar: room for Start, the pins and open apps
 const MEDIA_MS = 1500;
 const VOLUME_MS = 500;
 const COVERED_MS = 2000;
@@ -34,7 +35,8 @@ function createIsland({ BrowserWindow, screen, helper, appDir, preload, getSetti
     const want = String(getSettings().screen);
     return (want !== 'main' && all.find(d => String(d.id) === want)) || screen.getPrimaryDisplay();
   }
-  const boundsFor = d => ({ x: Math.round(d.bounds.x + (d.bounds.width - ISLAND_W) / 2), y: d.bounds.y, width: ISLAND_W, height: ISLAND_H });
+  const widthFor = d => (getSettings().taskbar ? Math.min(ISLAND_TASKBAR_W, d.bounds.width) : ISLAND_W);
+  const boundsFor = d => { const w = widthFor(d); return { x: Math.round(d.bounds.x + (d.bounds.width - w) / 2), y: d.bounds.y, width: w, height: ISLAND_H }; };
   function placeOn(d) {
     displayId = String(d.id);
     if (alive()) win.setBounds(boundsFor(d));
@@ -81,7 +83,8 @@ function createIsland({ BrowserWindow, screen, helper, appDir, preload, getSetti
     if (!alive()) return;
     const d = screen.getAllDisplays().find(x => String(x.id) === displayId) || screen.getPrimaryDisplay();
     const mine = screen.dipToScreenRect ? screen.dipToScreenRect(null, d.bounds) : d.bounds;
-    const hide = !!(c && sameScreen(c.screen, mine) && (c.whole || c.full));
+    // A maximised window isn't full screen, even when there's no taskbar and it fills the screen
+    const hide = !!(c && sameScreen(c.screen, mine) && !c.zoomed && (c.whole || c.full));
     if (hide && !hidden) {
       hidden = true;
       setInside(false);
@@ -195,4 +198,4 @@ function createIsland({ BrowserWindow, screen, helper, appDir, preload, getSetti
   return { start, stop, drop, refresh, hit, popup, tell, state };
 }
 
-module.exports = { createIsland, ISLAND_W, ISLAND_H };
+module.exports = { createIsland, ISLAND_W, ISLAND_H, ISLAND_TASKBAR_W };

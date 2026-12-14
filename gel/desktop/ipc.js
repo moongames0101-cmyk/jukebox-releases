@@ -12,6 +12,7 @@ const S = require('./settings');
 const { createHelper } = require('./helper');
 const { createLive } = require('./live');
 const { createIsland } = require('./island');
+const { createTaskbar } = require('./taskbar');
 const { loadIsland, saveIsland } = require('./island-settings');
 
 const TTB_STORE = 'ms-windows-store://pdp/?ProductId=9PF4KZ2VN4W9';
@@ -39,7 +40,7 @@ function registerDesktop({
   BrowserWindow = null, screen = null, Tray = null, Menu = null, nativeImage = null,
   platform = process.platform, osRelease = os.release(),
   appData = process.env.APPDATA || '', localAppData = process.env.LOCALAPPDATA || '',
-  helper: injectedHelper = null, live: injectedLive = null, island: injectedIsland = null,
+  helper: injectedHelper = null, live: injectedLive = null, island: injectedIsland = null, taskbar: injectedTaskbar = null,
   vendorDir = null, preloadIsland = null,
   openMain = () => {}, quit = () => {}, setTimer = setTimeout, clearTimer = clearTimeout,
   onRestartUpdate = () => {}, getUpdate = () => null, onIslandSettings = () => {}, onIslandEvent = () => {},
@@ -58,6 +59,7 @@ function registerDesktop({
   let helper = injectedHelper;
   let live = injectedLive;
   let island = injectedIsland;
+  let taskbar = injectedTaskbar;
   let islandSettings = loadIsland(islandPath);
   let tray = null;
   let pendingTaskbar = null;
@@ -129,14 +131,49 @@ function registerDesktop({
     }
     return island;
   }
+  // ---------- The island as the taskbar ----------
+  function getTaskbar() {
+    if (!taskbar && isWin) {
+      taskbar = createTaskbar({
+        helper: getHelper(), shell, nativeImage, spawn: require('child_process').spawn, dataDir, log,
+        getFileIcon: (file, opts) => app.getFileIcon(file, opts),
+        loadOriginal: () => loadOriginal(), saveOriginal: o => saveOriginal(o), setTimer, clearTimer,
+      });
+    }
+    return taskbar;
+  }
+  const taskbarOn = () => !!(taskbar && taskbar.on());
+  const wantsTaskbar = () => islandSettings.on && islandSettings.taskbar;
+
+  // Returns what went wrong, if anything, in words for the Island tab
   async function applyIsland() {
+    let problem = null;
+    // The taskbar comes back before the island goes, so there's never neither
+    if (isWin && !wantsTaskbar() && taskbarOn()) {
+      let back = false;
+      try { back = await taskbar.disable(); } catch (err) { log(`taskbar: ${err.message}`); }
+      if (!back) {
+        islandSettings = saveIsland(islandPath, { taskbar: true });
+        problem = "Windows didn't take its taskbar back just now, so the island is still your taskbar. Try again in a moment.";
+      }
+    }
     const isl = isWin ? getIsland() : null;
     if (isl) {
       if (islandSettings.on) { await isl.start(); isl.refresh(); } else await isl.stop();
     }
+    if (isWin && wantsTaskbar() && !taskbarOn()) {
+      try {
+        await getTaskbar().enable();
+      } catch (err) {
+        islandSettings = saveIsland(islandPath, { taskbar: false });
+        if (island) island.refresh();
+        problem = `Gel couldn't hide the taskbar: ${err.message}`;
+      }
+    }
     syncStartup();
     updateTray();
     try { onIslandSettings(islandSettings); } catch (_) { /* not important */ }
+    return problem;
   }
   function islandPopup(kind, data) {
     if (!island || !islandSettings.on) return;
@@ -164,6 +201,9 @@ function registerDesktop({
         { label: st.paused ? 'Play the animated wallpaper' : 'Pause the animated wallpaper', click: () => live && live.pause(!st.paused) },
         { label: 'Turn off the animated wallpaper', click: () => { turnOffLive().catch(() => {}); } },
       );
+    }
+    if (wantsTaskbar()) {
+      items.push({ label: 'Bring back the taskbar', click: () => { islandSettings = saveIsland(islandPath, { taskbar: false }); applyIsland().catch(() => {}); } });
     }
     if (islandSettings.on) {
       items.push({ label: 'Turn off the island', click: () => { islandSettings = saveIsland(islandPath, { on: false }); applyIsland().catch(() => {}); } });
@@ -486,8 +526,12 @@ function registerDesktop({
       pendingTaskbar = null;
       stopTtbWatch();
       await turnOffLive();
-      const orig = loadOriginal();
       const problems = [];
+      if (islandSettings.taskbar) {
+        islandSettings = saveIsland(islandPath, { taskbar: false });
+        if (await applyIsland()) problems.push('taskbar (Windows didn\'t take it back yet)');
+      }
+      const orig = loadOriginal();
       const h = getHelper();
       if (orig.wallpaper) {
         try {
@@ -647,7 +691,8 @@ function registerDesktop({
     const r = req && typeof req === 'object' ? req : {};
     if (r.action === 'set') {
       islandSettings = saveIsland(islandPath, r.patch);
-      await applyIsland();
+      const problem = await applyIsland();
+      if (problem) return { ok: false, message: problem, settings: islandSettings };
     }
     return { ok: true, settings: islandSettings };
   });
@@ -694,6 +739,28 @@ function registerDesktop({
     return { ok: true, state: liveState() };
   });
 
+  // The island as the taskbar. The page sends dock ids and key names; the taskbar maps them.
+  const DOCK_ID = /^[pw]\d{1,20}$/;
+  const APP_ACTIONS = ['click', 'new'];
+  ipcMain.handle('island:dock', async () => {
+    if (!isWin || !taskbarOn()) return { ok: false, items: [] };
+    try { return { ok: true, items: await taskbar.dock() }; } catch (err) { log(`dock: ${err.message}`); return { ok: false, items: [] }; }
+  });
+  ipcMain.handle('island:app', async (_e, req) => {
+    const r = req && typeof req === 'object' ? req : {};
+    const action = r.action == null ? 'click' : r.action;
+    if (!isWin || !taskbarOn() || typeof r.id !== 'string' || !DOCK_ID.test(r.id) || !APP_ACTIONS.includes(action)) return { ok: false };
+    try { return await taskbar.act(r.id, action); } catch (err) { log(`dock click: ${err.message}`); return { ok: false }; }
+  });
+  ipcMain.handle('island:key', async (_e, req) => {
+    if (!isWin || !taskbarOn() || !req || typeof req !== 'object' || typeof req.name !== 'string') return { ok: false };
+    try { return await taskbar.key(req.name); } catch (_) { return { ok: false }; }
+  });
+  ipcMain.handle('island:peek', async () => {
+    if (!isWin || !taskbarOn()) return { ok: false };
+    try { return { ok: await taskbar.peek(10000) }; } catch (_) { return { ok: false }; }
+  });
+
   ipcMain.handle('desktop:open-settings', async (_e, page) => {
     const url = SETTINGS_PAGES[page];
     if (!url) return { ok: false, message: 'Unknown settings page.' };
@@ -732,7 +799,14 @@ function registerDesktop({
   function start() {
     if (islandSettings.on && isWin) {
       const isl = getIsland();
-      if (isl) isl.start().catch(err => log(`the island didn't start: ${err.message}`));
+      const up = isl ? isl.start().catch(err => log(`the island didn't start: ${err.message}`)) : Promise.resolve();
+      if (wantsTaskbar()) {
+        up.then(() => getTaskbar().enable()).catch(err => {
+          log(`the taskbar wasn't hidden: ${err.message}`);
+          // Windows may still be starting: try once more
+          setTimer(() => { if (wantsTaskbar() && !taskbarOn()) getTaskbar().enable().catch(e => log(`the taskbar wasn't hidden: ${e.message}`)); }, 10000);
+        });
+      }
       updateTray();
     }
     const saved = readJson(livePath, null);
@@ -760,6 +834,11 @@ function registerDesktop({
       repaintOnQuit = false;
       try { await helper.call('refresh-wallpaper', {}, { timeout: 2500 }); } catch (_) { /* not important */ }
     }
+    // Windows gets its taskbar back (the setting stays, so it hides again next time). If this
+    // fails, the watcher Gel started puts it back once Gel has gone.
+    if (taskbarOn()) {
+      try { await Promise.race([taskbar.disable(), new Promise(r => { const t = setTimeout(r, 4000); if (t.unref) t.unref(); })]); } catch (_) { /* the watcher does it */ }
+    }
     if (helper) helper.stop();
     if (tray) { try { tray.destroy(); } catch (_) { /* gone */ } tray = null; }
   }
@@ -771,6 +850,7 @@ function registerDesktop({
     keepsRunning: () => liveState().on || islandSettings.on,
     liveState,
     islandOn: () => islandSettings.on,
+    taskbarOn,
     islandSettings: () => islandSettings,
     islandState: () => (island ? island.state() : null),
     islandPopup,

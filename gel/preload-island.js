@@ -1,5 +1,5 @@
-// The island's page: its music buttons, volume and Gel controls, plus what it needs to paint and
-// apply desktop themes (the same as Gel's Desktop section).
+// The island's page: its music buttons, volume and Gel controls, the dock when it's the taskbar,
+// plus what it needs to paint and apply desktop themes (the same as Gel's Desktop section).
 const { contextBridge, ipcRenderer } = require('electron');
 
 const listen = channel => cb => {
@@ -14,6 +14,11 @@ contextBridge.exposeInMainWorld('islandApi', {
   control: (action, position) => ipcRenderer.invoke('island:control', { action, position }),
   volume: req => ipcRenderer.invoke('island:volume', req || {}),
   gel: action => ipcRenderer.invoke('island:gel', { action }),
+  // As the taskbar: dock ids and four key names only; Gel's main process does the rest
+  dock: () => ipcRenderer.invoke('island:dock'),
+  app: (id, action) => ipcRenderer.invoke('island:app', { id, action }),
+  key: name => ipcRenderer.invoke('island:key', { name }),
+  peek: () => ipcRenderer.invoke('island:peek'),
   onUpdate: listen('island:update'),
   onHover: listen('island:hover'),
   onPopup: listen('island:popup'),

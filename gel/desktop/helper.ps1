@@ -153,7 +153,8 @@ public static class GelDesk {
     return cls == "WorkerW" || cls == "Progman";
   }
 
-  // "1|l,t,r,b": whether a game or video is full screen, and the screen a maximised window covers.
+  // "full|rect|whole|screen|zoomed": whether a game or video is full screen, the screen a maximised
+  // window covers, and whether the window in front is maximised (never full screen, even with no taskbar).
   public static string Covered() {
     int st = 0;
     try { SHQueryUserNotificationState(out st); } catch (Exception) { st = 0; }
@@ -178,7 +179,7 @@ public static class GelDesk {
         }
       }
     }
-    return (full ? "1" : "0") + "|" + rect + "|" + whole + "|" + screen;
+    return (full ? "1" : "0") + "|" + rect + "|" + whole + "|" + screen + "|" + (fg != IntPtr.Zero && IsZoomed(fg) ? "1" : "0");
   }
 }
 '@
@@ -691,7 +692,7 @@ function Invoke-Gel([string]$cmd, $a) {
       # whole = the window in front fills its entire screen (a full-screen game or video),
       # not just the space above the taskbar like a maximised window
       $whole = ($parts[2] -eq '1')
-      return @{ full = ($parts[0] -eq '1'); rect = (& $box $parts[1]); whole = $whole; screen = (& $box $parts[3]) }
+      return @{ full = ($parts[0] -eq '1'); rect = (& $box $parts[1]); whole = $whole; screen = (& $box $parts[3]); zoomed = ($parts[4] -eq '1') }
     }
     'ttb' { return (Get-TranslucentTB) }
     'media' { return (Get-NowPlaying ([string]$a.known)) }

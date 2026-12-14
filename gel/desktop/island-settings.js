@@ -9,6 +9,7 @@ const ISLAND_DEFAULTS = Object.freeze({
   idle: 'line',
   popups: Object.freeze({ song: true, volume: true, gel: true }),
   shortcut: true,
+  taskbar: false, // the island does the taskbar's job and Windows' taskbar is hidden
 });
 
 const bool = (v, fallback) => (typeof v === 'boolean' ? v : fallback);
@@ -24,6 +25,7 @@ function sanitizeIsland(input) {
     idle: s.idle === 'line' || s.idle === 'hide' ? s.idle : d.idle,
     popups: { song: bool(p.song, d.popups.song), volume: bool(p.volume, d.popups.volume), gel: bool(p.gel, d.popups.gel) },
     shortcut: bool(s.shortcut, d.shortcut),
+    taskbar: bool(s.on, d.on) && bool(s.taskbar, d.taskbar),
   };
 }
 
@@ -33,7 +35,8 @@ function loadIsland(file) {
 
 function saveIsland(file, patch) {
   const was = loadIsland(file);
-  const p = patch && typeof patch === 'object' ? patch : {};
+  const p = Object.assign({}, patch && typeof patch === 'object' ? patch : {});
+  if (p.taskbar === true) p.on = true;
   const next = sanitizeIsland(Object.assign({}, was, p, { popups: Object.assign({}, was.popups, p.popups && typeof p.popups === 'object' ? p.popups : {}) }));
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, JSON.stringify(next, null, 2));

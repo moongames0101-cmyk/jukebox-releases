@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
-const { createIsland, ISLAND_W, ISLAND_H } = require('../desktop/island');
+const { createIsland, ISLAND_W, ISLAND_H, ISLAND_TASKBAR_W } = require('../desktop/island');
 const { ISLAND_DEFAULTS } = require('../desktop/island-settings');
 
 const MAIN = { id: 1, bounds: { x: 0, y: 0, width: 1920, height: 1080 } };
@@ -262,5 +262,38 @@ test('news for the island (like the animated wallpaper pausing) reaches its page
   await isl.start();
   isl.tell({ live: { on: true, paused: true } });
   assert.deepEqual(f.made[0].sent.at(-1), ['island:update', { live: { on: true, paused: true } }]);
+  isl.drop();
+});
+
+test('as the taskbar, the island is wider so the apps fit, and narrows again when that stops', async () => {
+  const f = fakes();
+  const { isl, s } = island(f, { taskbar: true });
+  await isl.start();
+  const w = f.made[0];
+  assert.deepEqual(w.getBounds(), { x: Math.round((1920 - ISLAND_TASKBAR_W) / 2), y: 0, width: ISLAND_TASKBAR_W, height: ISLAND_H });
+  assert.equal(ISLAND_TASKBAR_W, 900);
+  s.taskbar = false;
+  isl.refresh();
+  assert.deepEqual(w.getBounds(), { x: 680, y: 0, width: 560, height: 240 });
+  isl.drop();
+});
+
+test('never wider than its screen', async () => {
+  const f = fakes({ displays: [{ id: 7, bounds: { x: 0, y: 0, width: 800, height: 600 } }] });
+  const { isl } = island(f, { taskbar: true });
+  await isl.start();
+  assert.deepEqual(f.made[0].getBounds(), { x: 0, y: 0, width: 800, height: 240 });
+  isl.drop();
+});
+
+test('a maximised window stays a maximised window even with no taskbar: the island keeps showing', async () => {
+  const mainRect = { left: 0, top: 0, right: 1920, bottom: 1080 };
+  // With the taskbar gone a maximised window fills the screen, and Windows may call it busy
+  const f = fakes({ answers: { covered: { full: true, whole: true, zoomed: true, rect: mainRect, screen: mainRect }, media: { state: 'none' }, volume: { ok: true, level: 0.5, muted: false } } });
+  const { isl } = island(f, { taskbar: true });
+  await isl.start();
+  await f.run(2000);
+  assert.equal(f.made[0].visible, true);
+  assert.equal(isl.state().hidden, false);
   isl.drop();
 });

@@ -588,3 +588,92 @@ test('the island can pause and turn off the animated wallpaper, open Gel, and te
   assert.equal(ready.settings.on, false);
   assert.equal(typeof ready.live.on, 'boolean');
 });
+
+// ---------- The island as the taskbar ----------
+let tbLog = [];
+function fakeTaskbar({ restoreFails = false } = {}) {
+  let on = false;
+  return {
+    enable: async () => { tbLog.push('enable'); on = true; return true; },
+    disable: async () => { tbLog.push('disable'); if (restoreFails) return false; on = false; return true; },
+    on: () => on,
+    peek: async ms => { tbLog.push(['peek', ms]); return true; },
+    dock: async () => { tbLog.push('dock'); return [{ id: 'p0', name: 'Discord', pinned: true, running: false, front: false, count: 0 }]; },
+    act: async (id, action) => { tbLog.push(['act', id, action]); return { ok: true, did: 'open' }; },
+    key: async name => { tbLog.push(['key', name]); return { ok: true }; },
+  };
+}
+
+test('the taskbar switch turns the island on and hides the taskbar; island off brings it back', async () => {
+  tbLog = [];
+  register({ taskbar: fakeTaskbar() });
+  const res = await call('island:settings', { action: 'set', patch: { taskbar: true } });
+  assert.equal(res.settings.on, true);
+  assert.equal(res.settings.taskbar, true);
+  assert.deepEqual(tbLog, ['enable']);
+  assert.ok(islandLog.includes('start'));
+  assert.equal(desktop.taskbarOn(), true);
+  await call('island:settings', { action: 'set', patch: { on: false } });
+  assert.deepEqual(tbLog, ['enable', 'disable']);
+  assert.equal(desktop.taskbarOn(), false);
+});
+
+test('the dock, app clicks, the four keys and peeking only work while the island is the taskbar', async () => {
+  tbLog = [];
+  register({ taskbar: fakeTaskbar() });
+  assert.deepEqual(await call('island:dock'), { ok: false, items: [] });
+  assert.deepEqual(await call('island:app', { id: 'p0' }), { ok: false });
+  await call('island:settings', { action: 'set', patch: { taskbar: true } });
+  assert.equal((await call('island:dock')).items[0].name, 'Discord');
+  assert.deepEqual(await call('island:app', { id: 'p0' }), { ok: true, did: 'open' });
+  await call('island:app', { id: 'w65874', action: 'new' });
+  for (const bad of [{ id: 'C:\\Windows\\notepad.exe' }, { id: 'p0', action: 'close' }, { id: 7 }, null, 'p0']) {
+    assert.deepEqual(await call('island:app', bad), { ok: false }, JSON.stringify(bad));
+  }
+  assert.deepEqual(tbLog.filter(x => x[0] === 'act'), [['act', 'p0', 'click'], ['act', 'w65874', 'new']]);
+  await call('island:key', { name: 'start' });
+  assert.deepEqual(await call('island:key', 'start'), { ok: false });
+  await call('island:peek');
+  assert.deepEqual(tbLog.filter(x => x[0] === 'key' || x[0] === 'peek'), [['key', 'start'], ['peek', 10000]]);
+});
+
+test('the taskbar comes back when Gel quits, before the helper stops, and hides again when Gel starts', async () => {
+  tbLog = [];
+  const order = [];
+  const h = fakeHelper();
+  h.stop = () => order.push('helper stop');
+  const tb = fakeTaskbar();
+  const dis = tb.disable;
+  tb.disable = async () => { order.push('restore'); return dis(); };
+  register({ taskbar: tb, helper: h });
+  await call('island:settings', { action: 'set', patch: { taskbar: true } });
+  await desktop.shutdown();
+  assert.deepEqual(order, ['restore', 'helper stop']);
+  assert.equal(JSON.parse(fs.readFileSync(islandFile(), 'utf8')).taskbar, true, 'still on for next time');
+  tbLog = [];
+  register({ taskbar: fakeTaskbar() });
+  desktop.start();
+  await new Promise(r => setImmediate(r));
+  assert.deepEqual(tbLog, ['enable']);
+});
+
+test('back to my normal desktop also gives Windows its taskbar back', async () => {
+  tbLog = [];
+  register({ taskbar: fakeTaskbar() });
+  await call('island:settings', { action: 'set', patch: { taskbar: true } });
+  const res = await call('desktop:restore');
+  assert.equal(res.ok, true);
+  assert.deepEqual(tbLog, ['enable', 'disable']);
+  assert.equal((await call('island:settings', { action: 'get' })).settings.taskbar, false);
+  assert.equal(desktop.islandOn(), true, 'the island itself stays');
+});
+
+test('if Windows could not take the taskbar back, the switch says so and stays on', async () => {
+  tbLog = [];
+  register({ taskbar: fakeTaskbar({ restoreFails: true }) });
+  await call('island:settings', { action: 'set', patch: { taskbar: true } });
+  const res = await call('island:settings', { action: 'set', patch: { taskbar: false } });
+  assert.equal(res.ok, false);
+  assert.match(res.message, /taskbar/);
+  assert.equal(res.settings.taskbar, true);
+});

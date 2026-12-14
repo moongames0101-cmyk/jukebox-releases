@@ -8,7 +8,7 @@ const { ISLAND_DEFAULTS, sanitizeIsland, loadIsland, saveIsland } = require('../
 test('the island is off until someone turns it on', () => {
   assert.equal(ISLAND_DEFAULTS.on, false);
   assert.deepEqual(sanitizeIsland(undefined), ISLAND_DEFAULTS);
-  assert.deepEqual(ISLAND_DEFAULTS, { on: false, screen: 'main', idle: 'line', popups: { song: true, volume: true, gel: true }, shortcut: true });
+  assert.deepEqual(ISLAND_DEFAULTS, { on: false, screen: 'main', idle: 'line', popups: { song: true, volume: true, gel: true }, shortcut: true, taskbar: false });
 });
 
 test('odd values fall back to the defaults', () => {
@@ -34,4 +34,17 @@ test('a missing or broken file gives the defaults', () => {
   assert.deepEqual(loadIsland(path.join(dir, 'nope.json')), ISLAND_DEFAULTS);
   fs.writeFileSync(path.join(dir, 'bad.json'), '{ not json');
   assert.deepEqual(loadIsland(path.join(dir, 'bad.json')), ISLAND_DEFAULTS);
+});
+
+test('using the island as the taskbar turns the island on, and turning the island off ends it', () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'gel-island-')), 'island.json');
+  const on = saveIsland(file, { taskbar: true });
+  assert.equal(on.on, true);
+  assert.equal(on.taskbar, true);
+  const off = saveIsland(file, { on: false });
+  assert.equal(off.taskbar, false);
+  assert.equal(sanitizeIsland({ on: false, taskbar: true }).taskbar, false, 'never the taskbar without the island');
+  assert.equal(sanitizeIsland({ on: true, taskbar: 'yes' }).taskbar, false);
+  const back = saveIsland(file, { on: true });
+  assert.equal(back.taskbar, false, 'turning the island back on leaves the taskbar where it is');
 });

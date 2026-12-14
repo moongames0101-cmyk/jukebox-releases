@@ -538,6 +538,7 @@ app.whenReady().then(() => {
       const iw = BrowserWindow.getAllWindows().find(w => w.getTitle() === 'Gel island');
       quitNote(`island ${JSON.stringify({
         state: desktop.islandState(),
+        taskbar: desktop.taskbarOn(),
         primary: screen.getPrimaryDisplay().bounds,
         window: iw ? { visible: iw.isVisible(), onTop: iw.isAlwaysOnTop(), focused: iw.isFocused() } : null,
       })}`);
