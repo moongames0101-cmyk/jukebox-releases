@@ -472,6 +472,178 @@ function Invoke-Volume($a) {
   return @{ ok = $true; level = [double]::Parse($p[0], [Globalization.CultureInfo]::InvariantCulture); muted = ($p[1] -eq '1') }
 }
 
+# ---------- The island as your taskbar ----------
+# Windows' taskbars (one per screen) can be hidden and shown, and auto-hide set; while hidden, a
+# timer inside this helper hides any taskbar Windows shows again (Explorer restarting, say).
+# Open app windows are listed the way Alt+Tab picks them, and can be brought forward.
+function Initialize-Bar {
+  if ($script:BarReady) { return }
+  Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class GelBar {
+  [StructLayout(LayoutKind.Sequential)] struct RECT { public int L, T, R, B; }
+  [StructLayout(LayoutKind.Sequential)] struct APPBARDATA { public int cbSize; public IntPtr hWnd; public uint uCallbackMessage; public uint uEdge; public RECT rc; public IntPtr lParam; }
+  [DllImport("shell32.dll")] static extern IntPtr SHAppBarMessage(uint msg, ref APPBARDATA d);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string c, string t);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string c, string t);
+  [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr h);
+  [DllImport("user32.dll")] static extern void SwitchToThisWindow(IntPtr h, bool alt);
+  [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool attach);
+  [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+  delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc f, IntPtr l);
+  [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
+  [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attr, out int v, int size);
+  [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool QueryFullProcessImageName(IntPtr h, int flags, StringBuilder s, ref int n);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern int GetApplicationUserModelId(IntPtr h, ref int len, StringBuilder s);
+  [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+
+  static System.Threading.Timer keeper;
+  static readonly object gate = new object();
+
+  public static List<IntPtr> Bars() {
+    var l = new List<IntPtr>();
+    IntPtr main = FindWindow("Shell_TrayWnd", null);
+    if (main != IntPtr.Zero) l.Add(main);
+    IntPtr h = IntPtr.Zero;
+    while ((h = FindWindowEx(IntPtr.Zero, h, "Shell_SecondaryTrayWnd", null)) != IntPtr.Zero) l.Add(h);
+    return l;
+  }
+  static APPBARDATA Bar() {
+    var d = new APPBARDATA();
+    d.cbSize = Marshal.SizeOf(typeof(APPBARDATA));
+    d.hWnd = FindWindow("Shell_TrayWnd", null);
+    return d;
+  }
+  public static int AutoHide() { var d = Bar(); return (SHAppBarMessage(4, ref d).ToInt64() & 1) != 0 ? 1 : 0; }
+  public static void SetAutoHide(bool on) { var d = Bar(); d.lParam = new IntPtr(on ? 1 : 2); SHAppBarMessage(10, ref d); }
+  public static int HideAll() { int n = 0; foreach (var b in Bars()) if (IsWindowVisible(b)) { ShowWindow(b, 0); n++; } return n; }
+  public static void ShowAll() { foreach (var b in Bars()) ShowWindow(b, 8); }
+  public static void Keep(bool on) {
+    lock (gate) {
+      if (keeper != null) { keeper.Dispose(); keeper = null; }
+      if (on) keeper = new System.Threading.Timer(_ => { try { HideAll(); } catch (Exception) { } }, null, 0, 250);
+    }
+  }
+  public static bool Keeping() { lock (gate) { return keeper != null; } }
+  // "autohide|bars|visible"
+  public static string State() { var bars = Bars(); int vis = 0; foreach (var b in bars) if (IsWindowVisible(b)) vis++; return AutoHide() + "|" + bars.Count + "|" + vis; }
+
+  static string Clean(string s) { return (s ?? "").Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' '); }
+  static string ClassOf(IntPtr h) { var sb = new StringBuilder(256); GetClassName(h, sb, sb.Capacity); return sb.ToString(); }
+  static void ProcInfo(uint pid, out string exe, out string aumid) {
+    exe = ""; aumid = "";
+    IntPtr p = OpenProcess(0x1000, false, pid);
+    if (p == IntPtr.Zero) return;
+    try {
+      var sb = new StringBuilder(1024); int n = sb.Capacity;
+      if (QueryFullProcessImageName(p, 0, sb, ref n)) exe = sb.ToString();
+      var ab = new StringBuilder(512); int an = ab.Capacity;
+      if (GetApplicationUserModelId(p, ref an, ab) == 0) aumid = ab.ToString();
+    } finally { CloseHandle(p); }
+  }
+  // One line per app window, the way Alt+Tab picks them: hwnd, title, exe, aumid, minimised, in front
+  public static string Windows() {
+    var lines = new List<string>();
+    IntPtr front = GetForegroundWindow();
+    EnumWindows((h, l) => {
+      if (!IsWindowVisible(h)) return true;
+      int ex = GetWindowLong(h, -20);
+      bool app = (ex & 0x40000) != 0;
+      if (!app && ((ex & 0x80) != 0 || (ex & 0x08000000) != 0 || GetWindow(h, 4) != IntPtr.Zero)) return true;
+      int cloaked = 0;
+      if (DwmGetWindowAttribute(h, 14, out cloaked, 4) == 0 && cloaked != 0) return true;
+      var tb = new StringBuilder(512);
+      GetWindowText(h, tb, tb.Capacity);
+      if (tb.Length == 0) return true;
+      string cls = ClassOf(h);
+      if (cls == "Progman" || cls == "WorkerW" || cls == "Shell_TrayWnd" || cls == "Shell_SecondaryTrayWnd") return true;
+      uint pid; GetWindowThreadProcessId(h, out pid);
+      if (cls == "ApplicationFrameWindow") {
+        IntPtr core = FindWindowEx(h, IntPtr.Zero, "Windows.UI.Core.CoreWindow", null);
+        if (core != IntPtr.Zero) { uint cp; GetWindowThreadProcessId(core, out cp); if (cp != 0) pid = cp; }
+      }
+      string exe, aumid; ProcInfo(pid, out exe, out aumid);
+      lines.Add(h.ToInt64() + "\t" + Clean(tb.ToString()) + "\t" + Clean(exe) + "\t" + Clean(aumid) + "\t" + (IsIconic(h) ? "1" : "0") + "\t" + (h == front ? "1" : "0"));
+      return true;
+    }, IntPtr.Zero);
+    return string.Join("\n", lines.ToArray());
+  }
+  public static bool Focus(long hwnd) {
+    var h = new IntPtr(hwnd);
+    if (!IsWindow(h)) return false;
+    if (IsIconic(h)) ShowWindow(h, 9);
+    IntPtr fg = GetForegroundWindow();
+    uint dummy;
+    uint fgThread = fg == IntPtr.Zero ? 0 : GetWindowThreadProcessId(fg, out dummy);
+    uint me = GetCurrentThreadId();
+    bool attached = fgThread != 0 && fgThread != me && AttachThreadInput(me, fgThread, true);
+    BringWindowToTop(h);
+    bool ok = SetForegroundWindow(h);
+    if (attached) AttachThreadInput(me, fgThread, false);
+    if (!ok) SwitchToThisWindow(h, true);
+    return true;
+  }
+  public static bool Minimize(long hwnd) { var h = new IntPtr(hwnd); return IsWindow(h) && ShowWindow(h, 6); }
+  static void Key(byte vk, bool up) { keybd_event(vk, 0, (uint)((vk == 0x5B ? 1 : 0) | (up ? 2 : 0)), UIntPtr.Zero); }
+  // The Windows key, alone or with a letter: Start, Win+A, Win+N, Win+D
+  public static void Win(byte letter) {
+    Key(0x5B, false);
+    if (letter != 0) { Key(letter, false); Key(letter, true); }
+    Key(0x5B, true);
+  }
+}
+'@
+  $script:BarReady = $true
+}
+
+function Get-BarState {
+  Initialize-Bar
+  $p = [GelBar]::State().Split('|')
+  return @{ autohide = [int]$p[0]; bars = [int]$p[1]; visible = [int]$p[2]; keeping = [GelBar]::Keeping() }
+}
+
+$AppIdPattern = '^([A-Za-z0-9][A-Za-z0-9.\-]*_[a-z0-9]{13})!([A-Za-z0-9._\-]+)$'
+
+# The icon of a Microsoft Store app, from its package
+function Get-AppLogo([string]$aumid) {
+  if ($aumid -notmatch $AppIdPattern) { throw "That isn't an app id." }
+  $family = $Matches[1]; $appId = $Matches[2]
+  $pkg = Get-AppxPackage | Where-Object { $_.PackageFamilyName -eq $family } | Select-Object -First 1
+  if (-not $pkg) { return $null }
+  [xml]$m = Get-Content -LiteralPath (Join-Path $pkg.InstallLocation 'AppxManifest.xml') -Raw
+  $app = @($m.Package.Applications.Application) | Where-Object { $_.Id -eq $appId } | Select-Object -First 1
+  if (-not $app) { return $null }
+  $logo = [string]$app.VisualElements.Square44x44Logo
+  if (-not $logo) { $logo = [string]$app.VisualElements.Square150x150Logo }
+  if (-not $logo) { return $null }
+  $base = Join-Path $pkg.InstallLocation $logo
+  $dir = Split-Path -Parent $base
+  $stem = [IO.Path]::GetFileNameWithoutExtension($base)
+  $ext = [IO.Path]::GetExtension($base)
+  $files = @(Get-ChildItem -LiteralPath $dir -Filter "$stem*$ext" -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch 'contrast|altform-lightunplated' })
+  $sized = @($files | Where-Object { $_.Name -match 'targetsize-(\d+)' } | ForEach-Object { @{ f = $_.FullName; n = [int]([regex]::Match($_.Name, 'targetsize-(\d+)').Groups[1].Value) } } | Where-Object { $_.n -le 64 } | Sort-Object { $_.n } -Descending)
+  if ($sized.Count) { return $sized[0].f }
+  if ($files.Count) { return $files[0].FullName }
+  if (Test-Path -LiteralPath $base) { return $base }
+  return $null
+}
+
 # Gel's own copy of TranslucentTB lives in %LOCALAPPDATA%\Gel\TranslucentTB. Stopping it and
 # adding it to start-up is only allowed for that copy.
 function Assert-GelTtb([string]$exe) {
@@ -525,6 +697,51 @@ function Invoke-Gel([string]$cmd, $a) {
     'media' { return (Get-NowPlaying ([string]$a.known)) }
     'media-control' { return (Invoke-MediaControl ([string]$a.action) $a.position) }
     'volume' { return (Invoke-Volume $a) }
+    'taskbar-state' { return (Get-BarState) }
+    'taskbar-hide' {
+      Initialize-Bar
+      $ah = [int]$a.autohide
+      if ($a.hide -eq $true) {
+        if ($ah -eq 1) { [GelBar]::SetAutoHide($true) } elseif ($ah -eq 0) { [GelBar]::SetAutoHide($false) }
+        $null = [GelBar]::HideAll()
+        [GelBar]::Keep($true)
+      } else {
+        [GelBar]::Keep($false)
+        [GelBar]::ShowAll()
+        if ($ah -eq 1) { [GelBar]::SetAutoHide($true) } elseif ($ah -eq 0) { [GelBar]::SetAutoHide($false) }
+      }
+      return (Get-BarState)
+    }
+    'pins-raw' {
+      $dir = Join-Path $env:APPDATA 'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar'
+      $lnks = @(Get-ChildItem -LiteralPath $dir -Filter '*.lnk' -File -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
+      $fav = $null
+      try {
+        $v = (Get-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Taskband' -Name Favorites -ErrorAction Stop).Favorites
+        if ($v) { $fav = [Convert]::ToBase64String([byte[]]$v) }
+      } catch { $fav = $null }
+      $apps = @()
+      try { $apps = @(Get-StartApps | ForEach-Object { @{ name = [string]$_.Name; id = [string]$_.AppID } }) } catch { $apps = @() }
+      return @{ dir = $dir; lnks = $lnks; favorites = $fav; apps = $apps }
+    }
+    'app-logo' { return (Get-AppLogo ([string]$a.aumid)) }
+    'windows' { Initialize-Bar; return [GelBar]::Windows() }
+    'focus' { Initialize-Bar; return [GelBar]::Focus([long]$a.hwnd) }
+    'minimize' { Initialize-Bar; return [GelBar]::Minimize([long]$a.hwnd) }
+    'keys' {
+      Initialize-Bar
+      $letters = @{ start = 0; quick = 0x41; notifications = 0x4E; desktop = 0x44 }
+      $name = [string]$a.name
+      if (-not $letters.ContainsKey($name)) { throw "Unknown keys $name" }
+      [GelBar]::Win([byte]$letters[$name])
+      return $true
+    }
+    'launch' {
+      $id = [string]$a.aumid
+      if ($id -notmatch $AppIdPattern) { throw "That isn't an app id." }
+      Start-Process ('shell:AppsFolder\' + $id)
+      return $true
+    }
     'ttb-stop' {
       $exe = Assert-GelTtb ([string]$a.exe)
       $procs = @(Get-Process -Name 'TranslucentTB' -ErrorAction SilentlyContinue | Where-Object { $_.Path -and ($_.Path -ieq $exe) })

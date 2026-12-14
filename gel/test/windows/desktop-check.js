@@ -114,6 +114,35 @@ async function checkBundled(h) {
   }
 }
 
+// The island as your taskbar: hide every taskbar, keep it hidden, and always put it back
+async function checkTaskbar(h) {
+  const { execFileSync } = require('child_process');
+  const before = await h.call('taskbar-state', {}, { timeout: 60000 });
+  check('finds the taskbars', before.bars >= 1, JSON.stringify(before));
+  if (before.bars < 1) return;
+  try {
+    const hidden = await h.call('taskbar-hide', { hide: true, autohide: 1 }, { timeout: 60000 });
+    check('hides every taskbar and sets auto-hide', hidden.visible === 0 && hidden.autohide === 1 && hidden.keeping === true, JSON.stringify(hidden));
+    // Windows showing it again (Explorer restarting, say): the helper hides it again by itself
+    execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+      "Add-Type -Name W -Namespace G -MemberDefinition '[DllImport(\"user32.dll\", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t); [DllImport(\"user32.dll\")] public static extern bool ShowWindow(IntPtr h, int c);'; [void][G.W]::ShowWindow([G.W]::FindWindow('Shell_TrayWnd', $null), 8)"], { timeout: 60000, windowsHide: true });
+    await new Promise(r => setTimeout(r, 1000));
+    const again = await h.call('taskbar-state', {});
+    check('a taskbar Windows shows again is hidden again', again.visible === 0, JSON.stringify(again));
+  } finally {
+    const back = await h.call('taskbar-hide', { hide: false, autohide: before.autohide }, { timeout: 60000 });
+    check('puts every taskbar back, with auto-hide as it was', back.visible === back.bars && back.autohide === before.autohide && back.keeping === false, JSON.stringify(back));
+  }
+  const pins = await h.call('pins-raw', {}, { timeout: 60000 });
+  check('reads the pinned apps', Array.isArray(pins.lnks) && Array.isArray(pins.apps), `${pins.lnks.length} shortcuts, ${pins.apps.length} Start apps, favourites ${pins.favorites ? 'yes' : 'no'}`);
+  const wins = await h.call('windows', {}, { timeout: 60000 });
+  check('lists the open app windows', typeof wins === 'string', JSON.stringify(wins).slice(0, 200));
+  check("a window that's gone can't be brought forward", (await h.call('focus', { hwnd: 1 })) === false);
+  await rejects('odd keys are refused', h.call('keys', { name: 'alt-f4' }), /Unknown keys/);
+  await rejects('only app ids can be launched', h.call('launch', { aumid: 'calc.exe & del *' }), /isn't an app id/);
+  await rejects('only app ids get a logo', h.call('app-logo', { aumid: '..\\..\\x' }), /isn't an app id/);
+}
+
 (async () => {
   const h = createHelper({ dataDir: 'C:\\Gel Zoë 桜' });
   try {
@@ -186,6 +215,7 @@ async function checkBundled(h) {
     check('TranslucentTB check answers', typeof ttb.installed === 'boolean', JSON.stringify(ttb));
 
     await checkBundled(h);
+    await checkTaskbar(h);
 
     // What's playing: Windows' media controls must answer, playing or not
     const idle = await h.call('media', { known: '' }, { timeout: 30000 });

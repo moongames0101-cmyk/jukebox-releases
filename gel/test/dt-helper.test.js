@@ -296,3 +296,11 @@ test("the helper knows the island's commands", () => {
   assert.match(src, /IsPlaybackPositionEnabled/, 'media says which buttons the app supports');
   assert.match(src, /whole = /, 'covered says when a window fills the whole screen');
 });
+
+test("the helper knows the island taskbar's commands", () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'desktop', 'helper.ps1'), 'utf8');
+  for (const cmd of ['taskbar-state', 'taskbar-hide', 'pins-raw', 'app-logo', 'windows', 'focus', 'minimize', 'keys', 'launch']) {
+    assert.match(src, new RegExp(`'${cmd}' \\{`), `helper.ps1 has no '${cmd}' command`);
+  }
+  assert.match(src, /Shell_SecondaryTrayWnd/, 'every screen\'s taskbar, not just the main one');
+});
