@@ -61,6 +61,10 @@ async function checkPretendSong(h) {
   if (found) {
     check('reads the song title and artist', found.artist === 'Gel' && found.state === 'playing', `${found.title} / ${found.artist} / ${found.state} / ${found.app}`);
     check('reads the album cover', !!(found.cover && Buffer.from(found.cover.data, 'base64').subarray(1, 4).toString() === 'PNG'), found.cover ? `${found.cover.mime}, ${found.cover.data.length} chars` : `no cover: ${found.coverError || 'none given'}`);
+    check('says which music buttons the app supports', !!found.can && ['toggle', 'next', 'previous', 'seek'].every(k => typeof found.can[k] === 'boolean'), JSON.stringify(found.can));
+    const pressed = await h.call('media-control', { action: 'toggle' }, { timeout: 30000 });
+    check('presses play/pause on the song', typeof pressed.ok === 'boolean', JSON.stringify(pressed));
+    await rejects('a place before the song starts is refused', h.call('media-control', { action: 'seek', position: -5 }), /outside it/);
     const again = await h.call('media', { known: found.key }, { timeout: 30000 });
     check('the cover is only sent again when the song changes', again.cover == null || again.title !== 'Gel check song');
     try { player.kill(); } catch (_) { /* gone */ }
@@ -164,6 +168,20 @@ async function checkBundled(h) {
     notes.push(`desktop: ${await h.call('desktop-mode')}`);
     const cov = await h.call('covered');
     check('full-screen check answers', typeof cov.full === 'boolean', JSON.stringify(cov));
+    check('says when a window fills its whole screen', typeof cov.whole === 'boolean', JSON.stringify(cov));
+
+    // The island's volume pop-up: Windows' main volume, or no sound device on this machine
+    const vol = await h.call('volume', {}, { timeout: 30000 });
+    if (vol.ok) {
+      check('reads the volume', vol.level >= 0 && vol.level <= 1 && typeof vol.muted === 'boolean', JSON.stringify(vol));
+      const same = await h.call('volume', { level: vol.level }, { timeout: 30000 });
+      check('sets the volume', same.ok && Math.abs(same.level - vol.level) < 0.02, JSON.stringify(same));
+    } else {
+      check('says when there is no sound device', vol.reason === 'no-device', JSON.stringify(vol));
+      notes.push('note: this build machine has no sound device');
+    }
+    await rejects('the volume only goes from 0 to 1', h.call('volume', { level: 2 }), /0 to 1/);
+    await rejects('odd music buttons are refused', h.call('media-control', { action: 'dance' }), /Unknown music action/);
     const ttb = await h.call('ttb', {}, { timeout: 60000 });
     check('TranslucentTB check answers', typeof ttb.installed === 'boolean', JSON.stringify(ttb));
 

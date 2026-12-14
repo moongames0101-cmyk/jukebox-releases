@@ -2,6 +2,8 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 const { PassThrough } = require('node:stream');
+const fs = require('node:fs');
+const path = require('node:path');
 const { createHelper, asciiJson } = require('../desktop/helper');
 const { createLive, overlaps } = require('../desktop/live');
 
@@ -286,4 +288,11 @@ test('each screen shows its own picture, and the main one if its own has gone mi
   await live.start({ image: '/data/gel-1-moving.png', images: { 2: '/data/gel-1-moving-1.png' }, bg: '000000' });
   assert.match(JSON.parse(decodeURIComponent(made[3].hash)).img, /gel-1-moving\.png\?v=/);
   await live.stop();
+});
+
+test("the helper knows the island's commands", () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'desktop', 'helper.ps1'), 'utf8');
+  for (const cmd of ['media-control', 'volume']) assert.match(src, new RegExp(`'${cmd}' \\{`), `helper.ps1 has no '${cmd}' command`);
+  assert.match(src, /IsPlaybackPositionEnabled/, 'media says which buttons the app supports');
+  assert.match(src, /whole = /, 'covered says when a window fills the whole screen');
 });

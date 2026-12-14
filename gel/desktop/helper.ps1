@@ -159,6 +159,8 @@ public static class GelDesk {
     try { SHQueryUserNotificationState(out st); } catch (Exception) { st = 0; }
     bool full = st == 2 || st == 3 || st == 4;
     string rect = "";
+    string whole = "0";
+    string screen = "";
     IntPtr fg = GetForegroundWindow();
     if (fg != IntPtr.Zero && IsWindowVisible(fg)) {
       string cls = ClassOf(fg);
@@ -168,12 +170,15 @@ public static class GelDesk {
         mi.cbSize = Marshal.SizeOf(typeof(MONITORINFO));
         RECT wr;
         if (GetMonitorInfo(mon, ref mi) && GetWindowRect(fg, out wr)) {
-          bool covers = IsZoomed(fg) || (wr.Left <= mi.rcMonitor.Left && wr.Top <= mi.rcMonitor.Top && wr.Right >= mi.rcMonitor.Right && wr.Bottom >= mi.rcMonitor.Bottom);
-          if (covers) rect = mi.rcMonitor.Left + "," + mi.rcMonitor.Top + "," + mi.rcMonitor.Right + "," + mi.rcMonitor.Bottom;
+          bool fills = wr.Left <= mi.rcMonitor.Left && wr.Top <= mi.rcMonitor.Top && wr.Right >= mi.rcMonitor.Right && wr.Bottom >= mi.rcMonitor.Bottom;
+          bool covers = IsZoomed(fg) || fills;
+          screen = mi.rcMonitor.Left + "," + mi.rcMonitor.Top + "," + mi.rcMonitor.Right + "," + mi.rcMonitor.Bottom;
+          if (covers) rect = screen;
+          if (fills) whole = "1";
         }
       }
     }
-    return (full ? "1" : "0") + "|" + rect;
+    return (full ? "1" : "0") + "|" + rect + "|" + whole + "|" + screen;
   }
 }
 '@
@@ -332,20 +337,26 @@ function Read-Cover($props) {
 
 # The song (or video) Windows says is playing. The cover only comes back when the song changed
 # since `known`, so asking every couple of seconds stays cheap.
-function Get-NowPlaying([string]$known) {
+# The music Gel shows and controls: whatever is playing, otherwise what Windows calls current
+function Get-MediaSession {
   Initialize-Media
-  $sessions = @($script:Media.GetSessions())
-  $session = $null
-  foreach ($s in $sessions) {
-    if ([string]$s.GetPlaybackInfo().PlaybackStatus -eq 'Playing') { $session = $s; break }
+  foreach ($s in @($script:Media.GetSessions())) {
+    if ([string]$s.GetPlaybackInfo().PlaybackStatus -eq 'Playing') { return $s }
   }
-  if (-not $session) { $session = $script:Media.GetCurrentSession() }
+  return $script:Media.GetCurrentSession()
+}
+
+function Get-NowPlaying([string]$known) {
+  $session = Get-MediaSession
   if (-not $session) { return @{ state = 'none' } }
   # The app can close while Gel is asking; that just means nothing is playing
   try {
     $props = Wait-WinRt ($session.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties])
     if (-not $props -or -not $props.Title) { return @{ state = 'none' } }
-    $status = ([string]$session.GetPlaybackInfo().PlaybackStatus).ToLowerInvariant()
+    $info = $session.GetPlaybackInfo()
+    $status = ([string]$info.PlaybackStatus).ToLowerInvariant()
+    $ctl = $info.Controls
+    $can = @{ toggle = [bool]$ctl.IsPlayPauseToggleEnabled; next = [bool]$ctl.IsNextEnabled; previous = [bool]$ctl.IsPreviousEnabled; seek = [bool]$ctl.IsPlaybackPositionEnabled }
     $tl = $session.GetTimelineProperties()
   } catch { return @{ state = 'none' } }
   $app = [string]$session.SourceAppUserModelId
@@ -360,12 +371,105 @@ function Get-NowPlaying([string]$known) {
     duration = [double]($tl.EndTime - $tl.StartTime).TotalSeconds
     updated = [double]$tl.LastUpdatedTime.ToUnixTimeMilliseconds()
     key = $key
+    can = $can
     cover = $null
   }
   if ($key -ne $known) {
     try { $r.cover = Read-Cover $props } catch { $r.cover = $null; $r.coverError = [string]$_.Exception.Message }
   }
   return $r
+}
+
+# The island's music buttons, on the same music Gel shows
+function Invoke-MediaControl([string]$action, $position) {
+  if (@('toggle', 'next', 'previous', 'seek') -notcontains $action) { throw "Unknown music action $action" }
+  $session = Get-MediaSession
+  if (-not $session) { return @{ ok = $false } }
+  try {
+    switch ($action) {
+      'toggle' { $op = $session.TryTogglePlayPauseAsync() }
+      'next' { $op = $session.TrySkipNextAsync() }
+      'previous' { $op = $session.TrySkipPreviousAsync() }
+      'seek' {
+        $sec = [double]$position
+        if ($sec -lt 0 -or [double]::IsNaN($sec)) { throw 'That place in the song is outside it.' }
+        $op = $session.TryChangePlaybackPositionAsync([long]($sec * 10000000))
+      }
+    }
+    return @{ ok = [bool](Wait-WinRt $op ([bool])) }
+  } catch {
+    if ($_.Exception.Message -like 'That place*') { throw }
+    return @{ ok = $false }
+  }
+}
+
+# Windows' main volume, through Core Audio. A PC with no speakers or headphones has none.
+function Initialize-Audio {
+  if ($script:AudioReady) { return }
+  Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+[Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IGelEndpointVolume {
+  int RegisterControlChangeNotify(IntPtr p); int UnregisterControlChangeNotify(IntPtr p);
+  int GetChannelCount(out int n);
+  int SetMasterVolumeLevel(float db, ref Guid ctx); int SetMasterVolumeLevelScalar(float level, ref Guid ctx);
+  int GetMasterVolumeLevel(out float db); int GetMasterVolumeLevelScalar(out float level);
+  int SetChannelVolumeLevel(uint ch, float db, ref Guid ctx); int SetChannelVolumeLevelScalar(uint ch, float level, ref Guid ctx);
+  int GetChannelVolumeLevel(uint ch, out float db); int GetChannelVolumeLevelScalar(uint ch, out float level);
+  int SetMute([MarshalAs(UnmanagedType.Bool)] bool mute, ref Guid ctx); int GetMute([MarshalAs(UnmanagedType.Bool)] out bool mute);
+}
+[Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IGelMMDevice { int Activate(ref Guid iid, int ctx, IntPtr p, [MarshalAs(UnmanagedType.IUnknown)] out object iface); }
+[Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IGelMMDeviceEnumerator { int NotImpl1(); int GetDefaultAudioEndpoint(int flow, int role, out IGelMMDevice device); }
+[ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class GelMMDeviceEnumerator { }
+public static class GelAudio {
+  static IGelEndpointVolume Endpoint() {
+    var en = (IGelMMDeviceEnumerator)(new GelMMDeviceEnumerator());
+    IGelMMDevice dev;
+    if (en.GetDefaultAudioEndpoint(0, 1, out dev) != 0 || dev == null) return null;
+    Guid iid = typeof(IGelEndpointVolume).GUID;
+    object o;
+    if (dev.Activate(ref iid, 23, IntPtr.Zero, out o) != 0) return null;
+    return (IGelEndpointVolume)o;
+  }
+  // "level|muted", or "" when there's no sound device
+  public static string Get() {
+    var v = Endpoint();
+    if (v == null) return "";
+    float level; bool muted;
+    v.GetMasterVolumeLevelScalar(out level); v.GetMute(out muted);
+    return level.ToString(System.Globalization.CultureInfo.InvariantCulture) + "|" + (muted ? "1" : "0");
+  }
+  public static string Set(float level, int mute) {
+    var v = Endpoint();
+    if (v == null) return "";
+    Guid ctx = Guid.Empty;
+    if (level >= 0) v.SetMasterVolumeLevelScalar(level, ref ctx);
+    if (mute >= 0) v.SetMute(mute == 1, ref ctx);
+    return Get();
+  }
+}
+'@
+  $script:AudioReady = $true
+}
+
+function Invoke-Volume($a) {
+  Initialize-Audio
+  $level = -1.0
+  if ($null -ne $a.level) {
+    $level = [double]$a.level
+    if ($level -lt 0 -or $level -gt 1) { throw 'The volume goes from 0 to 1.' }
+  }
+  $mute = -1
+  if ($null -ne $a.mute) { $mute = [int][bool]$a.mute }
+  try {
+    $r = if ($level -ge 0 -or $mute -ge 0) { [GelAudio]::Set([float]$level, $mute) } else { [GelAudio]::Get() }
+  } catch { $r = '' }
+  if (-not $r) { return @{ ok = $false; reason = 'no-device' } }
+  $p = $r.Split('|')
+  return @{ ok = $true; level = [double]::Parse($p[0], [Globalization.CultureInfo]::InvariantCulture); muted = ($p[1] -eq '1') }
 }
 
 # Gel's own copy of TranslucentTB lives in %LOCALAPPDATA%\Gel\TranslucentTB. Stopping it and
@@ -411,12 +515,16 @@ function Invoke-Gel([string]$cmd, $a) {
     'is-attached' { return [GelDesk]::IsAttached([long]$a.hwnd) }
     'covered' {
       $parts = [GelDesk]::Covered().Split('|')
-      $rect = $null
-      if ($parts[1]) { $n = $parts[1].Split(',') | ForEach-Object { [int]$_ }; $rect = @{ left = $n[0]; top = $n[1]; right = $n[2]; bottom = $n[3] } }
-      return @{ full = ($parts[0] -eq '1'); rect = $rect }
+      $box = { param($t) if (-not $t) { return $null }; $n = $t.Split(',') | ForEach-Object { [int]$_ }; return @{ left = $n[0]; top = $n[1]; right = $n[2]; bottom = $n[3] } }
+      # whole = the window in front fills its entire screen (a full-screen game or video),
+      # not just the space above the taskbar like a maximised window
+      $whole = ($parts[2] -eq '1')
+      return @{ full = ($parts[0] -eq '1'); rect = (& $box $parts[1]); whole = $whole; screen = (& $box $parts[3]) }
     }
     'ttb' { return (Get-TranslucentTB) }
     'media' { return (Get-NowPlaying ([string]$a.known)) }
+    'media-control' { return (Invoke-MediaControl ([string]$a.action) $a.position) }
+    'volume' { return (Invoke-Volume $a) }
     'ttb-stop' {
       $exe = Assert-GelTtb ([string]$a.exe)
       $procs = @(Get-Process -Name 'TranslucentTB' -ErrorAction SilentlyContinue | Where-Object { $_.Path -and ($_.Path -ieq $exe) })
