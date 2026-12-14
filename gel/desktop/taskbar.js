@@ -202,6 +202,7 @@ function createTaskbar({
       '-File', file, '-GelPid', String(gelPid), '-AutoHide', String(autohide)], { detached: true, windowsHide: true, stdio: 'ignore' });
     if (child && child.unref) child.unref();
     if (child && child.on) child.on('error', err => log(`taskbar watcher could not start: ${err.message}`));
+    log(`taskbar watcher started (pid ${child && child.pid}, watching Gel ${gelPid})`);
     return child && child.pid ? child.pid : null;
   }
 
