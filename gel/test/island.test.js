@@ -1,0 +1,220 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { EventEmitter } = require('node:events');
+const { createIsland, ISLAND_W, ISLAND_H } = require('../desktop/island');
+const { ISLAND_DEFAULTS } = require('../desktop/island-settings');
+
+const MAIN = { id: 1, bounds: { x: 0, y: 0, width: 1920, height: 1080 } };
+const SECOND = { id: 2, bounds: { x: 1920, y: 0, width: 1366, height: 768 } };
+
+function fakes({ displays = [MAIN, SECOND], answers = {} } = {}) {
+  const made = [];
+  class FakeWin extends EventEmitter {
+    constructor(opts) {
+      super();
+      this.opts = opts;
+      this.bounds = { x: opts.x, y: opts.y, width: opts.width, height: opts.height };
+      this.shownWith = [];
+      this.top = [];
+      this.visible = false;
+      this.destroyed = false;
+      this.sent = [];
+      this.webContents = Object.assign(new EventEmitter(), { send: (ch, data) => this.sent.push([ch, data]) });
+      made.push(this);
+    }
+    loadFile(file) { this.file = file; return Promise.resolve(); }
+    setAlwaysOnTop(on, level) { this.top.push([on, level]); }
+    setIgnoreMouseEvents(ignore, opts) { this.ignore = [ignore, opts]; }
+    showInactive() { this.visible = true; this.shownWith.push('showInactive'); }
+    show() { this.visible = true; this.shownWith.push('show'); }
+    hide() { this.visible = false; }
+    setBounds(b) { this.bounds = Object.assign({}, this.bounds, b); }
+    getBounds() { return this.bounds; }
+    isDestroyed() { return this.destroyed; }
+    destroy() { this.destroyed = true; this.emit('closed'); }
+  }
+  const screen = Object.assign(new EventEmitter(), {
+    list: displays.slice(),
+    getAllDisplays() { return this.list; },
+    getPrimaryDisplay() { return this.list[0]; },
+    dipToScreenRect: (_w, r) => r,
+  });
+  const calls = [];
+  const helper = {
+    call: async (cmd, args) => {
+      calls.push([cmd, args]);
+      const a = answers[cmd];
+      if (a instanceof Error) throw a;
+      return typeof a === 'function' ? a(args) : a;
+    },
+  };
+  const timers = [];
+  const setTimer = (fn, ms) => { const t = { fn, ms, live: true }; timers.push(t); return t; };
+  const clearTimer = t => { if (t) t.live = false; };
+  const due = ms => timers.filter(t => t.live && t.ms === ms);
+  const run = async ms => {
+    for (const t of due(ms)) { t.live = false; await t.fn(); }
+    await new Promise(r => setImmediate(r));
+  };
+  return { BrowserWindow: FakeWin, screen, helper, made, calls, timers, setTimer, clearTimer, run, due };
+}
+
+function island(f, settings = {}) {
+  const s = Object.assign({}, ISLAND_DEFAULTS, { on: true }, settings);
+  const isl = createIsland({ BrowserWindow: f.BrowserWindow, screen: f.screen, helper: f.helper, appDir: '/gel', preload: '/gel/preload-island.js', getSettings: () => s, setTimer: f.setTimer, clearTimer: f.clearTimer });
+  return { isl, s };
+}
+
+test('opens at the top centre of the main screen without taking focus', async () => {
+  const f = fakes();
+  const { isl } = island(f);
+  await isl.start();
+  const w = f.made[0];
+  assert.deepEqual(w.getBounds(), { x: 680, y: 0, width: ISLAND_W, height: ISLAND_H });
+  assert.equal(ISLAND_W, 560);
+  assert.equal(ISLAND_H, 240);
+  assert.equal(w.opts.focusable, false);
+  assert.equal(w.opts.transparent, true);
+  assert.equal(w.opts.skipTaskbar, true);
+  assert.deepEqual(w.shownWith, ['showInactive'], 'shown without taking focus');
+  assert.deepEqual(w.ignore, [true, { forward: true }], 'clicks go through until the pointer is over the pill');
+  assert.deepEqual(w.top[0], [true, 'screen-saver']);
+  assert.match(w.file.replace(/\\/g, '/'), /\/gel\/src\/island\/island\.html$/);
+  assert.deepEqual(isl.state(), { shown: true, hidden: false, bounds: w.getBounds(), screenId: '1' });
+  isl.drop();
+});
+
+test('follows the chosen screen', async () => {
+  const f = fakes();
+  const { isl } = island(f, { screen: '2' });
+  await isl.start();
+  assert.deepEqual(f.made[0].getBounds(), { x: 1920 + Math.round((1366 - 560) / 2), y: 0, width: 560, height: 240 });
+  isl.drop();
+});
+
+test('moves to the main screen when its screen goes away', async () => {
+  const f = fakes();
+  const { isl } = island(f, { screen: '2' });
+  await isl.start();
+  f.screen.list = [MAIN];
+  f.screen.emit('display-removed');
+  await f.run(500);
+  assert.deepEqual(f.made[0].getBounds(), { x: 680, y: 0, width: 560, height: 240 });
+  assert.equal(isl.state().screenId, '1');
+  isl.drop();
+});
+
+test('lets clicks through until the pointer is over the pill', async () => {
+  const f = fakes();
+  const { isl } = island(f);
+  await isl.start();
+  isl.mouse(true);
+  assert.deepEqual(f.made[0].ignore, [false, { forward: true }]);
+  isl.mouse(false);
+  assert.deepEqual(f.made[0].ignore, [true, { forward: true }]);
+  isl.drop();
+});
+
+test('hides for full-screen on its own screen, but not for maximised windows', async () => {
+  const mainRect = { left: 0, top: 0, right: 1920, bottom: 1080 };
+  const otherRect = { left: 1920, top: 0, right: 3286, bottom: 768 };
+  let cov = { full: false, whole: false, rect: mainRect, screen: mainRect };
+  const f = fakes({ answers: { covered: () => cov, media: { state: 'none' }, volume: { ok: true, level: 0.5, muted: false } } });
+  const { isl } = island(f);
+  await isl.start();
+  const w = f.made[0];
+  await f.run(2000);
+  assert.equal(w.visible, true, 'a maximised window leaves the island showing');
+  cov = { full: false, whole: true, rect: otherRect, screen: otherRect };
+  await f.run(2000);
+  assert.equal(w.visible, true, 'a full-screen video on another screen leaves it showing');
+  cov = { full: false, whole: true, rect: mainRect, screen: mainRect };
+  await f.run(2000);
+  assert.equal(w.visible, false, 'a full-screen window on its screen hides it');
+  assert.equal(isl.state().hidden, true);
+  cov = { full: false, whole: false, rect: null, screen: mainRect };
+  await f.run(2000);
+  assert.equal(w.visible, true, 'it comes back without taking focus');
+  assert.deepEqual(w.shownWith, ['showInactive', 'showInactive']);
+  cov = { full: true, whole: false, rect: null, screen: mainRect };
+  await f.run(2000);
+  assert.equal(w.visible, false, 'Windows saying a full-screen app is in front on its screen hides it');
+  isl.drop();
+});
+
+test('passes on what is playing, and nothing playing too', async () => {
+  let media = { state: 'playing', title: 'Rave Love', artist: 'W&W', key: 'k1', cover: { mime: 'image/png', data: 'AAA' }, can: { toggle: true, next: true, previous: true, seek: false } };
+  const f = fakes({ answers: { media: () => media, covered: { full: false, whole: false, rect: null, screen: null }, volume: { ok: true, level: 0.4, muted: false } } });
+  const { isl } = island(f);
+  await isl.start();
+  await f.run(1500);
+  const w = f.made[0];
+  const ups = () => w.sent.filter(([ch, d]) => ch === 'island:update' && d.media).map(([, d]) => d.media);
+  assert.equal(ups().at(-1).title, 'Rave Love');
+  assert.deepEqual(f.calls.filter(c => c[0] === 'media').at(-1)[1], { known: '' });
+  await f.run(1500);
+  assert.deepEqual(f.calls.filter(c => c[0] === 'media').at(-1)[1], { known: 'k1' }, 'the cover is only fetched again for a new song');
+  media = { state: 'none' };
+  await f.run(1500);
+  assert.equal(ups().at(-1).state, 'none');
+  f.helper.call = async () => { throw new Error('helper gone'); };
+  await f.run(1500);
+  assert.equal(ups().at(-1).state, 'none', 'a helper problem looks like nothing playing');
+  assert.equal(f.due(1500).length, 1, 'and it keeps asking');
+  isl.drop();
+});
+
+test('volume changes are passed on, and a PC with no sound device stops being asked', async () => {
+  let vol = { ok: true, level: 0.4, muted: false };
+  const f = fakes({ answers: { volume: () => vol, media: { state: 'none' }, covered: { full: false, whole: false } } });
+  const { isl } = island(f);
+  await isl.start();
+  await f.run(500);
+  const w = f.made[0];
+  assert.deepEqual(w.sent.filter(([ch, d]) => ch === 'island:update' && d.volume).at(-1)[1].volume, { level: 0.4, muted: false });
+  vol = { ok: false, reason: 'no-device' };
+  await f.run(500);
+  assert.equal(f.due(500).length, 0, 'no more volume questions');
+  isl.refresh();
+  assert.equal(f.due(500).length, 1, 'asks again after a settings change');
+  isl.drop();
+});
+
+test('no volume questions when volume pop-ups are off', async () => {
+  const f = fakes({ answers: { media: { state: 'none' }, covered: { full: false, whole: false } } });
+  const { isl } = island(f, { popups: { song: true, volume: false, gel: true } });
+  await isl.start();
+  assert.equal(f.due(500).length, 0);
+  isl.drop();
+});
+
+test('pop-ups and settings reach the island', async () => {
+  const f = fakes();
+  const { isl, s } = island(f);
+  await isl.start();
+  isl.popup('update', { version: '1.3.40' });
+  const w = f.made[0];
+  assert.deepEqual(w.sent.find(([ch]) => ch === 'island:popup'), ['island:popup', { kind: 'update', data: { version: '1.3.40' } }]);
+  s.idle = 'hide';
+  isl.refresh();
+  assert.equal(w.sent.filter(([ch, d]) => ch === 'island:update' && d.settings).at(-1)[1].settings.idle, 'hide');
+  isl.drop();
+});
+
+test('drop takes the window down at once, and stop leaves nothing running', async () => {
+  const f = fakes();
+  const { isl } = island(f);
+  await isl.start();
+  const w = f.made[0];
+  isl.drop();
+  assert.equal(w.destroyed, true);
+  assert.equal(f.timers.filter(t => t.live).length, 0);
+  assert.equal(f.screen.listenerCount('display-removed'), 0);
+  assert.deepEqual(isl.state(), { shown: false, hidden: false, bounds: null, screenId: null });
+  isl.mouse(true);
+  isl.popup('theme', {});
+  await isl.start();
+  assert.equal(f.made.length, 2, 'it can start again');
+  await isl.stop();
+  assert.equal(f.made[1].destroyed, true);
+});

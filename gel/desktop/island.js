@@ -1,0 +1,169 @@
+// The island: a little pill at the top centre of one screen for your music and Gel.
+// One frameless, see-through window that's always on top and never takes focus. It's as big as
+// the island's biggest state; the page morphs the pill inside it, and clicks go through
+// everything except the pill (the page says when the pointer is over it).
+const path = require('path');
+
+const ISLAND_W = 560;
+const ISLAND_H = 240;
+const MEDIA_MS = 1500;
+const VOLUME_MS = 500;
+const COVERED_MS = 2000;
+const DISPLAY_MS = 500;
+
+function createIsland({ BrowserWindow, screen, helper, appDir, preload, getSettings, log = () => {}, setTimer = setTimeout, clearTimer = clearTimeout }) {
+  let win = null;
+  let hidden = false;
+  let displayId = null;
+  let known = '';
+  let noVolume = false;
+  let starting = null;
+  const timers = { media: null, volume: null, covered: null, display: null };
+
+  const alive = () => !!(win && !(win.isDestroyed && win.isDestroyed()));
+  const send = (ch, data) => { if (alive()) { try { win.webContents.send(ch, data); } catch (_) { /* window going */ } } };
+  const clear = name => { if (timers[name]) { clearTimer(timers[name]); timers[name] = null; } };
+
+  function pickDisplay() {
+    const all = screen.getAllDisplays();
+    const want = String(getSettings().screen);
+    return (want !== 'main' && all.find(d => String(d.id) === want)) || screen.getPrimaryDisplay();
+  }
+  const boundsFor = d => ({ x: Math.round(d.bounds.x + (d.bounds.width - ISLAND_W) / 2), y: d.bounds.y, width: ISLAND_W, height: ISLAND_H });
+  function placeOn(d) {
+    displayId = String(d.id);
+    if (alive()) win.setBounds(boundsFor(d));
+  }
+
+  // ---------- What's playing ----------
+  async function pollMedia() {
+    timers.media = null;
+    if (!alive()) return;
+    let media;
+    try {
+      media = await helper.call('media', { known });
+      if (!media || typeof media !== 'object') media = { state: 'none' };
+    } catch (_) { media = { state: 'none' }; }
+    known = media.key && media.state !== 'none' ? media.key : '';
+    if (!alive()) return;
+    send('island:update', { media });
+    timers.media = setTimer(pollMedia, MEDIA_MS);
+  }
+
+  // ---------- Volume (for its pop-up) ----------
+  const wantVolume = () => getSettings().popups.volume && !noVolume;
+  async function pollVolume() {
+    timers.volume = null;
+    if (!alive() || !wantVolume()) return;
+    let v = null;
+    try { v = await helper.call('volume', {}); } catch (_) { v = null; }
+    if (v && v.ok === false && v.reason === 'no-device') { noVolume = true; return; }
+    if (v && v.ok) send('island:update', { volume: { level: v.level, muted: !!v.muted } });
+    if (alive() && wantVolume()) timers.volume = setTimer(pollVolume, VOLUME_MS);
+  }
+  function startVolume() {
+    clear('volume');
+    if (wantVolume()) timers.volume = setTimer(pollVolume, VOLUME_MS);
+  }
+
+  // ---------- Out of the way of full-screen games and videos ----------
+  const sameScreen = (a, b) => !!(a && b && a.left === b.x && a.top === b.y && a.right === b.x + b.width && a.bottom === b.y + b.height);
+  async function pollCovered() {
+    timers.covered = null;
+    if (!alive()) return;
+    let c = null;
+    try { c = await helper.call('covered', {}); } catch (_) { c = null; }
+    if (!alive()) return;
+    const d = screen.getAllDisplays().find(x => String(x.id) === displayId) || screen.getPrimaryDisplay();
+    const mine = screen.dipToScreenRect ? screen.dipToScreenRect(null, d.bounds) : d.bounds;
+    const hide = !!(c && sameScreen(c.screen, mine) && (c.whole || c.full));
+    if (hide && !hidden) {
+      hidden = true;
+      win.hide();
+    } else if (!hide) {
+      if (hidden) { hidden = false; win.showInactive(); }
+      win.setAlwaysOnTop(true, 'screen-saver');
+    }
+    timers.covered = setTimer(pollCovered, COVERED_MS);
+  }
+
+  // ---------- Screens being added, removed or rearranged ----------
+  function onDisplays() {
+    clear('display');
+    timers.display = setTimer(() => { timers.display = null; if (alive()) placeOn(pickDisplay()); }, DISPLAY_MS);
+  }
+  const SCREEN_EVENTS = ['display-added', 'display-removed', 'display-metrics-changed'];
+
+  async function start() {
+    if (alive() || starting) return starting;
+    starting = (async () => {
+      const d = pickDisplay();
+      displayId = String(d.id);
+      hidden = false;
+      known = '';
+      noVolume = false;
+      const w = new BrowserWindow(Object.assign(boundsFor(d), {
+        frame: false, transparent: true, resizable: false, movable: false, minimizable: false, maximizable: false,
+        fullscreenable: false, focusable: false, skipTaskbar: true, alwaysOnTop: true, hasShadow: false, show: false,
+        backgroundColor: '#00000000', title: 'Gel island',
+        webPreferences: { preload, contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false },
+      }));
+      win = w;
+      w.on('closed', () => { if (win === w) win = null; });
+      if (w.webContents && w.webContents.on) {
+        w.webContents.on('render-process-gone', () => {
+          log('the island stopped; starting it again');
+          if (win === w) { drop(); setTimer(() => { if (getSettings().on) start(); }, 2000); }
+        });
+      }
+      await w.loadFile(path.join(appDir, 'src', 'island', 'island.html'));
+      if (win !== w || !alive()) return;
+      w.setAlwaysOnTop(true, 'screen-saver');
+      w.setIgnoreMouseEvents(true, { forward: true });
+      w.setBounds(boundsFor(d));
+      w.showInactive();
+      send('island:update', { settings: getSettings() });
+      for (const ev of SCREEN_EVENTS) screen.on(ev, onDisplays);
+      timers.media = setTimer(pollMedia, MEDIA_MS);
+      timers.covered = setTimer(pollCovered, COVERED_MS);
+      startVolume();
+    })().finally(() => { starting = null; });
+    return starting;
+  }
+
+  // Right now, for quitting: Gel mustn't wait on the island
+  function drop() {
+    for (const name of Object.keys(timers)) clear(name);
+    for (const ev of SCREEN_EVENTS) screen.removeListener(ev, onDisplays);
+    const w = win;
+    win = null;
+    hidden = false;
+    displayId = null;
+    if (w && !(w.isDestroyed && w.isDestroyed())) { try { w.destroy(); } catch (_) { /* gone */ } }
+  }
+
+  async function stop() { drop(); }
+
+  // Settings changed: move if the screen changed, start asking about the volume again
+  function refresh() {
+    if (!alive()) return;
+    noVolume = false;
+    placeOn(pickDisplay());
+    startVolume();
+    send('island:update', { settings: getSettings() });
+  }
+
+  function mouse(inside) {
+    if (alive()) win.setIgnoreMouseEvents(!inside, { forward: true });
+  }
+
+  function popup(kind, data) { send('island:popup', { kind, data: data || {} }); }
+
+  function state() {
+    return { shown: alive() && !hidden, hidden, bounds: alive() ? win.getBounds() : null, screenId: displayId };
+  }
+
+  return { start, stop, drop, refresh, mouse, popup, state };
+}
+
+module.exports = { createIsland, ISLAND_W, ISLAND_H };
