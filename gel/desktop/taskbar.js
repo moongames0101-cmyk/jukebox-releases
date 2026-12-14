@@ -16,7 +16,11 @@ const APP_ID = /^([A-Za-z0-9][A-Za-z0-9.-]*_[a-z0-9]{13})![A-Za-z0-9._-]+$/;
 // auto-hide back the way it was. It lives in Gel's data folder so an update can't remove it.
 const GUARD_SCRIPT = `param([int]$GelPid = 0, [int]$AutoHide = 0)
 $ErrorActionPreference = 'SilentlyContinue'
-Add-Type -TypeDefinition @'
+$log = Join-Path $PSScriptRoot 'taskbar-guard.log'
+function Note([string]$t) { Add-Content -LiteralPath $log -Value ('{0:HH:mm:ss.fff} {1}' -f (Get-Date), $t) }
+Set-Content -LiteralPath $log -Value ('{0:HH:mm:ss.fff} watching Gel {1}' -f (Get-Date), $GelPid)
+try {
+Add-Type -ErrorAction Stop -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
 public static class GelGuard {
@@ -38,9 +42,16 @@ public static class GelGuard {
   }
 }
 '@
+} catch { Note ('could not get ready: ' + $_.Exception.Message) }
+Note 'ready'
 $gel = Get-Process -Id $GelPid
 if ($gel) { $gel.WaitForExit() }
-for ($i = 0; $i -lt 6; $i++) { [GelGuard]::Restore($AutoHide); Start-Sleep -Milliseconds 500 }
+Note 'Gel has gone; giving the taskbar back'
+for ($i = 0; $i -lt 6; $i++) {
+  try { [GelGuard]::Restore($AutoHide) } catch { Note ('restore failed: ' + $_.Exception.Message) }
+  Start-Sleep -Milliseconds 500
+}
+Note 'done'
 `;
 
 const base = p => String(p || '').split(/[\\/]/).pop();

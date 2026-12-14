@@ -89,15 +89,23 @@ const savedOriginal = () => { try { return JSON.parse(fs.readFileSync(originalPa
     gel = startGel('--gel-island-check');
     r = await waitFor(h, gone, HIDE_WITHIN);
     note(`kill run: hidden ${r.ok} after ${r.after}ms`);
+    await sleep(1500);
+    try { note(`watcher log before the kill: ${fs.readFileSync(path.join(dataDir, 'taskbar-guard.log'), 'utf8').trim().replace(/\r?\n/g, ' / ')}`); } catch (err) { note(`watcher log before the kill: none (${err.code})`); }
     if (!r.ok) problems.push(`the second time, Gel didn't hide the taskbar within ${HIDE_WITHIN / 1000}s`);
     else {
-      await sleep(1500);
       execFileSync('taskkill.exe', ['/F', '/PID', String(gel.child.pid)], { windowsHide: true });
       note(`kill run: killed Gel (pid ${gel.child.pid})`);
       await Promise.race([gel.exited, sleep(10000)]);
       r = await waitFor(h, back, BACK_WITHIN);
       note(`kill run: back ${r.ok} after ${r.after}ms ${JSON.stringify(r.state)}`);
       if (!r.ok) problems.push(`after Gel was killed, the taskbar wasn't back as it was within ${BACK_WITHIN / 1000}s`);
+      // What the watcher saw, and whether it's still around
+      try { note(`watcher log: ${fs.readFileSync(path.join(dataDir, 'taskbar-guard.log'), 'utf8').trim().replace(/\r?\n/g, ' / ')}`); } catch (err) { note(`watcher log: none (${err.code})`); }
+      try {
+        note(`watchers running: ${execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+          "Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | Where-Object { $_.CommandLine -like '*taskbar-guard*' } | ForEach-Object { \"$($_.ProcessId) parent $($_.ParentProcessId)\" }"],
+        { encoding: 'utf8', windowsHide: true, timeout: 60000 }).trim() || 'none'}`);
+      } catch (err) { note(`watchers running: couldn't tell (${err.message.split('\n')[0]})`); }
     }
   } catch (err) {
     problems.push(`the check itself failed: ${err.message}`);
