@@ -9,6 +9,7 @@
   const D = window.Gel.desktop;
   const S = window.Gel.scenes;
   const FX = window.Gel.fx;
+  const A = window.Gel.desktopApply;
   const api = window.desktopApi || mockApi();
   const $ = sel => document.querySelector(sel);
   const $$ = sel => Array.from(document.querySelectorAll(sel));
@@ -566,29 +567,10 @@
 
   async function buildPayload() {
     const th = state.theme;
-    const st = state.settings;
-    const payload = { name: th.name, taskbar: D.taskbarPlan(th, st), windows: D.windowsPlan(th, st) };
-    if (st.wallpaper.on) {
-      await ensureFonts();
-      let displays = [];
-      try { displays = await api.displays(); } catch (_) { displays = []; }
-      // A picture painted for each screen shape, so every screen shows the whole scene
-      const sizes = D.wallpaperSizes(displays);
-      const { width, height } = sizes.main;
-      const animated = st.wallpaper.motion === 'animated';
-      const screens = [];
-      if (animated) {
-        for (const o of sizes.others) screens.push({ ids: o.ids, base: await renderPng(o.width, o.height, false) });
-      }
-      payload.wallpaper = {
-        motion: st.wallpaper.motion,
-        still: await renderPng(width, height, th.effect !== 'none'),
-        base: animated ? await renderPng(width, height, false) : null,
-        screens,
-        live: animated ? D.livePlan(th, st) : null,
-      };
-    }
-    return payload;
+    if (state.settings.wallpaper.on) await ensureFonts();
+    let displays = [];
+    if (state.settings.wallpaper.on) { try { displays = await api.displays(); } catch (_) { displays = []; } }
+    return A.buildPayload({ D, theme: th, settings: state.settings, displays, render: renderPng });
   }
 
   $('#dtApply').addEventListener('click', async () => {
@@ -710,6 +692,12 @@
       refreshStatus();
     } else if (msg.type === 'live') {
       if (state.status) { state.status.live = msg.state; renderStatus(); }
+    } else if (msg.type === 'theme-changed') {
+      // The island applied a theme: show it here too
+      state.theme = D.sanitizeTheme(loadJSON('gel.dt.current', null) || state.theme);
+      state.settings = D.sanitizeSettings(loadJSON('gel.dt.settings', null));
+      if (state.opened) renderAll();
+      refreshStatus();
     }
   });
 
