@@ -567,7 +567,7 @@ function islandCheck() {
     if (shown) {
       const ev = await js('JSON.stringify((window.__ev || []).splice(0))');
       if (ev && ev !== '[]') quitNote(`page ${ev}`);
-      const view = await js(`document.getElementById('stage').className + ' | ' + JSON.stringify(Object.fromEntries(['previous', 'toggle', 'next'].map(a => { const r = document.querySelector('[data-act=' + a + ']').getBoundingClientRect(); return [a, [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)]]; })))`);
+      const view = await js(`document.getElementById('stage').className + ' | ' + JSON.stringify(Object.fromEntries(['previous', 'toggle', 'next'].map(a => { const r = document.querySelector('.face-open [data-act=' + a + ']').getBoundingClientRect(); return [a, [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)]]; })))`);
       if (view !== lastView) { lastView = view; quitNote(`view ${view}`); }
     }
   }, 500);

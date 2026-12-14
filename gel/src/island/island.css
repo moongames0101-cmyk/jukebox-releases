@@ -82,11 +82,13 @@ svg { display: block; }
 .bar.seekable { cursor: pointer; }
 .bar.seekable:hover { height: 6px; }
 .ctrls { display: flex; justify-content: center; align-items: center; gap: 26px; margin-top: 4px; }
-.ctrls button { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 50%; transition: background 150ms, transform 120ms; }
+.ctrls button { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 50%; transition: background 150ms; }
+.ctrls button svg { transition: transform 120ms; }
 .ctrls button svg { width: 20px; height: 20px; fill: var(--ink); }
 .ctrls button.big svg { width: 26px; height: 26px; }
 .ctrls button:hover { background: var(--faint); }
-.ctrls button:active { transform: scale(0.9); }
+/* The icon shrinks, not the button: a button shrinking under the pointer can lose the click */
+.ctrls button:active svg { transform: scale(0.88); }
 .ctrls button:disabled { opacity: 0.3; cursor: default; background: none; }
 .ctrls .i-play { display: none; }
 .stage:not(.playing) .ctrls .i-play { display: block; }
@@ -160,9 +162,10 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .apps { display: flex; align-items: center; height: 56px; flex: none; }
 .tiles { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; flex: 1; min-width: 0; height: 100%; align-items: center; }
 .tiles::-webkit-scrollbar { display: none; }
-.tile { position: relative; width: 46px; height: 52px; flex: none; display: grid; place-items: center; border-radius: 14px; transition: background 140ms, transform 120ms; }
+.tile { position: relative; width: 46px; height: 52px; flex: none; display: grid; place-items: center; border-radius: 14px; transition: background 140ms; }
+.tile > img, .tile > .letter, .tile > svg { transition: transform 120ms; }
 .tile:hover { background: var(--faint); }
-.tile:active { transform: scale(0.92); }
+.tile:active > img, .tile:active > .letter, .tile:active > svg { transform: scale(0.88); }
 .tile img { width: 30px; height: 30px; object-fit: contain; pointer-events: none; }
 .tile .letter { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; background: #2b2b33; font-family: 'Gel Display', 'Segoe UI', sans-serif; font-size: 14px; font-weight: 700; pointer-events: none; }
 .tile .dot { position: absolute; bottom: 3px; left: 50%; width: 5px; height: 3px; border-radius: 2px; background: var(--soft); transform: translateX(-50%); opacity: 0; transition: width 200ms var(--spring), background 200ms, opacity 200ms; }
