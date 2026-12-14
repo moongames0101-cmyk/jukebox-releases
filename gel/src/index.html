@@ -77,6 +77,7 @@
         <button class="tab" role="tab" data-tab="dt-wallpaper" data-only="desktop" aria-selected="false">Wallpaper</button>
         <button class="tab" role="tab" data-tab="dt-taskbar" data-only="desktop" aria-selected="false">Taskbar</button>
         <button class="tab" role="tab" data-tab="dt-colours" data-only="desktop" aria-selected="false">Colours</button>
+        <button class="tab" role="tab" data-tab="dt-island" data-only="desktop" aria-selected="false">Island</button>
         <button class="tab" role="tab" data-tab="dt-setup" data-only="desktop" aria-selected="false">Setup</button>
       </nav>
       <div class="titlebar-right">
@@ -581,6 +582,44 @@
         </div>
 
         <!-- DESKTOP: SETUP -->
+        <!-- DESKTOP: ISLAND -->
+        <div class="pane" data-pane="dt-island" hidden>
+          <h2 class="pane-title">Island</h2>
+          <p class="pane-lede">A little island at the top of your screen for your music and Gel. Hover over it to open it.</p>
+          <div class="toggles">
+            <label class="switch"><input type="checkbox" id="islOn"><span class="switch-track" aria-hidden="true"></span><span>Show the island<small>While it's on, Gel keeps running by the clock and starts with Windows.</small></span></label>
+          </div>
+          <div id="islBits">
+            <div class="field">
+              <span class="label">Show it on</span>
+              <div class="segmented dt-screens" role="radiogroup" aria-label="Show the island on" id="islScreens"></div>
+              <p class="help"><button class="link" id="islIdentify">Which screen is which?</button> puts each screen's number on it for a few seconds.</p>
+            </div>
+            <div class="field">
+              <span class="label">When nothing's playing</span>
+              <div class="segmented" role="radiogroup" aria-label="When nothing's playing" id="islIdle">
+                <button role="radio" data-isl-idle="line" aria-checked="true">Thin line</button>
+                <button role="radio" data-isl-idle="hide" aria-checked="false">Hide it</button>
+              </div>
+            </div>
+            <div class="field">
+              <span class="label">Pop up when</span>
+              <div class="toggles">
+                <label class="switch"><input type="checkbox" id="islPopSong"><span class="switch-track" aria-hidden="true"></span><span>The song changes</span></label>
+                <label class="switch"><input type="checkbox" id="islPopVolume"><span class="switch-track" aria-hidden="true"></span><span>The volume changes</span></label>
+                <label class="switch"><input type="checkbox" id="islPopGel"><span class="switch-track" aria-hidden="true"></span><span>Gel changes something<small>A theme going on, or an update being ready.</small></span></label>
+              </div>
+            </div>
+            <div class="toggles">
+              <label class="switch"><input type="checkbox" id="islShortcut"><span class="switch-track" aria-hidden="true"></span><span>Ctrl + Alt + G opens it</span></label>
+            </div>
+          </div>
+          <div class="about">
+            <h3 class="section-title">Good to know</h3>
+            <p class="help">It hides by itself during full-screen games and videos. The music buttons work with Spotify and most other players that show up in Windows' own media controls.</p>
+          </div>
+        </div>
+
         <div class="pane" data-pane="dt-setup" hidden>
           <h2 class="pane-title">Setup</h2>
           <p class="pane-lede">Gel only changes your own Windows settings: wallpaper, colours and taskbar. Before its first change it saves how things were, so Back to my normal desktop puts everything back.</p>

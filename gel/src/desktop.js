@@ -29,6 +29,7 @@
     opened: false,
     displays: [],
     media: null,
+    island: null,
   };
   if (!loadJSON('gel.dt.current', null)) state.theme = D.fromPreset(D.THEMES[0]);
 
@@ -220,7 +221,47 @@
   async function loadDisplays() {
     try { state.displays = (await api.displays()) || []; } catch (_) { state.displays = []; }
     renderScreens();
+    renderIsland();
   }
+
+  // ---------- The island ----------
+  const ISLAND_OFF = { on: false, screen: 'main', idle: 'line', popups: { song: true, volume: true, gel: true }, shortcut: true };
+  async function loadIsland() {
+    try { const r = await api.island('get'); state.island = (r && r.settings) || null; } catch (_) { state.island = null; }
+    renderIsland();
+  }
+  async function setIsland(patch) {
+    try {
+      const r = await api.island('set', patch);
+      if (r && r.settings) state.island = r.settings;
+      if (patch.on === true) { toast('The island is on. Hover over the top of your screen to open it.'); react('happy'); }
+    } catch (err) { toast(`Something went wrong: ${err.message}`, true); }
+    renderIsland();
+  }
+  function renderIsland() {
+    if (!$('#islOn')) return;
+    const s = state.island || ISLAND_OFF;
+    $('#islOn').checked = s.on;
+    $('#islBits').classList.toggle('dimmed', !s.on);
+    const list = state.displays || [];
+    const known = s.screen === 'main' || list.some(d => d.id === s.screen);
+    $('#islScreens').innerHTML = [`<button role="radio" data-isl-screen="main" aria-checked="${s.screen === 'main' || !known}">Main screen</button>`]
+      .concat(list.map((d, i) => `<button role="radio" data-isl-screen="${escapeHtml(d.id)}" aria-checked="${s.screen === d.id}">${i + 1}. ${escapeHtml(screenName(d, i))}<small>${d.primary ? 'Main screen' : `${d.width}\u00d7${d.height}`}</small></button>`))
+      .join('');
+    for (const b of $$('[data-isl-idle]')) b.setAttribute('aria-checked', String(b.dataset.islIdle === s.idle));
+    $('#islPopSong').checked = s.popups.song;
+    $('#islPopVolume').checked = s.popups.volume;
+    $('#islPopGel').checked = s.popups.gel;
+    $('#islShortcut').checked = s.shortcut;
+  }
+  $('#islOn').addEventListener('change', e => setIsland({ on: e.target.checked }));
+  $('#islScreens').addEventListener('click', e => { const b = e.target.closest('[data-isl-screen]'); if (b) setIsland({ screen: b.dataset.islScreen }); });
+  $('#islIdentify').addEventListener('click', () => { api.identify(); });
+  $('#islIdle').addEventListener('click', e => { const b = e.target.closest('[data-isl-idle]'); if (b) setIsland({ idle: b.dataset.islIdle }); });
+  $('#islPopSong').addEventListener('change', e => setIsland({ popups: { song: e.target.checked } }));
+  $('#islPopVolume').addEventListener('change', e => setIsland({ popups: { volume: e.target.checked } }));
+  $('#islPopGel').addEventListener('change', e => setIsland({ popups: { gel: e.target.checked } }));
+  $('#islShortcut').addEventListener('change', e => setIsland({ shortcut: e.target.checked }));
 
   // What's playing now, for the card in the preview
   async function refreshMedia() {
@@ -719,6 +760,7 @@
     clearInterval(clockTimer);
     clockTimer = setInterval(tickMockClock, 15000);
     loadDisplays();
+    loadIsland();
     refreshMedia();
     clearInterval(mediaTimer);
     mediaTimer = setInterval(refreshMedia, 5000);
@@ -757,6 +799,13 @@
       ttb: async () => ({ ok: false, message: 'TranslucentTB only runs on Windows.' }),
       live: async () => ({ ok: true, state: live }),
       setStartup: async () => ({ ok: true, startup: false }),
+      island: (() => {
+        let isl = { on: false, screen: 'main', idle: 'line', popups: { song: true, volume: true, gel: true }, shortcut: true };
+        return async (action, patch) => {
+          if (action === 'set' && patch) isl = Object.assign({}, isl, patch, { popups: Object.assign({}, isl.popups, patch.popups || {}) });
+          return { ok: true, settings: isl };
+        };
+      })(),
       openSettings: async () => ({ ok: true }),
       savePhoto: async ({ bytes }) => {
         const id = `mine:${Array.from({ length: 40 }, () => Math.floor(Math.random() * 16).toString(16)).join('')}.png`;
