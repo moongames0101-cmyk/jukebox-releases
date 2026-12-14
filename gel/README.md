@@ -104,6 +104,19 @@ or **Match my Spotify theme**, then press **Apply to desktop**.
   (Windows 11).
 - **Colours**: Windows' own dark or light mode and accent colour, optionally on Start, the
   taskbar and title bars.
+- **Island**: a little black pill at the top centre of one screen (off until you turn it on).
+  - While music plays it shows the cover and moving bars. Otherwise it's a thin line, or
+    nothing.
+  - Hover over it and it opens a bit into a player: cover, song, progress (click to jump, if
+    the app allows), previous, play/pause and next. A **Gel** tab flicks through desktop
+    themes, pauses or turns the animated wallpaper on and off, and switches Now playing.
+  - Move away and it closes.
+  - It pops up by itself for a new song, the volume, a theme going on and an update being
+    ready.
+  - **Ctrl + Alt + G** opens it. It hides during full-screen games and videos on its screen.
+  - It never takes the focus, and clicks go through everything except the pill.
+  - Music and volume go through Windows' own media controls and Core Audio
+    (`desktop/island.js`, `src/island/`).
 
 Gel only changes your own settings (`HKEY_CURRENT_USER`), your wallpaper and TranslucentTB's
 settings. Before its first change it saves how everything was, and **Back to my normal

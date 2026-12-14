@@ -110,7 +110,7 @@ jobs:
         run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File test/windows/free-files-check.ps1
 
       # The animated wallpaper must never stop Gel from quitting ("Quit Gel", "Restart and update").
-      - name: Check Gel quits completely with the animated wallpaper on
+      - name: Check Gel quits completely with the animated wallpaper and the island on
         run: node test/windows/quit-check.js
 
       # Reports what it finds without holding up a release: the build machine's screen can be

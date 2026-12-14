@@ -530,7 +530,12 @@ app.whenReady().then(() => {
     quitNote(`started, animated wallpaper saved: ${liveOn}`);
     setTimeout(() => {
       quitNote(`wallpaper ${JSON.stringify(desktop.liveState())}`);
-      quitNote(`island ${JSON.stringify(desktop.islandState())}`);
+      const iw = BrowserWindow.getAllWindows().find(w => w.getTitle() === 'Gel island');
+      quitNote(`island ${JSON.stringify({
+        state: desktop.islandState(),
+        primary: screen.getPrimaryDisplay().bounds,
+        window: iw ? { visible: iw.isVisible(), onTop: iw.isAlwaysOnTop(), focused: iw.isFocused() } : null,
+      })}`);
       quitNote('quitting');
       app.quit();
       let beat = 0;
