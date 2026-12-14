@@ -17,6 +17,47 @@
         <span class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
       </div>
 
+      <!-- As the taskbar, at rest: the time, and the song while music plays -->
+      <div class="face face-bar">
+        <img class="cover sm" alt="">
+        <span class="bclock"></span>
+        <span class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+      </div>
+
+      <!-- As the taskbar, hovered: Start, your apps, the clock and Windows' own buttons -->
+      <div class="face face-dock">
+        <div class="apps" role="toolbar" aria-label="Your apps">
+          <button class="tile start" data-key="start" data-name="Start" aria-label="Start">
+            <svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="2.2"/><rect x="13" y="3" width="8" height="8" rx="2.2"/><rect x="3" y="13" width="8" height="8" rx="2.2"/><rect x="13" y="13" width="8" height="8" rx="2.2"/></svg>
+          </button>
+          <span class="sep" aria-hidden="true"></span>
+          <div class="tiles"></div>
+        </div>
+        <div class="dock-foot">
+          <div class="when"><b class="dclock"></b><span class="ddate"></span></div>
+          <div class="mid">
+            <div class="mini">
+              <img class="cover xs" alt="" data-mini-open>
+              <span class="mtitle" data-mini-open></span>
+              <button class="mbtn" data-act="previous" aria-label="Previous song"><svg viewBox="0 0 24 24"><path d="M7 5h2v14H7zM20 5.5v13L10.5 12z"/></svg></button>
+              <button class="mbtn" data-act="toggle" aria-label="Play or pause">
+                <svg class="i-pause" viewBox="0 0 24 24"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg>
+                <svg class="i-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+              </button>
+              <button class="mbtn" data-act="next" aria-label="Next song"><svg viewBox="0 0 24 24"><path d="M15 5h2v14h-2zM4 5.5v13L13.5 12z"/></svg></button>
+            </div>
+            <div class="hint" aria-live="polite"></div>
+          </div>
+          <div class="sys">
+            <button data-key="quick" data-name="Quick settings" aria-label="Quick settings"><svg viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/></svg></button>
+            <button data-key="notifications" data-name="Notifications" aria-label="Notifications"><svg viewBox="0 0 24 24"><path d="M6 16v-5a6 6 0 0112 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 004 0"/></svg></button>
+            <button data-key="desktop" data-name="Show desktop" aria-label="Show desktop"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 20.5h8"/></svg></button>
+            <button data-peek data-name="Show taskbar for a moment" aria-label="Show taskbar for a moment"><svg viewBox="0 0 24 24"><rect x="3" y="16" width="18" height="4.5" rx="1.5"/><path d="M12 12.5V4M8.5 7.5L12 4l3.5 3.5"/></svg></button>
+            <button class="lbtn" data-go="gel">Gel</button>
+          </div>
+        </div>
+      </div>
+
       <!-- Hovered: the player -->
       <div class="face face-open">
         <img class="cover lg" alt="">
@@ -37,12 +78,14 @@
             <button data-act="next" aria-label="Next song"><svg viewBox="0 0 24 24"><path d="M15 5h2v14h-2zM4 5.5v13L13.5 12z"/></svg></button>
           </div>
         </div>
+        <button class="chip chip-apps" data-go="dock">Apps</button>
         <button class="chip" data-go="gel">Gel</button>
       </div>
 
       <!-- Hovered, Gel tab -->
       <div class="face face-gel">
         <div class="tabs" role="tablist">
+          <button role="tab" data-go="dock" class="t-dock">Apps</button>
           <button role="tab" data-go="open" class="t-music">Music</button>
           <button role="tab" data-go="gel" class="on">Gel</button>
         </div>

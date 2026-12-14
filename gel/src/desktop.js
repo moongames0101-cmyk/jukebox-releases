@@ -225,7 +225,7 @@
   }
 
   // ---------- The island ----------
-  const ISLAND_OFF = { on: false, screen: 'main', idle: 'line', popups: { song: true, volume: true, gel: true }, shortcut: true };
+  const ISLAND_OFF = { on: false, screen: 'main', idle: 'line', popups: { song: true, volume: true, gel: true }, shortcut: true, taskbar: false };
   async function loadIsland() {
     try { const r = await api.island('get'); state.island = (r && r.settings) || null; } catch (_) { state.island = null; }
     renderIsland();
@@ -234,7 +234,10 @@
     try {
       const r = await api.island('set', patch);
       if (r && r.settings) state.island = r.settings;
-      if (patch.on === true) { toast('The island is on. Hover over the top of your screen to open it.'); react('happy'); }
+      if (r && r.ok === false && r.message) toast(r.message, true);
+      else if (patch.taskbar === true) { toast('The island is your taskbar now. Hover over it for Start and your apps.'); react('happy'); }
+      else if (patch.taskbar === false) toast('Your taskbar is back.');
+      else if (patch.on === true) { toast('The island is on. Hover over the top of your screen to open it.'); react('happy'); }
     } catch (err) { toast(`Something went wrong: ${err.message}`, true); }
     renderIsland();
   }
@@ -242,6 +245,7 @@
     if (!$('#islOn')) return;
     const s = state.island || ISLAND_OFF;
     $('#islOn').checked = s.on;
+    $('#islTaskbar').checked = !!s.taskbar;
     $('#islBits').classList.toggle('dimmed', !s.on);
     const list = state.displays || [];
     const known = s.screen === 'main' || list.some(d => d.id === s.screen);
@@ -255,6 +259,7 @@
     $('#islShortcut').checked = s.shortcut;
   }
   $('#islOn').addEventListener('change', e => setIsland({ on: e.target.checked }));
+  $('#islTaskbar').addEventListener('change', e => setIsland({ taskbar: e.target.checked }));
   $('#islScreens').addEventListener('click', e => { const b = e.target.closest('[data-isl-screen]'); if (b) setIsland({ screen: b.dataset.islScreen }); });
   $('#islIdentify').addEventListener('click', () => { api.identify(); });
   $('#islIdle').addEventListener('click', e => { const b = e.target.closest('[data-isl-idle]'); if (b) setIsland({ idle: b.dataset.islIdle }); });
@@ -800,9 +805,13 @@
       live: async () => ({ ok: true, state: live }),
       setStartup: async () => ({ ok: true, startup: false }),
       island: (() => {
-        let isl = { on: false, screen: 'main', idle: 'line', popups: { song: true, volume: true, gel: true }, shortcut: true };
+        let isl = { on: false, screen: 'main', idle: 'line', popups: { song: true, volume: true, gel: true }, shortcut: true, taskbar: false };
         return async (action, patch) => {
-          if (action === 'set' && patch) isl = Object.assign({}, isl, patch, { popups: Object.assign({}, isl.popups, patch.popups || {}) });
+          if (action === 'set' && patch) {
+            isl = Object.assign({}, isl, patch, { popups: Object.assign({}, isl.popups, patch.popups || {}) });
+            if (patch.taskbar === true) isl.on = true;
+            if (!isl.on) isl.taskbar = false;
+          }
           return { ok: true, settings: isl };
         };
       })(),

@@ -26,6 +26,9 @@ svg { display: block; }
 .stage.pop-volume { --w: 300px; --h: 44px; --r: 22px; }
 .stage.pop-theme { --w: 330px; --h: 48px; --r: 24px; }
 .stage.pop-update { --w: 380px; --h: 52px; --r: 26px; }
+.stage.tb-rest { --w: 116px; --h: 30px; --r: 15px; }
+.stage.tb-rest.music { --w: 196px; }
+.stage.dock { --w: 600px; --h: 134px; --r: 30px; }
 .stage, .island, .glow { transition: width var(--morph) var(--spring), height var(--morph) var(--spring), border-radius var(--morph) var(--spring), opacity 240ms ease, background 400ms ease; }
 
 .island {
@@ -41,13 +44,14 @@ svg { display: block; }
   background: var(--accent); filter: blur(22px);
 }
 .stage.playing:not(.idle-line):not(.idle-hide) .glow { opacity: 0.38; }
-.stage.open.playing .glow, .stage.gel .glow { opacity: 0.5; }
+.stage.open.playing .glow, .stage.gel .glow, .stage.dock .glow { opacity: 0.5; }
 
 /* ---------- Faces: only the one for the state shows ---------- */
 .face { position: absolute; inset: 0; opacity: 0; pointer-events: none; transition: opacity 160ms ease; display: flex; align-items: center; }
 .stage.pill .face-pill, .stage.open .face-open, .stage.gel .face-gel,
 .stage.pop-song .face-pop-song, .stage.pop-volume .face-pop-volume,
-.stage.pop-theme .face-pop-theme, .stage.pop-update .face-pop-update {
+.stage.pop-theme .face-pop-theme, .stage.pop-update .face-pop-update,
+.stage.tb-rest .face-bar, .stage.dock .face-dock {
   opacity: 1; pointer-events: auto; transition: opacity 220ms ease 120ms;
 }
 
@@ -89,6 +93,11 @@ svg { display: block; }
 .stage:not(.playing) .ctrls .i-pause { display: none; }
 .chip { position: absolute; top: 16px; right: 18px; font-size: 11px; font-weight: 600; padding: 4px 10px; border-radius: 999px; background: var(--faint); color: var(--ink); }
 .chip:hover { background: var(--accent); color: #000; }
+.chip-apps { right: 66px; display: none; }
+.stage.tb .chip-apps { display: block; }
+.stage.tb .face-open .title, .stage.tb .face-open .sub { padding-right: 110px; }
+.tabs .t-dock { display: none; }
+.stage.tb .tabs .t-dock { display: block; }
 .face-open.nothing .cover.lg, .face-open.nothing .track, .face-open.nothing .ctrls { display: none; }
 
 /* ---------- The Gel tab ---------- */
@@ -139,6 +148,51 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .face-pop-update { padding: 0 10px 0 22px; gap: 12px; justify-content: space-between; font-size: 13px; }
 .ptext { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ptext b { font-family: 'Gel Display', 'Segoe UI', sans-serif; font-size: 12.5px; }
+
+/* ---------- As the taskbar ---------- */
+.face-bar { justify-content: center; gap: 10px; padding: 0 12px; }
+.stage.tb-rest.music .face-bar { justify-content: space-between; padding: 0 14px 0 4px; }
+.stage.tb-rest:not(.music) .face-bar .cover, .stage.tb-rest:not(.music) .face-bar .bars { display: none; }
+.bclock, .dclock { font-family: 'Gel Display', 'Segoe UI', sans-serif; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bclock { font-size: 12.5px; }
+
+.face-dock { flex-direction: column; align-items: stretch; padding: 12px 16px 10px; gap: 6px; }
+.apps { display: flex; align-items: center; height: 56px; flex: none; }
+.tiles { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; flex: 1; min-width: 0; height: 100%; align-items: center; }
+.tiles::-webkit-scrollbar { display: none; }
+.tile { position: relative; width: 46px; height: 52px; flex: none; display: grid; place-items: center; border-radius: 14px; transition: background 140ms, transform 120ms; }
+.tile:hover { background: var(--faint); }
+.tile:active { transform: scale(0.92); }
+.tile img { width: 30px; height: 30px; object-fit: contain; pointer-events: none; }
+.tile .letter { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; background: #2b2b33; font-family: 'Gel Display', 'Segoe UI', sans-serif; font-size: 14px; font-weight: 700; pointer-events: none; }
+.tile .dot { position: absolute; bottom: 3px; left: 50%; width: 5px; height: 3px; border-radius: 2px; background: var(--soft); transform: translateX(-50%); opacity: 0; transition: width 200ms var(--spring), background 200ms, opacity 200ms; }
+.tile.running .dot { opacity: 1; }
+.tile.front { background: rgba(255, 255, 255, 0.08); }
+.tile.front .dot { width: 16px; background: var(--accent); }
+.tile.start svg { width: 26px; height: 26px; fill: var(--accent); }
+.apps .sep, .tiles .sep { width: 1px; height: 28px; background: var(--faint); margin: 0 6px; flex: none; }
+.dock-foot { display: flex; align-items: center; gap: 12px; height: 44px; border-top: 1px solid rgba(255, 255, 255, 0.07); padding-top: 6px; }
+.when { display: flex; flex-direction: column; line-height: 1.15; min-width: 86px; }
+.dclock { font-size: 15px; }
+.ddate { font-size: 11px; color: var(--soft); white-space: nowrap; }
+.mid { flex: 1; min-width: 0; position: relative; align-self: stretch; }
+.mini, .hint { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 8px; transition: opacity 140ms ease; }
+.hint { opacity: 0; font-size: 12.5px; pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; text-align: center; line-height: 38px; padding: 0 8px; }
+.face-dock.naming .hint { opacity: 1; }
+.face-dock.naming .mini { opacity: 0; }
+.face-dock.nomusic .mini { display: none; }
+.mini .cover { cursor: pointer; }
+.mtitle { font-size: 12.5px; max-width: 220px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; cursor: pointer; margin-right: 2px; }
+.mbtn { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; flex: none; }
+.mbtn svg { width: 16px; height: 16px; fill: var(--ink); }
+.mbtn:hover { background: var(--faint); }
+.mbtn:disabled { opacity: 0.3; cursor: default; background: none; }
+.stage.playing .mini .i-play, .stage:not(.playing) .mini .i-pause { display: none; }
+.sys { display: flex; gap: 2px; align-items: center; }
+.sys button:not(.lbtn) { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; }
+.sys button:not(.lbtn):hover { background: var(--faint); }
+.sys svg { width: 18px; height: 18px; fill: none; stroke: var(--ink); stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.sys .lbtn { margin-left: 6px; }
 
 @media (prefers-reduced-motion: reduce) {
   :root { --spring: ease; --morph: 160ms; }

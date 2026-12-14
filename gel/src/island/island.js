@@ -5,6 +5,8 @@
 //   open                    hovered: the player
 //   gel                     hovered, Gel tab: themes and the animated wallpaper
 //   pop-*                   opens briefly by itself (song, volume, theme, update)
+//   tb-rest                 as the taskbar, at rest: the time (and the song)
+//   dock                    as the taskbar, hovered: Start, your apps, the clock, Windows' buttons
 (function () {
   const api = window.islandApi;
   const dapi = window.desktopApi;
@@ -24,6 +26,8 @@
   const UPDATE_MS = 6000;
   const SHORTCUT_MS = 5000;
   const APPLY_AFTER_MS = 1200;
+  const DOCK_MS = 1500;
+  const CLOCK_MS = 5000;
 
   const st = {
     settings: { idle: 'line', popups: { song: true, volume: true, gel: true } },
@@ -42,6 +46,7 @@
     applyTimer: null,
     applying: false,
     note: '',
+    dock: { items: [], timer: null, busy: false, sig: '', hint: '' },
   };
 
   // ---------- Saved Gel state (shared with Gel's Desktop section) ----------
@@ -52,10 +57,17 @@
 
   // ---------- States ----------
   const hasMusic = () => st.media.state === 'playing' || st.media.state === 'paused';
-  const restView = () => (hasMusic() ? 'pill' : (st.settings.idle === 'hide' ? 'idle-hide' : 'idle-line'));
+  const tbMode = () => !!st.settings.taskbar;
+  const OPEN_VIEWS = ['open', 'gel', 'dock'];
+  const restView = () => (tbMode() ? 'tb-rest' : hasMusic() ? 'pill' : (st.settings.idle === 'hide' ? 'idle-hide' : 'idle-line'));
+  const hoverView = () => (tbMode() ? 'dock' : hasMusic() ? 'open' : 'gel');
   function setView(v) {
+    if (v === 'dock' && !tbMode()) v = hasMusic() ? 'open' : 'gel';
     st.view = v;
-    stage.className = `stage ${v}${st.media.state === 'playing' ? ' playing' : ''}`;
+    stage.className = `stage ${v}${st.media.state === 'playing' ? ' playing' : ''}${hasMusic() ? ' music' : ''}${tbMode() ? ' tb' : ''}`;
+    if (v === 'dock') stage.style.setProperty('--w', `${dockWidth()}px`);
+    else stage.style.removeProperty('--w');
+    dockPolling(v === 'dock');
     render();
     reportHit();
   }
@@ -71,7 +83,7 @@
   function clearPop() { if (st.popTimer) { clearTimeout(st.popTimer); st.popTimer = null; } }
   function rest() { if (!st.hover && !st.popTimer) setView(restView()); }
   function pop(view, ms) {
-    if (st.hover || st.view === 'open' || st.view === 'gel') return;
+    if (st.hover || OPEN_VIEWS.includes(st.view)) return;
     clearPop();
     setView(view);
     st.popTimer = setTimeout(() => { st.popTimer = null; rest(); }, ms);
@@ -83,7 +95,7 @@
       st.hover = true;
       clearTimeout(st.closeTimer);
       clearPop();
-      if (st.view !== 'open' && st.view !== 'gel') setView(hasMusic() ? 'open' : 'gel');
+      if (!OPEN_VIEWS.includes(st.view)) setView(hoverView());
     } else {
       st.hover = false;
       clearTimeout(st.closeTimer);
@@ -175,9 +187,11 @@
     $('.face-open .sub').textContent = hasMusic() ? who : 'Play something and it shows up here';
     $('.ptitle').textContent = [m.title, m.artist].filter(Boolean).join(' — ');
     const can = m.can || {};
-    $('[data-act="previous"]').disabled = can.previous === false;
-    $('[data-act="next"]').disabled = can.next === false;
-    $('[data-act="toggle"]').disabled = can.toggle === false;
+    for (const b of $$('[data-act="previous"]')) b.disabled = can.previous === false;
+    for (const b of $$('[data-act="next"]')) b.disabled = can.next === false;
+    for (const b of $$('[data-act="toggle"]')) b.disabled = can.toggle === false;
+    $('.mtitle').textContent = [m.title, m.artist].filter(Boolean).join(' — ') || 'Unknown song';
+    $('.face-dock').classList.toggle('nomusic', !hasMusic());
     $('.bar').classList.toggle('seekable', !!can.seek);
     $('.t-music').disabled = !hasMusic();
     renderProgress();
@@ -190,16 +204,16 @@
   }
   setInterval(() => { if (st.view === 'open') renderProgress(); }, 500);
 
+  async function control(act) {
+    if (act === 'toggle') {
+      st.media = Object.assign({}, st.media, { state: st.media.state === 'playing' ? 'paused' : 'playing', position: position().pos, updated: Date.now() });
+      setView(st.view);
+    }
+    await api.control(act);
+  }
   $('.face-open').addEventListener('click', async e => {
     const b = e.target.closest('[data-act]');
-    if (b && !b.disabled) {
-      if (b.dataset.act === 'toggle') {
-        st.media = Object.assign({}, st.media, { state: st.media.state === 'playing' ? 'paused' : 'playing', position: position().pos, updated: Date.now() });
-        setView(st.view);
-      }
-      await api.control(b.dataset.act);
-      return;
-    }
+    if (b && !b.disabled) { await control(b.dataset.act); return; }
     const bar = e.target.closest('.bar.seekable');
     if (bar) {
       const r = bar.getBoundingClientRect();
@@ -350,6 +364,130 @@
   });
   $('.face-pop-update').addEventListener('click', e => { if (e.target.closest('[data-gel="restart-update"]')) api.gel('restart-update'); });
 
+  // ---------- As the taskbar: the dock ----------
+  // Gel's main process lists the apps (pins in the taskbar's order, then other open apps) and
+  // does the clicking; this page only shows them and sends their ids.
+  const DATA_ICON = /^data:image\/(png|jpeg|gif|webp|bmp);base64,[A-Za-z0-9+/=]+$/;
+  function dockWidth() {
+    const items = st.dock.items;
+    const pinned = items.some(i => i.pinned);
+    const other = items.some(i => !i.pinned);
+    const want = 32 + (items.length + 1) * 48 + 13 * (pinned && other ? 2 : 1);
+    const max = Math.min(860, window.innerWidth - 40);
+    return Math.round(Math.max(Math.min(600, max), Math.min(want, max)));
+  }
+  function tileFor(item) {
+    const b = document.createElement('button');
+    b.className = `tile${item.running ? ' running' : ''}${item.front ? ' front' : ''}`;
+    b.dataset.app = item.id;
+    const name = String(item.name || 'App');
+    b.dataset.name = item.count > 1 ? `${name} · ${item.count} windows` : name;
+    b.setAttribute('aria-label', name);
+    if (typeof item.icon === 'string' && DATA_ICON.test(item.icon)) {
+      const img = document.createElement('img');
+      img.alt = '';
+      img.src = item.icon;
+      b.append(img);
+    } else {
+      const l = document.createElement('span');
+      l.className = 'letter';
+      l.textContent = (name.match(/[A-Za-z0-9]/) || ['•'])[0].toUpperCase();
+      b.append(l);
+    }
+    const dot = document.createElement('i');
+    dot.className = 'dot';
+    b.append(dot);
+    return b;
+  }
+  function renderDock() {
+    const items = st.dock.items;
+    const sig = JSON.stringify(items.map(i => [i.id, i.name, i.running, i.front, i.count, i.pinned, i.icon ? i.icon.length : 0]));
+    if (sig !== st.dock.sig) {
+      st.dock.sig = sig;
+      const box = $('.tiles');
+      const keep = box.scrollLeft;
+      box.textContent = '';
+      let wasPinned = null;
+      for (const item of items) {
+        if (wasPinned === true && !item.pinned) {
+          const sep = document.createElement('span');
+          sep.className = 'sep';
+          box.append(sep);
+        }
+        wasPinned = !!item.pinned;
+        box.append(tileFor(item));
+      }
+      box.scrollLeft = keep;
+    }
+    if (st.view === 'dock') {
+      const w = `${dockWidth()}px`;
+      if (stage.style.getPropertyValue('--w') !== w) { stage.style.setProperty('--w', w); reportHit(); }
+    }
+  }
+  async function loadDock() {
+    if (st.dock.busy || !tbMode()) return;
+    st.dock.busy = true;
+    try {
+      const r = await api.dock();
+      if (r && r.ok && Array.isArray(r.items)) { st.dock.items = r.items; renderDock(); }
+    } catch (_) { /* next time */ } finally { st.dock.busy = false; }
+  }
+  function dockPolling(on) {
+    if (on && !st.dock.timer) {
+      loadDock();
+      st.dock.timer = setInterval(loadDock, DOCK_MS);
+    } else if (!on && st.dock.timer) {
+      clearInterval(st.dock.timer);
+      st.dock.timer = null;
+      setHint('');
+    }
+  }
+  function setHint(text) {
+    st.dock.hint = text;
+    $('.hint').textContent = text;
+    $('.face-dock').classList.toggle('naming', !!text);
+  }
+  const dock = $('.face-dock');
+  dock.addEventListener('click', async e => {
+    const tile = e.target.closest('[data-app]');
+    if (tile) {
+      let r = null;
+      try { r = await api.app(tile.dataset.app, 'click'); } catch (_) { r = null; }
+      setTimeout(loadDock, r && r.gone ? 0 : 400);
+      return;
+    }
+    const k = e.target.closest('[data-key]');
+    if (k) { api.key(k.dataset.key); return; }
+    if (e.target.closest('[data-peek]')) { api.peek(); return; }
+    const act = e.target.closest('[data-act]');
+    if (act && !act.disabled) { await control(act.dataset.act); return; }
+    if (e.target.closest('[data-mini-open]')) setView('open');
+  });
+  // Middle-click: another window of that app
+  dock.addEventListener('mousedown', e => { if (e.button === 1) e.preventDefault(); });
+  dock.addEventListener('auxclick', async e => {
+    if (e.button !== 1) return;
+    const tile = e.target.closest('[data-app]');
+    if (!tile) return;
+    try { await api.app(tile.dataset.app, 'new'); } catch (_) { /* nothing to do */ }
+    setTimeout(loadDock, 700);
+  });
+  $('.tiles').addEventListener('wheel', e => {
+    const t = $('.tiles');
+    if (t.scrollWidth > t.clientWidth) { t.scrollLeft += e.deltaY || e.deltaX; e.preventDefault(); }
+  }, { passive: false });
+  dock.addEventListener('mouseover', e => { const n = e.target.closest('[data-name]'); setHint(n ? n.dataset.name : ''); });
+  dock.addEventListener('mouseleave', () => setHint(''));
+
+  function renderClock() {
+    const now = new Date();
+    const t = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    $('.bclock').textContent = t;
+    $('.dclock').textContent = t;
+    $('.ddate').textContent = now.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
+  }
+  setInterval(() => { if (tbMode()) renderClock(); }, CLOCK_MS);
+
   // ---------- The tabs ----------
   stage.addEventListener('click', e => {
     const go = e.target.closest('[data-go]');
@@ -359,6 +497,7 @@
   function render() {
     renderMusic();
     if (st.view === 'gel') renderGel();
+    if (tbMode()) renderClock();
   }
 
   // ---------- News from Gel ----------
