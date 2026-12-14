@@ -386,8 +386,11 @@ const SELFTEST = process.argv.includes('--gel-desktop-selftest');
 // Used by the Windows build check only (test/windows/quit-check.js): once Gel is up with the
 // animated wallpaper on, it quits the way the tray's "Quit Gel" does, noting each step.
 const QUIT_CHECK = process.argv.includes('--gel-quit-check');
+// Used by the Windows build check only (test/windows/island-click-check.js): notes what the island
+// sees and does while a pretend mouse hovers over it and clicks its buttons.
+const ISLAND_CHECK = process.argv.includes('--gel-island-check');
 const quitNote = line => {
-  if (!QUIT_CHECK || !process.env.GEL_QUIT_CHECK_OUT) return;
+  if ((!QUIT_CHECK && !ISLAND_CHECK) || !process.env.GEL_QUIT_CHECK_OUT) return;
   try { fs.appendFileSync(process.env.GEL_QUIT_CHECK_OUT, `${Date.now()} ${line}\n`); } catch (_) { /* nowhere to write */ }
 };
 const desktop = registerDesktop({
@@ -399,6 +402,7 @@ const desktop = registerDesktop({
   onRestartUpdate: () => installUpdate(),
   getUpdate: () => Object.assign({ current: app.getVersion() }, updateState),
   onIslandSettings: s => syncIslandShortcut(s),
+  onIslandEvent: (name, data) => quitNote(`${name} ${JSON.stringify(data)}`),
 });
 
 // Ctrl+Alt+G opens the island, while it's on (and the shortcut is wanted)
@@ -526,6 +530,7 @@ app.whenReady().then(() => {
   roblox.startWatching();
   youtube.refresh();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
+  if (ISLAND_CHECK) islandCheck();
   if (QUIT_CHECK) {
     quitNote(`started, animated wallpaper saved: ${liveOn}`);
     setTimeout(() => {
@@ -543,6 +548,30 @@ app.whenReady().then(() => {
     }, 12000);
   }
 });
+
+// The island check: once the island shows, note where it is, everything its page hears from the
+// mouse, and where its buttons are once it has opened. Gel quits by itself after a minute.
+function islandCheck() {
+  const islandWin = () => BrowserWindow.getAllWindows().find(w => !w.isDestroyed() && w.getTitle() === 'Gel island');
+  const js = code => { const w = islandWin(); return w ? w.webContents.executeJavaScript(code).catch(err => `error ${err.message}`) : Promise.resolve(null); };
+  let shown = false;
+  let lastView = '';
+  setInterval(async () => {
+    const st = desktop.islandState();
+    if (!shown && st && st.shown) {
+      shown = true;
+      quitNote(`island shown ${JSON.stringify(st)}`);
+      await js(`window.__ev = []; ['mouseenter', 'mouseleave', 'mousemove', 'mousedown', 'mouseup', 'click'].forEach(t => document.addEventListener(t, e => { const el = e.target; const what = (el.closest && el.closest('[data-act]') && el.closest('[data-act]').dataset.act) || el.id || el.className || el.tagName; const last = window.__ev[window.__ev.length - 1]; const item = t + ':' + (typeof what === 'string' ? what : 'svg'); if (t !== 'mousemove' || last !== item) window.__ev.push(item); }, true)); 'listening'`);
+    }
+    if (shown) {
+      const ev = await js('JSON.stringify((window.__ev || []).splice(0))');
+      if (ev && ev !== '[]') quitNote(`page ${ev}`);
+      const view = await js(`document.getElementById('stage').className + ' | ' + JSON.stringify(Object.fromEntries(['previous', 'toggle', 'next'].map(a => { const r = document.querySelector('[data-act=' + a + ']').getBoundingClientRect(); return [a, [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)]]; })))`);
+      if (view !== lastView) { lastView = view; quitNote(`view ${view}`); }
+    }
+  }, 500);
+  setTimeout(() => app.quit(), 60000);
+}
 
 // Closing Gel's window keeps it running only while the animated wallpaper or the island is on (see the jelly by the clock).
 app.on('window-all-closed', () => { if (!IS_MAC && !SELFTEST && !desktop.keepsRunning()) app.quit(); });

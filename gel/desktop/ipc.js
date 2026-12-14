@@ -42,7 +42,7 @@ function registerDesktop({
   helper: injectedHelper = null, live: injectedLive = null, island: injectedIsland = null,
   vendorDir = null, preloadIsland = null,
   openMain = () => {}, quit = () => {}, setTimer = setTimeout, clearTimer = clearTimeout,
-  onRestartUpdate = () => {}, getUpdate = () => null, onIslandSettings = () => {},
+  onRestartUpdate = () => {}, getUpdate = () => null, onIslandSettings = () => {}, onIslandEvent = () => {},
 }) {
   const isWin = platform === 'win32';
   const build = Number(String(osRelease).split('.')[2]) || 0;
@@ -651,14 +651,23 @@ function registerDesktop({
     return { ok: true, settings: islandSettings };
   });
   ipcMain.handle('island:ready', async () => ({ ok: true, settings: islandSettings, live: liveState(), update: getUpdate() }));
-  if (ipcMain.on) ipcMain.on('island:mouse', (_e, m) => { if (island) island.mouse(!!(m && m.inside)); });
+  if (ipcMain.on) {
+    ipcMain.on('island:mouse', (_e, m) => {
+      const inside = !!(m && m.inside);
+      onIslandEvent('mouse', { inside });
+      if (island) island.mouse(inside);
+    });
+  }
   const MUSIC = ['toggle', 'next', 'previous', 'seek'];
   ipcMain.handle('island:control', async (_e, req) => {
     const r = req && typeof req === 'object' ? req : {};
     if (!isWin || !MUSIC.includes(r.action)) return { ok: false };
     const args = { action: r.action };
     if (r.action === 'seek') args.position = Math.max(0, Number(r.position) || 0);
-    try { return await getHelper().call('media-control', args); } catch (_) { return { ok: false }; }
+    let res;
+    try { res = await getHelper().call('media-control', args); } catch (err) { res = { ok: false, error: err.message }; }
+    onIslandEvent('control', { action: r.action, res });
+    return res;
   });
   ipcMain.handle('island:volume', async (_e, req) => {
     const r = req && typeof req === 'object' ? req : {};
