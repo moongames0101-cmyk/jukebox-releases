@@ -113,6 +113,11 @@ jobs:
       - name: Check Gel quits completely with the animated wallpaper and the island on
         run: node test/windows/quit-check.js
 
+      # The island as the taskbar: Windows' taskbar goes while Gel runs and always comes back,
+      # when Gel quits and when Gel is killed.
+      - name: Check the island taskbar hides the taskbar and always gives it back
+        run: node test/windows/taskbar-check.js
+
       # The island's music buttons must work with a real mouse: hover to open it, then click.
       - name: Check the island's buttons work with a real mouse
         run: node test/windows/island-click-check.js
