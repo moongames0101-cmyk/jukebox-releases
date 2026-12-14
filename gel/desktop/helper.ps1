@@ -706,6 +706,13 @@ function Invoke-Gel([string]$cmd, $a) {
         if ($ah -eq 1) { [GelBar]::SetAutoHide($true) } elseif ($ah -eq 0) { [GelBar]::SetAutoHide($false) }
         $null = [GelBar]::HideAll()
         [GelBar]::Keep($true)
+        # Explorer redraws the taskbar as it takes in auto-hide; the timer hides it again, so
+        # answer once it has settled
+        Start-Sleep -Milliseconds 300
+        for ($i = 0; $i -lt 12; $i++) {
+          if ((Get-BarState).visible -eq 0) { break }
+          Start-Sleep -Milliseconds 100
+        }
       } else {
         [GelBar]::Keep($false)
         [GelBar]::ShowAll()
