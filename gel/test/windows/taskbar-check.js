@@ -23,7 +23,7 @@ const gelSaid = [];
 const guardLog = () => { try { return fs.readFileSync(path.join(dataDir, 'taskbar-guard.log'), 'utf8').trim().replace(/\r?\n/g, ' / '); } catch (err) { return `none (${err.code})`; } };
 const ps = cmd => { try { return execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', cmd], { encoding: 'utf8', windowsHide: true, timeout: 60000 }).trim(); } catch (err) { return `couldn't tell (${err.message.split('\n')[0]})`; } };
 // Every watcher that's running: who started it, when, how much it has run and what its threads are doing
-const watchers = () => ps("Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | Where-Object { $_.CommandLine -like '*taskbar-guard*' } | ForEach-Object { $p = Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue; $t = if ($p) { ($p.Threads | ForEach-Object { \"$($_.ThreadState)/$($_.WaitReason)\" } | Group-Object | ForEach-Object { \"$($_.Count)x$($_.Name)\" }) -join ',' } else { 'gone' }; \"pid $($_.ProcessId) parent $($_.ParentProcessId) started $($_.CreationDate.ToString('HH:mm:ss.fff')) cpu $([int]($p.TotalProcessorTime.TotalMilliseconds))ms threads $t\" }") || 'none';
+const watchers = () => ps("Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*taskbar-guard*' } | ForEach-Object { $p = Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue; $t = if ($p) { ($p.Threads | ForEach-Object { \"$($_.ThreadState)/$($_.WaitReason)\" } | Group-Object | ForEach-Object { \"$($_.Count)x$($_.Name)\" }) -join ',' } else { 'gone' }; \"pid $($_.ProcessId) parent $($_.ParentProcessId) started $($_.CreationDate.ToString('HH:mm:ss.fff')) cpu $([int]($p.TotalProcessorTime.TotalMilliseconds))ms threads $t\" }") || 'none';
 const problems = [];
 const notes = [];
 const note = line => { notes.push(line); console.log(line); };
@@ -89,6 +89,12 @@ const savedOriginal = () => { try { return JSON.parse(fs.readFileSync(originalPa
     note(`quit run: back ${r.ok} after ${r.after}ms ${JSON.stringify(r.state)}`);
     if (!r.ok) problems.push(`after Gel quit, the taskbar wasn't back as it was within ${BACK_WITHIN / 1000}s`);
     if (savedOriginal().taskbarHide) problems.push('after Gel quit, the saved auto-hide setting was left behind');
+    // Gel's watcher must have been running, and must stand down once Gel has given the taskbar back
+    let stood = false;
+    for (let i = 0; i < 12 && !stood; i++) { stood = /gave the taskbar back itself/.test(guardLog()); if (!stood) await sleep(250); }
+    note(`quit run: watcher log ${guardLog()}`);
+    if (!/watching Gel/.test(guardLog())) problems.push("Gel's watcher never started");
+    else if (!stood) problems.push("Gel's watcher didn't stand down after Gel quit");
     let text = '';
     try { text = fs.readFileSync(out, 'utf8'); } catch (_) { /* reported below */ }
     const islandNote = text.split(/\r?\n/).find(l => / island \{/.test(l));
@@ -118,6 +124,7 @@ const savedOriginal = () => { try { return JSON.parse(fs.readFileSync(originalPa
         note(`kill run: back ${late.ok} after another ${late.after}ms`);
       }
       note(`kill run: watcher log after the kill: ${guardLog()}`);
+      if (!/Gel has gone/.test(guardLog())) problems.push("the watcher didn't notice Gel had gone");
       note(`kill run: watchers after the kill: ${watchers()}`);
     }
   } catch (err) {
@@ -129,27 +136,6 @@ const savedOriginal = () => { try { return JSON.parse(fs.readFileSync(originalPa
     // Whatever happened, leave the build machine with its taskbar
     if (before && before.bars) { try { await h.call('taskbar-hide', { hide: false, autohide: before.autohide }, { timeout: 60000 }); } catch (_) { /* nothing more to do */ } }
     h.stop();
-  }
-  // Diagnosis: start the watcher straight from this check a few ways, with nothing to wait for
-  // (Gel pid 0), and see which ones run. The taskbar is already back, so showing it changes nothing.
-  if (problems.length && before && before.bars) {
-    const { GUARD_SCRIPT } = require('../../desktop/taskbar');
-    const ways = [
-      ['detached, hidden window (as Gel)', true, ['-WindowStyle', 'Hidden']],
-      ['detached, no window style', true, []],
-      ['attached', false, ['-WindowStyle', 'Hidden']],
-    ];
-    for (const [name, detached, extra] of ways) {
-      const dir = fs.mkdtempSync(path.join(tmp, 'guard-'));
-      const file = path.join(dir, 'taskbar-guard.ps1');
-      fs.writeFileSync(file, GUARD_SCRIPT);
-      const t0 = Date.now();
-      const c = spawn('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', ...extra, '-ExecutionPolicy', 'Bypass', '-File', file, '-GelPid', '0', '-AutoHide', String(before.autohide)], { detached, windowsHide: true, stdio: 'ignore' });
-      if (detached) c.unref();
-      let logText = '';
-      while (Date.now() - t0 < 20000 && !/done/.test(logText)) { await sleep(250); try { logText = fs.readFileSync(path.join(dir, 'taskbar-guard.log'), 'utf8').trim().replace(/\r?\n/g, ' / '); } catch (_) { logText = ''; } }
-      note(`try ${name}: ${Date.now() - t0}ms: ${logText || 'no log'}`);
-    }
   }
   if (gelSaid.length) note(`Gel said: ${gelSaid.slice(0, 30).join(' / ')}`);
   const summary = JSON.stringify({ ok: !problems.length, problems, notes });

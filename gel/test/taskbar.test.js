@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { parsePins, parseWindows, buildDock, createTaskbar, GUARD_FILE } = require('../desktop/taskbar');
+const { parsePins, parseWindows, buildDock, createTaskbar, GUARD_FILE, GUARD_TOKEN } = require('../desktop/taskbar');
 
 const DIR = 'C:\\Users\\moong\\AppData\\Roaming\\Microsoft\\Internet Explorer\\Quick Launch\\User Pinned\\TaskBar';
 const u16 = s => Buffer.from(s, 'utf16le');
@@ -122,9 +122,14 @@ test('turning it on saves auto-hide as it was, hides every taskbar and starts a 
   assert.deepEqual(s.calls.find(c => c[0] === 'taskbar-hide')[1], { hide: true, autohide: 1 });
   assert.equal(s.spawned.length, 1);
   const g = s.spawned[0];
-  assert.equal(g.opts.detached, true, 'the watcher outlives Gel');
+  // A detached PowerShell never runs its script, so Gel starts a hidden one that starts the
+  // watcher on its own (outside Gel's process group) and then ends
+  assert.notEqual(g.opts.detached, true);
+  assert.equal(g.opts.windowsHide, true);
   assert.ok(g.args.includes(path.join(s.dir, GUARD_FILE)), 'it runs from Gel\'s data folder, not the app folder an update replaces');
-  assert.deepEqual(g.args.slice(-4), ['-GelPid', '4242', '-AutoHide', '0']);
+  const token = fs.readFileSync(path.join(s.dir, GUARD_TOKEN), 'utf8');
+  assert.match(token, /^[0-9a-f]{16}$/);
+  assert.deepEqual(g.args.slice(-7), ['-GelPid', '4242', '-AutoHide', '0', '-Token', token, '-Hop']);
   assert.ok(fs.existsSync(path.join(s.dir, GUARD_FILE)));
   await s.tb.enable();
   assert.deepEqual(s.original().taskbarHide, { autohide: 0 }, 'turning it on twice keeps the first saved state');
@@ -139,11 +144,12 @@ test('turning it off puts the taskbar back exactly and stops the watcher', async
   assert.equal(s.tb.on(), false);
   assert.deepEqual(s.calls.filter(c => c[0] === 'taskbar-hide').at(-1)[1], { hide: false, autohide: 0 });
   assert.equal(s.bar().visible, 3);
-  assert.deepEqual(s.killed, [9000]);
+  assert.equal(fs.existsSync(path.join(s.dir, GUARD_TOKEN)), false);
   assert.equal(s.original().taskbarHide, undefined);
   assert.equal(s.timers.filter(t => t.live).length, 0);
   await s.tb.disable();
   assert.equal(s.calls.filter(c => c[0] === 'taskbar-hide').length, 2, 'turning it off again does nothing');
+  assert.equal(fs.existsSync(path.join(s.dir, GUARD_TOKEN)), false, 'the watcher is told to stand down');
 });
 
 test('show taskbar for a moment, then it goes again', async () => {
@@ -200,7 +206,7 @@ test('if putting the taskbar back fails, the watcher is left running so it still
   await s.tb.enable();
   s.failHide();
   assert.equal(await s.tb.disable(), false);
-  assert.deepEqual(s.killed, []);
+  assert.equal(fs.existsSync(path.join(s.dir, GUARD_TOKEN)), true, 'the watcher still has its say');
   assert.deepEqual(s.original().taskbarHide, { autohide: 0 }, 'and the saved state stays for next time');
 });
 
@@ -227,7 +233,7 @@ test('switching on and off quickly ends the way it was last asked', async () => 
   assert.equal(s.tb.on(), false);
   assert.equal(s.bar().visible, 3, 'the taskbar is showing');
   assert.equal(s.original().taskbarHide, undefined);
-  assert.deepEqual(s.killed, [9000], 'and the watcher is gone');
+  assert.equal(fs.existsSync(path.join(s.dir, GUARD_TOKEN)), false, 'and the watcher stands down');
 });
 
 test("a shortcut's icon comes from its own icon file or program, not from a library of icons", async () => {
@@ -265,4 +271,24 @@ test('an icon path written with %folders% is filled in first', async () => {
   const s = setup({ link: () => ({ target: 'C:\\Apps\\a.exe', icon: '%LocalAppData%\\Discord\\app.ico' }), env: { LOCALAPPDATA: 'C:\\Users\\moong\\AppData\\Local' } });
   await s.tb.dock();
   assert.deepEqual(s.iconAsks, ['C:\\Users\\moong\\AppData\\Local\\Discord\\app.ico']);
+});
+
+test('a new watcher each time the mode goes on, and the old one is told it is no longer wanted', async () => {
+  const s = setup();
+  await s.tb.enable();
+  const first = fs.readFileSync(path.join(s.dir, GUARD_TOKEN), 'utf8');
+  await s.tb.disable();
+  await s.tb.enable();
+  const second = fs.readFileSync(path.join(s.dir, GUARD_TOKEN), 'utf8');
+  assert.notEqual(first, second);
+  assert.equal(s.spawned.length, 2);
+});
+
+test("the watcher's script stands down when its token goes and starts itself again on its own", () => {
+  const { GUARD_SCRIPT } = require('../desktop/taskbar');
+  assert.match(GUARD_SCRIPT, /\[switch\]\$Hop/);
+  assert.match(GUARD_SCRIPT, /Start-Process/);
+  assert.match(GUARD_SCRIPT, /WaitForExit\(1000\)/);
+  assert.match(GUARD_SCRIPT, new RegExp(GUARD_TOKEN.replace('.', '\\.')));
+  assert.equal(/[^\x09\x0a\x0d\x20-\x7e]/.test(GUARD_SCRIPT), false, 'plain ASCII for Windows PowerShell');
 });

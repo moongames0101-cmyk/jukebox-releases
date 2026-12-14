@@ -3,10 +3,12 @@
 // off, when Gel quits, and (through a small watcher that outlives Gel) when Gel is killed.
 // The island page only ever sends dock ids and fixed key names; this file maps them itself.
 
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
 const GUARD_FILE = 'taskbar-guard.ps1';
+const GUARD_TOKEN = 'taskbar-guard.on';
 const CHECK_MS = 5000;
 const PINS_MS = 30000;
 const KEYS = ['start', 'quick', 'notifications', 'desktop'];
@@ -14,11 +16,23 @@ const APP_ID = /^([A-Za-z0-9][A-Za-z0-9.-]*_[a-z0-9]{13})![A-Za-z0-9._-]+$/;
 
 // Runs on its own after Gel starts it: waits for Gel to end, then shows the taskbar and puts
 // auto-hide back the way it was. It lives in Gel's data folder so an update can't remove it.
-const GUARD_SCRIPT = `param([int]$GelPid = 0, [int]$AutoHide = 0)
+// Gel starts it with -Hop: that copy starts the real watcher by itself and ends, so the watcher
+// has its own hidden console (a detached PowerShell never runs its script) and isn't part of
+// Gel's process group, which Windows closes when Gel is killed. Gel tells it to stand down by
+// removing or replacing the token file.
+const GUARD_SCRIPT = `param([int]$GelPid = 0, [int]$AutoHide = 0, [string]$Token = '', [switch]$Hop)
 $ErrorActionPreference = 'SilentlyContinue'
 $log = Join-Path $PSScriptRoot 'taskbar-guard.log'
+$tokenFile = Join-Path $PSScriptRoot '${GUARD_TOKEN}'
 function Note([string]$t) { Add-Content -LiteralPath $log -Value ('{0:HH:mm:ss.fff} {1}' -f (Get-Date), $t) }
-Set-Content -LiteralPath $log -Value ('{0:HH:mm:ss.fff} watching Gel {1}' -f (Get-Date), $GelPid)
+function Wanted { $now = Get-Content -LiteralPath $tokenFile -Raw -ErrorAction SilentlyContinue; return ($Token -ne '' -and $now -ne $null -and $now.Trim() -eq $Token) }
+if ($Hop) {
+  Set-Content -LiteralPath $log -Value ('{0:HH:mm:ss.fff} starting the watcher for Gel {1}' -f (Get-Date), $GelPid)
+  $args2 = @('-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', ('"' + $PSCommandPath + '"'), '-GelPid', $GelPid, '-AutoHide', $AutoHide, '-Token', $Token)
+  try { Start-Process -FilePath 'powershell.exe' -ArgumentList $args2 -WindowStyle Hidden -ErrorAction Stop } catch { Note ('could not start the watcher: ' + $_.Exception.Message) }
+  exit
+}
+Note ('watching Gel {0}' -f $GelPid)
 try {
 Add-Type -ErrorAction Stop -TypeDefinition @'
 using System;
@@ -44,13 +58,19 @@ public static class GelGuard {
 '@
 } catch { Note ('could not get ready: ' + $_.Exception.Message) }
 Note 'ready'
-$gel = Get-Process -Id $GelPid
-if ($gel) { $gel.WaitForExit() }
+$gel = $null
+if ($GelPid -gt 0) { $gel = Get-Process -Id $GelPid }
+while ($gel -and -not $gel.WaitForExit(1000)) {
+  if (-not (Wanted)) { Note 'Gel gave the taskbar back itself'; exit }
+}
+if (-not (Wanted)) { Note 'Gel gave the taskbar back itself'; exit }
 Note 'Gel has gone; giving the taskbar back'
 for ($i = 0; $i -lt 6; $i++) {
+  if (-not (Wanted)) { break }
   try { [GelGuard]::Restore($AutoHide) } catch { Note ('restore failed: ' + $_.Exception.Message) }
   Start-Sleep -Milliseconds 500
 }
+if (Wanted) { Remove-Item -LiteralPath $tokenFile -Force }
 Note 'done'
 `;
 
@@ -170,7 +190,6 @@ function buildDock(pins, wins, appNames = new Map()) {
 function createTaskbar({
   helper, shell, nativeImage, spawn, dataDir, gelPid = process.pid, log = () => {},
   getFileIcon = async () => null, loadOriginal, saveOriginal,
-  killPid = pid => { try { process.kill(pid); } catch (_) { /* already gone */ } },
   setTimer = setTimeout, clearTimer = clearTimeout, env = process.env,
 }) {
   let on = false;
@@ -196,14 +215,20 @@ function createTaskbar({
 
   function startGuard(autohide) {
     const file = path.join(dataDir, GUARD_FILE);
+    const token = crypto.randomBytes(8).toString('hex');
     fs.mkdirSync(dataDir, { recursive: true });
     fs.writeFileSync(file, GUARD_SCRIPT);
-    const child = spawn('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass',
-      '-File', file, '-GelPid', String(gelPid), '-AutoHide', String(autohide)], { detached: true, windowsHide: true, stdio: 'ignore' });
-    if (child && child.unref) child.unref();
+    fs.writeFileSync(path.join(dataDir, GUARD_TOKEN), token);
+    const child = spawn('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+      '-File', file, '-GelPid', String(gelPid), '-AutoHide', String(autohide), '-Token', token, '-Hop'], { windowsHide: true, stdio: 'ignore' });
     if (child && child.on) child.on('error', err => log(`taskbar watcher could not start: ${err.message}`));
-    log(`taskbar watcher started (pid ${child && child.pid}, watching Gel ${gelPid})`);
-    return child && child.pid ? child.pid : null;
+    log(`taskbar watcher starting (watching Gel ${gelPid})`);
+    return token;
+  }
+  // The watcher stands down once its token is gone (or replaced by a newer one)
+  function stopGuard(token) {
+    const f = path.join(dataDir, GUARD_TOKEN);
+    try { if (fs.readFileSync(f, 'utf8').trim() === token) fs.unlinkSync(f); } catch (_) { /* already gone */ }
   }
 
   async function check() {
@@ -251,7 +276,7 @@ function createTaskbar({
       log(`taskbar restore failed: ${err.message}`);
       return false;
     }
-    if (guard) { killPid(guard); guard = null; }
+    if (guard) { stopGuard(guard); guard = null; }
     const original = loadOriginal() || {};
     delete original.taskbarHide;
     saveOriginal(original);
@@ -381,4 +406,4 @@ function createTaskbar({
   return { enable, disable, on: () => on, peek, dock, act, key };
 }
 
-module.exports = { createTaskbar, parsePins, parseWindows, buildDock, GUARD_FILE, GUARD_SCRIPT, KEYS };
+module.exports = { createTaskbar, parsePins, parseWindows, buildDock, GUARD_FILE, GUARD_TOKEN, GUARD_SCRIPT, KEYS };
