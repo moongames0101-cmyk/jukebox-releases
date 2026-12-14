@@ -124,6 +124,7 @@ function registerDesktop({
         BrowserWindow, screen, helper: getHelper(), appDir, log,
         preload: preloadIsland || path.join(appDir, 'preload-island.js'),
         getSettings: () => islandSettings,
+        onHover: on => onIslandEvent('hover', { inside: on }),
       });
     }
     return island;
@@ -652,10 +653,13 @@ function registerDesktop({
   });
   ipcMain.handle('island:ready', async () => ({ ok: true, settings: islandSettings, live: liveState(), update: getUpdate() }));
   if (ipcMain.on) {
-    ipcMain.on('island:mouse', (_e, m) => {
-      const inside = !!(m && m.inside);
-      onIslandEvent('mouse', { inside });
-      if (island) island.mouse(inside);
+    // Where the pill is in the island's window, so Gel knows when the pointer is over it
+    ipcMain.on('island:hit', (_e, r) => {
+      if (!island || !r || typeof r !== 'object') return;
+      const n = v => (Number.isFinite(Number(v)) ? Math.round(Number(v)) : null);
+      const rect = { x: n(r.x), y: n(r.y), width: n(r.width), height: n(r.height) };
+      if (Object.values(rect).some(v => v === null)) return;
+      island.hit(rect);
     });
   }
   const MUSIC = ['toggle', 'next', 'previous', 'seek'];

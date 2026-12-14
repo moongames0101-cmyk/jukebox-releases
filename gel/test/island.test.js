@@ -78,7 +78,7 @@ test('opens at the top centre of the main screen without taking focus', async ()
   assert.equal(w.opts.skipTaskbar, true);
   assert.equal(w.opts.type, 'toolbar', "kept out of Alt+Tab");
   assert.deepEqual(w.shownWith, ['showInactive'], 'shown without taking focus');
-  assert.deepEqual(w.ignore, [true, { forward: true }], 'clicks go through until the pointer is over the pill');
+  assert.deepEqual(w.ignore, [true, undefined], 'clicks go through until the pointer is over the pill');
   assert.deepEqual(w.top[0], [true, 'screen-saver']);
   assert.match(w.file.replace(/\\/g, '/'), /\/gel\/src\/island\/island\.html$/);
   assert.deepEqual(isl.state(), { shown: true, hidden: false, bounds: w.getBounds(), screenId: '1' });
@@ -105,14 +105,49 @@ test('moves to the main screen when its screen goes away', async () => {
   isl.drop();
 });
 
-test('lets clicks through until the pointer is over the pill', async () => {
-  const f = fakes();
+test('takes clicks only while the pointer is over the pill, tracked by Gel itself', async () => {
+  const f = fakes({ answers: { covered: { full: false, whole: false }, media: { state: 'none' }, volume: { ok: true, level: 0.5, muted: false } } });
+  let cursor = { x: 960, y: 600 };
+  f.screen.getCursorScreenPoint = () => cursor;
   const { isl } = island(f);
   await isl.start();
-  isl.mouse(true);
-  assert.deepEqual(f.made[0].ignore, [false, { forward: true }]);
-  isl.mouse(false);
-  assert.deepEqual(f.made[0].ignore, [true, { forward: true }]);
+  const w = f.made[0];
+  assert.deepEqual(w.ignore, [true, undefined], 'clicks go through; no mouse moves are passed on');
+  isl.hit({ x: 158, y: 0, width: 244, height: 58 }); // the pill and a little around it, in the window
+  await f.run(60);
+  assert.deepEqual(w.ignore, [true, undefined], 'the pointer is far away');
+  cursor = { x: 680 + 280, y: 20 };
+  await f.run(60);
+  assert.deepEqual(w.ignore, [false, undefined], 'over the pill: clicks land on the island');
+  assert.deepEqual(w.sent.filter(([ch]) => ch === 'island:hover').at(-1), ['island:hover', { inside: true }]);
+  const sends = w.sent.length;
+  await f.run(60);
+  assert.equal(w.sent.length, sends, 'nothing more is sent while the pointer stays put');
+  isl.hit({ x: 50, y: 0, width: 460, height: 160 }); // it opened
+  cursor = { x: 680 + 480, y: 140 };
+  await f.run(60);
+  assert.deepEqual(w.ignore, [false, undefined], 'the opened island still takes clicks');
+  cursor = { x: 680 + 480, y: 400 };
+  await f.run(60);
+  assert.deepEqual(w.ignore, [true, undefined], 'moving away lets clicks through again');
+  assert.deepEqual(w.sent.filter(([ch]) => ch === 'island:hover').at(-1), ['island:hover', { inside: false }]);
+  isl.drop();
+});
+
+test('no pointer tracking while the island is hidden for full-screen', async () => {
+  let cov = { full: false, whole: true, screen: { left: 0, top: 0, right: 1920, bottom: 1080 } };
+  const f = fakes({ answers: { covered: () => cov, media: { state: 'none' }, volume: { ok: true, level: 0.5, muted: false } } });
+  let asked = 0;
+  f.screen.getCursorScreenPoint = () => { asked += 1; return { x: 960, y: 20 }; };
+  const { isl } = island(f);
+  await isl.start();
+  isl.hit({ x: 158, y: 0, width: 244, height: 58 });
+  await f.run(2000);
+  assert.equal(isl.state().hidden, true);
+  asked = 0;
+  await f.run(60);
+  assert.equal(asked, 0);
+  assert.deepEqual(f.made[0].ignore, [true, undefined]);
   isl.drop();
 });
 
@@ -212,7 +247,7 @@ test('drop takes the window down at once, and stop leaves nothing running', asyn
   assert.equal(f.timers.filter(t => t.live).length, 0);
   assert.equal(f.screen.listenerCount('display-removed'), 0);
   assert.deepEqual(isl.state(), { shown: false, hidden: false, bounds: null, screenId: null });
-  isl.mouse(true);
+  isl.hit({ x: 0, y: 0, width: 10, height: 10 });
   isl.popup('theme', {});
   await isl.start();
   assert.equal(f.made.length, 2, 'it can start again');
@@ -227,22 +262,5 @@ test('news for the island (like the animated wallpaper pausing) reaches its page
   await isl.start();
   isl.tell({ live: { on: true, paused: true } });
   assert.deepEqual(f.made[0].sent.at(-1), ['island:update', { live: { on: true, paused: true } }]);
-  isl.drop();
-});
-
-test("if the pointer left without the page noticing, clicks go through again", async () => {
-  const f = fakes({ answers: { covered: { full: false, whole: false }, media: { state: 'none' }, volume: { ok: true, level: 0.5, muted: false } } });
-  let cursor = { x: 900, y: 20 };
-  f.screen.getCursorScreenPoint = () => cursor;
-  const { isl } = island(f);
-  await isl.start();
-  const w = f.made[0];
-  isl.mouse(true);
-  await f.run(2000);
-  assert.deepEqual(w.ignore, [false, { forward: true }], 'still over the island');
-  cursor = { x: 900, y: 600 };
-  await f.run(2000);
-  assert.deepEqual(w.ignore, [true, { forward: true }]);
-  assert.deepEqual(w.sent.at(-1), ['island:popup', { kind: 'left', data: {} }]);
   isl.drop();
 });

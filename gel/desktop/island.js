@@ -1,7 +1,9 @@
 // The island: a little pill at the top centre of one screen for your music and Gel.
 // One frameless, see-through window that's always on top and never takes focus. It's as big as
 // the island's biggest state; the page morphs the pill inside it, and clicks go through
-// everything except the pill (the page says when the pointer is over it).
+// everything except the pill. Gel itself tracks where the pointer is (the page says where the pill
+// is): Windows' own enter/leave messages can't be trusted on a click-through window, it keeps
+// saying the mouse left while it's still on the pill.
 const path = require('path');
 
 const ISLAND_W = 560;
@@ -10,16 +12,18 @@ const MEDIA_MS = 1500;
 const VOLUME_MS = 500;
 const COVERED_MS = 2000;
 const DISPLAY_MS = 500;
+const HOVER_MS = 60;
 
-function createIsland({ BrowserWindow, screen, helper, appDir, preload, getSettings, log = () => {}, setTimer = setTimeout, clearTimer = clearTimeout }) {
+function createIsland({ BrowserWindow, screen, helper, appDir, preload, getSettings, log = () => {}, onHover = () => {}, setTimer = setTimeout, clearTimer = clearTimeout }) {
   let win = null;
   let hidden = false;
   let displayId = null;
   let known = '';
   let noVolume = false;
   let starting = null;
-  let takingClicks = false;
-  const timers = { media: null, volume: null, covered: null, display: null };
+  let hitRect = null;
+  let inside = false;
+  const timers = { media: null, volume: null, covered: null, display: null, hover: null };
 
   const alive = () => !!(win && !(win.isDestroyed && win.isDestroyed()));
   const send = (ch, data) => { if (alive()) { try { win.webContents.send(ch, data); } catch (_) { /* window going */ } } };
@@ -78,18 +82,9 @@ function createIsland({ BrowserWindow, screen, helper, appDir, preload, getSetti
     const d = screen.getAllDisplays().find(x => String(x.id) === displayId) || screen.getPrimaryDisplay();
     const mine = screen.dipToScreenRect ? screen.dipToScreenRect(null, d.bounds) : d.bounds;
     const hide = !!(c && sameScreen(c.screen, mine) && (c.whole || c.full));
-    // The page didn't see the pointer leave (it can jump straight off the window): let clicks
-    // through again so the island never blocks what's under it
-    if (takingClicks && screen.getCursorScreenPoint) {
-      const p = screen.getCursorScreenPoint();
-      const b = win.getBounds();
-      if (p.x < b.x || p.y < b.y || p.x >= b.x + b.width || p.y >= b.y + b.height) {
-        mouse(false);
-        popup('left');
-      }
-    }
     if (hide && !hidden) {
       hidden = true;
+      setInside(false);
       win.hide();
     } else if (!hide) {
       if (hidden) { hidden = false; win.showInactive(); }
@@ -97,6 +92,29 @@ function createIsland({ BrowserWindow, screen, helper, appDir, preload, getSetti
     }
     timers.covered = setTimer(pollCovered, COVERED_MS);
   }
+
+  // ---------- Where the pointer is ----------
+  function setInside(now) {
+    if (now === inside) return;
+    inside = now;
+    if (alive()) win.setIgnoreMouseEvents(!now);
+    send('island:hover', { inside: now });
+    try { onHover(now); } catch (_) { /* not important */ }
+  }
+  function pollHover() {
+    timers.hover = null;
+    if (!alive()) return;
+    if (!hidden && hitRect && screen.getCursorScreenPoint) {
+      const p = screen.getCursorScreenPoint();
+      const b = win.getBounds();
+      const x = p.x - b.x;
+      const y = p.y - b.y;
+      setInside(x >= hitRect.x && y >= hitRect.y && x < hitRect.x + hitRect.width && y < hitRect.y + hitRect.height);
+    }
+    timers.hover = setTimer(pollHover, HOVER_MS);
+  }
+  // The page says where the pill is (and a little around it), in the window
+  function hit(rect) { hitRect = rect; }
 
   // ---------- Screens being added, removed or rearranged ----------
   function onDisplays() {
@@ -113,6 +131,7 @@ function createIsland({ BrowserWindow, screen, helper, appDir, preload, getSetti
       hidden = false;
       known = '';
       noVolume = false;
+      inside = false;
       const w = new BrowserWindow(Object.assign(boundsFor(d), {
         frame: false, transparent: true, resizable: false, movable: false, minimizable: false, maximizable: false,
         fullscreenable: false, focusable: false, skipTaskbar: true, type: 'toolbar', alwaysOnTop: true, hasShadow: false, show: false,
@@ -130,13 +149,14 @@ function createIsland({ BrowserWindow, screen, helper, appDir, preload, getSetti
       await w.loadFile(path.join(appDir, 'src', 'island', 'island.html'));
       if (win !== w || !alive()) return;
       w.setAlwaysOnTop(true, 'screen-saver');
-      w.setIgnoreMouseEvents(true, { forward: true });
+      w.setIgnoreMouseEvents(true);
       w.setBounds(boundsFor(d));
       w.showInactive();
       send('island:update', { settings: getSettings() });
       for (const ev of SCREEN_EVENTS) screen.on(ev, onDisplays);
       timers.media = setTimer(pollMedia, MEDIA_MS);
       timers.covered = setTimer(pollCovered, COVERED_MS);
+      timers.hover = setTimer(pollHover, HOVER_MS);
       startVolume();
     })().finally(() => { starting = null; });
     return starting;
@@ -150,6 +170,7 @@ function createIsland({ BrowserWindow, screen, helper, appDir, preload, getSetti
     win = null;
     hidden = false;
     displayId = null;
+    inside = false;
     if (w && !(w.isDestroyed && w.isDestroyed())) { try { w.destroy(); } catch (_) { /* gone */ } }
   }
 
@@ -164,11 +185,6 @@ function createIsland({ BrowserWindow, screen, helper, appDir, preload, getSetti
     send('island:update', { settings: getSettings() });
   }
 
-  function mouse(inside) {
-    takingClicks = !!inside;
-    if (alive()) win.setIgnoreMouseEvents(!inside, { forward: true });
-  }
-
   function popup(kind, data) { send('island:popup', { kind, data: data || {} }); }
   function tell(data) { send('island:update', data); }
 
@@ -176,7 +192,7 @@ function createIsland({ BrowserWindow, screen, helper, appDir, preload, getSetti
     return { shown: alive() && !hidden, hidden, bounds: alive() ? win.getBounds() : null, screenId: displayId };
   }
 
-  return { start, stop, drop, refresh, mouse, popup, tell, state };
+  return { start, stop, drop, refresh, hit, popup, tell, state };
 }
 
 module.exports = { createIsland, ISLAND_W, ISLAND_H };

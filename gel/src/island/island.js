@@ -57,6 +57,16 @@
     st.view = v;
     stage.className = `stage ${v}${st.media.state === 'playing' ? ' playing' : ''}`;
     render();
+    reportHit();
+  }
+  // Tell Gel where the pill is (its size for this state, and a little around it): Gel tracks
+  // the pointer itself and lets clicks land here only while it's over this spot
+  function reportHit() {
+    const cs = getComputedStyle(stage);
+    const w = parseFloat(cs.getPropertyValue('--w')) || 124;
+    const h = parseFloat(cs.getPropertyValue('--h')) || 6;
+    const x = (window.innerWidth - w) / 2;
+    api.hit({ x: Math.round(x - 24), y: 0, width: Math.round(w + 48), height: Math.round(8 + h + 14) });
   }
   function clearPop() { if (st.popTimer) { clearTimeout(st.popTimer); st.popTimer = null; } }
   function rest() { if (!st.hover && !st.popTimer) setView(restView()); }
@@ -67,19 +77,18 @@
     st.popTimer = setTimeout(() => { st.popTimer = null; rest(); }, ms);
   }
 
-  // Hover opens it a bit; moving away closes it again
-  stage.addEventListener('mouseenter', () => {
-    st.hover = true;
-    api.mouse(true);
-    clearTimeout(st.closeTimer);
-    clearPop();
-    if (st.view !== 'open' && st.view !== 'gel') setView(hasMusic() ? 'open' : 'gel');
-  });
-  stage.addEventListener('mouseleave', () => {
-    st.hover = false;
-    api.mouse(false);
-    clearTimeout(st.closeTimer);
-    st.closeTimer = setTimeout(() => { if (!st.hover) setView(restView()); }, CLOSE_MS);
+  // Hover opens it a bit; moving away closes it again (Gel says when the pointer is over it)
+  api.onHover(h => {
+    if (h && h.inside) {
+      st.hover = true;
+      clearTimeout(st.closeTimer);
+      clearPop();
+      if (st.view !== 'open' && st.view !== 'gel') setView(hasMusic() ? 'open' : 'gel');
+    } else {
+      st.hover = false;
+      clearTimeout(st.closeTimer);
+      st.closeTimer = setTimeout(() => { if (!st.hover) setView(restView()); }, CLOSE_MS);
+    }
   });
 
   // ---------- Colour from the cover ----------
@@ -364,12 +373,7 @@
     if (!p) return;
     if (p.kind === 'update') { st.update = p.data; renderUpdate(); pop('pop-update', UPDATE_MS); }
     else if (p.kind === 'theme') { renderTheme(); pop('pop-theme', THEME_MS); }
-    else if (p.kind === 'left') {
-      // Gel saw the pointer leave the island's window
-      st.hover = false;
-      clearPop();
-      setView(restView());
-    } else if (p.kind === 'open') {
+    else if (p.kind === 'open') {
       // Ctrl+Alt+G: open the Gel tab for a few seconds. Clicks only stop going through once the
       // pointer is over it (hovering does that), so it never blocks what's under it.
       clearPop();

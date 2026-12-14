@@ -77,7 +77,7 @@ function fakeIsland() {
     stop: async () => { islandLog.push('stop'); },
     drop: () => { islandLog.push('drop'); },
     refresh: () => { islandLog.push('refresh'); },
-    mouse: inside => { islandLog.push(['mouse', inside]); },
+    hit: rect => { islandLog.push(['hit', rect]); },
     popup: (kind, data) => { islandLog.push(['popup', kind, data]); },
     tell: data => { islandLog.push(['tell', data]); },
     state: () => ({ shown: true, hidden: false, bounds: null, screenId: '1' }),
@@ -552,8 +552,10 @@ test("the island's music buttons and volume go to Windows through the helper", a
   const v = await call('island:volume', { level: 0.3 });
   assert.equal(v.level, 0.3);
   assert.deepEqual(named('volume')[0].args, { level: 0.3 });
-  handlers['island:mouse']({ sender: {} }, { inside: true });
-  assert.deepEqual(islandLog.at(-1), ['mouse', true]);
+  handlers['island:hit']({ sender: {} }, { x: 1, y: 2, width: 300, height: 60, junk: 'x' });
+  assert.deepEqual(islandLog.at(-1), ['hit', { x: 1, y: 2, width: 300, height: 60 }]);
+  handlers['island:hit']({ sender: {} }, 'nonsense');
+  assert.deepEqual(islandLog.at(-1), ['hit', { x: 1, y: 2, width: 300, height: 60 }], 'odd shapes are ignored');
 });
 
 test('Gel pop-ups reach the island only when it is on and wants them', async () => {

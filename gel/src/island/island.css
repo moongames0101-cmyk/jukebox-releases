@@ -17,8 +17,6 @@ svg { display: block; }
 
 /* ---------- The island and its sizes ---------- */
 .stage { position: absolute; left: 50%; top: 8px; transform: translateX(-50%); width: var(--w); height: var(--h); }
-/* A slightly bigger area to hover over, so the thin line is easy to find */
-.stage::before { content: ''; position: absolute; inset: -8px -24px -14px; }
 .stage.idle-line { --w: 124px; --h: 6px; --r: 3px; }
 .stage.idle-hide { --w: 124px; --h: 6px; --r: 3px; }
 .stage.pill { --w: 196px; --h: 36px; --r: 18px; }

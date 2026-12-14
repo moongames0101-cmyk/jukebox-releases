@@ -10,11 +10,12 @@ const listen = channel => cb => {
 
 contextBridge.exposeInMainWorld('islandApi', {
   ready: () => ipcRenderer.invoke('island:ready'),
-  mouse: inside => ipcRenderer.send('island:mouse', { inside: !!inside }),
+  hit: rect => ipcRenderer.send('island:hit', rect),
   control: (action, position) => ipcRenderer.invoke('island:control', { action, position }),
   volume: req => ipcRenderer.invoke('island:volume', req || {}),
   gel: action => ipcRenderer.invoke('island:gel', { action }),
   onUpdate: listen('island:update'),
+  onHover: listen('island:hover'),
   onPopup: listen('island:popup'),
 });
 

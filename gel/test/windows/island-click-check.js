@@ -107,7 +107,7 @@ async function waitFor(start, ms) {
     await sleep(900);
     const opened = notes().filter(n => n.what.startsWith('view ')).pop();
     if (!opened || !/\bopen\b/.test(opened.what)) problems.push(`hovering didn't open the player (${opened ? opened.what.slice(0, 80) : 'no view'})`);
-    if (!find('mouse {"inside":true}').length) problems.push("the island never asked to take clicks");
+    if (!find('hover {"inside":true}').length) problems.push('Gel never saw the pointer over the island');
 
     // Click Next, then Play/pause, where the page says they are
     const rects = JSON.parse(opened.what.split(' | ')[1]);
