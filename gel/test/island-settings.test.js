@@ -1,0 +1,37 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { ISLAND_DEFAULTS, sanitizeIsland, loadIsland, saveIsland } = require('../desktop/island-settings');
+
+test('the island is off until someone turns it on', () => {
+  assert.equal(ISLAND_DEFAULTS.on, false);
+  assert.deepEqual(sanitizeIsland(undefined), ISLAND_DEFAULTS);
+  assert.deepEqual(ISLAND_DEFAULTS, { on: false, screen: 'main', idle: 'line', popups: { song: true, volume: true, gel: true }, shortcut: true });
+});
+
+test('odd values fall back to the defaults', () => {
+  const s = sanitizeIsland({ on: 'yes', screen: 'x', idle: 'blink', popups: 'yes', shortcut: 1 });
+  assert.deepEqual(s, ISLAND_DEFAULTS);
+  assert.equal(sanitizeIsland({ screen: '-405055327' }).screen, '-405055327');
+  assert.equal(sanitizeIsland({ screen: 405055327 }).screen, '405055327');
+  assert.deepEqual(sanitizeIsland({ popups: { song: false, junk: true } }).popups, { song: false, volume: true, gel: true });
+});
+
+test('a change merges into what was saved', () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'gel-island-')), 'island.json');
+  assert.deepEqual(saveIsland(file, { on: true }), Object.assign({}, ISLAND_DEFAULTS, { on: true }));
+  const s = saveIsland(file, { idle: 'hide', popups: { volume: false } });
+  assert.equal(s.on, true);
+  assert.equal(s.idle, 'hide');
+  assert.deepEqual(s.popups, { song: true, volume: false, gel: true });
+  assert.deepEqual(loadIsland(file), s);
+});
+
+test('a missing or broken file gives the defaults', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gel-island-'));
+  assert.deepEqual(loadIsland(path.join(dir, 'nope.json')), ISLAND_DEFAULTS);
+  fs.writeFileSync(path.join(dir, 'bad.json'), '{ not json');
+  assert.deepEqual(loadIsland(path.join(dir, 'bad.json')), ISLAND_DEFAULTS);
+});
