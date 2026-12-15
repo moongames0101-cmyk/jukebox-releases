@@ -10,10 +10,16 @@ try {
   notes.push(`tables: ${d.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(r => r.name).join(', ')}`);
   const cols = d.prepare('PRAGMA table_info(Notification)').all().map(r => r.name);
   notes.push(`Notification columns: ${cols.join(', ')}`);
-  const rows = d.prepare('SELECT n.Id, n.Type, n.ArrivalTime, h.PrimaryId AS app, n.Payload FROM Notification n LEFT JOIN NotificationHandler h ON h.RecordId = n.HandlerId ORDER BY n.Id DESC LIMIT 4').all();
+  for (const t of ['NotificationHandler', 'HandlerAssets', 'HandlerSettings']) notes.push(`${t} columns: ${d.prepare(`PRAGMA table_info(${t})`).all().map(r => r.name).join(', ')}`);
+  const hs = d.prepare('SELECT * FROM NotificationHandler LIMIT 6');
+  hs.setReadBigInts(true);
+  for (const h of hs.all()) notes.push(`handler ${JSON.stringify(h, (k, v) => (typeof v === 'bigint' ? String(v) : (v && v.type === 'Buffer') || v instanceof Uint8Array ? `<${v.length} bytes>` : v))}`);
+  const st = d.prepare('SELECT n.Id, n.Type, CAST(n.ArrivalTime AS TEXT) AS arrived, CAST(n.ExpiryTime AS TEXT) AS expires, h.PrimaryId AS app, n.Payload FROM Notification n LEFT JOIN NotificationHandler h ON h.RecordId = n.HandlerId ORDER BY n.Id DESC LIMIT 4');
+  st.setReadBigInts(true);
+  const rows = st.all();
   for (const r of rows) {
     const payload = Buffer.isBuffer(r.Payload) || r.Payload instanceof Uint8Array ? Buffer.from(r.Payload).toString('utf8') : String(r.Payload);
-    notes.push(`row ${r.Id} ${r.Type} ${r.ArrivalTime} ${r.app} has-test-text=${payload.includes(marker)} ${payload.slice(0, 220)}`);
+    notes.push(`row ${r.Id} ${r.Type} arrived ${r.arrived} expires ${r.expires} ${r.app} has-test-text=${payload.includes(marker)} ${payload.slice(0, 220)}`);
   }
   d.close();
 } catch (err) { notes.push(`sqlite: ${err.message}`); }

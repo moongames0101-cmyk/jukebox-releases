@@ -14,7 +14,7 @@ jobs:
         working-directory: gel
         shell: bash
         run: npm ci --ignore-scripts && node node_modules/electron/install.js
-      - name: Pop-ups and the database
+      - name: Send a test notification
         shell: powershell
         run: ./spike/notify-spike.ps1
       - name: The database from Gel's own Node
