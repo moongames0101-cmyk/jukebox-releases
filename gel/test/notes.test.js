@@ -11,14 +11,15 @@ const discordToast = '<toast launch="discord://-/channels/1/2" activationType="p
 test('a notification gives its title, text and a picture on this PC', () => {
   assert.deepEqual(parseToast(discordToast), {
     title: 'Sam', body: 'are you on tonight? & bring snacks 🍕', image: 'C:\\Users\\moong\\AppData\\Local\\Temp\\avatar.png',
+    launch: 'discord://-/channels/1/2',
   });
   assert.equal(parseToast('<toast><visual><binding template="ToastGeneric"><image placement="appLogoOverride" src="file:///C:/Users/moong/Pictures/a%20b.png"/><text>Hi</text></binding></visual></toast>').image,
     'C:\\Users\\moong\\Pictures\\a b.png');
   assert.equal(parseToast('<toast><visual><binding template="ToastGeneric"><image placement="appLogoOverride" src="https://example.com/track.png"/><text>Hi</text></binding></visual></toast>').image, '',
     'pictures from the internet are never fetched');
   assert.equal(parseToast(Buffer.from(discordToast)).title, 'Sam', 'Windows keeps it as bytes');
-  assert.deepEqual(parseToast('not xml at all'), { title: '', body: '', image: '' });
-  assert.deepEqual(parseToast(null), { title: '', body: '', image: '' });
+  assert.deepEqual(parseToast('not xml at all'), { title: '', body: '', image: '', launch: '' });
+  assert.deepEqual(parseToast(null), { title: '', body: '', image: '', launch: '' });
   assert.equal(parseToast('<toast><visual><binding><text>A &lt;b&gt; &quot;c&quot; &apos;d&apos;</text></binding></visual></toast>').title, 'A <b> "c" \'d\'');
 });
 
@@ -87,6 +88,7 @@ test('only notifications that arrive after Gel starts pop up, one each, oldest f
   s.db.rows.push(row(3, DISCORD, 'Sam', 'hi'), row(4, 'Microsoft.WindowsStore_8wekyb3d8bbwe!App', 'Update ready'), { id: 5, type: 'tile', app: DISCORD, payload: '<tile/>' });
   await s.tick();
   assert.deepEqual(s.got.map(n => [n.id, n.app, n.title, n.body]), [[3, DISCORD, 'Sam', 'hi'], [4, 'Microsoft.WindowsStore_8wekyb3d8bbwe!App', 'Update ready', '']]);
+  assert.equal(s.got[0].launch, '');
   assert.equal(s.got[0].at, filetimeToMs('134418145376786854'));
   await s.tick();
   assert.equal(s.got.length, 2, 'and never twice');

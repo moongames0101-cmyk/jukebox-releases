@@ -57,6 +57,8 @@ function fakeHelper() {
         case 'pins-raw': return { dir: '', lnks: [], favorites: null, apps: [{ name: 'Discord', id: 'com.squirrel.Discord.Discord' }, { name: 'Spotify', id: 'SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify' }] };
         case 'app-logo': return null;
         case 'launch-app': return true;
+        case 'foreground': return 655360;
+        case 'discord-reply': return { ok: true };
         default: throw new Error(`unexpected ${cmd}`);
       }
     },
@@ -83,6 +85,7 @@ function fakeIsland() {
     hit: rect => { islandLog.push(['hit', rect]); },
     popup: (kind, data) => { islandLog.push(['popup', kind, data]); },
     tell: data => { islandLog.push(['tell', data]); },
+    typing: on => { islandLog.push(['typing', on]); return true; },
     state: () => ({ shown: true, hidden: false, bounds: null, screenId: '1' }),
   };
 }
@@ -811,4 +814,45 @@ test("with OLED care, the island fades when you've been away 5 minutes and comes
   await tick();
   await call('island:settings', { action: 'set', patch: { oled: false } });
   assert.deepEqual(aways().slice(-2), [true, false]);
+});
+
+// ---------- Replying from the island ----------
+test('typing a reply: the island takes the keyboard, and Gel notes the window to go back to', async () => {
+  register({ createNotes: makeNotes([nrow(3, DISCORD, 'Sam')]).factory });
+  await call('island:settings', { action: 'set', patch: { on: true } });
+  islandLog = [];
+  assert.deepEqual(await call('island:typing', { on: true }), { ok: true });
+  assert.deepEqual(islandLog, [['typing', true]]);
+  assert.equal(named('foreground').length, 1, 'the window you were in, before the island took the keyboard');
+  await call('island:typing', { on: false });
+  assert.deepEqual(islandLog.at(-1), ['typing', false]);
+  assert.deepEqual(named('focus').at(-1).args, { hwnd: 655360 }, 'and back to that window');
+});
+
+test("a reply goes to Discord with the chat worked out by Gel, and you're put back", async () => {
+  const n = makeNotes([nrow(3, DISCORD, 'Sam (#general, Pixel Pals)'), nrow(2, 'Other!App', 'Hi')]);
+  register({ createNotes: n.factory });
+  await call('island:settings', { action: 'set', patch: { on: true } });
+  const list = await call('island:notes', { action: 'list' });
+  assert.deepEqual(list.items.map(i => [i.id, i.canReply]), [[3, true], [2, false]]);
+  await call('island:typing', { on: true });
+  const res = await call('island:reply', { id: 3, text: '  on my way\n ' });
+  assert.deepEqual(res, { ok: true });
+  assert.deepEqual(named('discord-reply').at(-1).args, { query: '#general', expect: ['general', 'Pixel Pals'], avoid: [], url: '', text: 'on my way', back: 655360 });
+  assert.deepEqual(islandLog.at(-1), ['typing', false], 'the island lets go of the keyboard');
+});
+
+test('replies Gel refuses: not Discord, an unknown number, nothing to send, or a window from the page', async () => {
+  const n = makeNotes([nrow(3, DISCORD, 'Sam'), nrow(2, 'Other!App', 'Hi')]);
+  register({ createNotes: n.factory });
+  await call('island:settings', { action: 'set', patch: { on: true } });
+  await call('island:notes', { action: 'list' });
+  const before = named('discord-reply').length;
+  for (const bad of [{ id: 2, text: 'hi' }, { id: 99, text: 'hi' }, { id: 3, text: '   ' }, { id: 3, text: 7 }, { id: '3', text: 'hi' }, null]) {
+    assert.equal((await call('island:reply', bad)).ok, false, JSON.stringify(bad));
+  }
+  await call('island:reply', { id: 3, text: 'hi', back: 1234, query: '#evil' });
+  assert.equal(named('discord-reply').at(-1).args.query, '@Sam', "the page can't choose where it goes");
+  assert.notEqual(named('discord-reply').at(-1).args.back, 1234);
+  assert.equal(named('discord-reply').length, before + 1);
 });

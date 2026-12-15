@@ -36,7 +36,7 @@ function localImage(src) {
 
 // The parts of a notification (Windows' "toast" XML) the island shows
 function parseToast(payload) {
-  const empty = { title: '', body: '', image: '' };
+  const empty = { title: '', body: '', image: '', launch: '' };
   if (payload == null) return empty;
   const xml = Buffer.isBuffer(payload) || payload instanceof Uint8Array ? Buffer.from(payload).toString('utf8') : String(payload);
   if (!/<toast[\s>]/i.test(xml)) return empty;
@@ -50,7 +50,10 @@ function parseToast(payload) {
   for (const m of xml.matchAll(/<image\b[^>]*>/gi)) {
     if (/placement\s*=\s*["']appLogoOverride["']/i.test(m[0])) { image = localImage(attr(m[0], 'src')); break; }
   }
-  return { title: texts[0] || '', body: texts.slice(1).join(' '), image };
+  // The notification's own link: some apps (Discord) may say there which chat it's from
+  const top = /<toast\b[^>]*>/i.exec(xml);
+  const launch = top ? attr(top[0], 'launch').slice(0, 500) : '';
+  return { title: texts[0] || '', body: texts.slice(1).join(' '), image, launch };
 }
 
 function filetimeToMs(ft) {
@@ -84,7 +87,7 @@ const LAST_SQL = 'SELECT CAST(MAX(Id) AS TEXT) AS last FROM Notification';
 
 function toNote(r) {
   const parsed = parseToast(r.payload);
-  return { id: Number(r.id), app: String(r.app || ''), at: filetimeToMs(r.at), title: parsed.title, body: parsed.body, image: parsed.image };
+  return { id: Number(r.id), app: String(r.app || ''), at: filetimeToMs(r.at), title: parsed.title, body: parsed.body, image: parsed.image, launch: parsed.launch };
 }
 
 function openSqlite(file) {

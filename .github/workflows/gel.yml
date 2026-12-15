@@ -117,6 +117,11 @@ jobs:
       - name: Check the island sees new notifications
         run: ELECTRON_RUN_AS_NODE=1 node_modules/electron/dist/electron.exe test/windows/notes-check.js
 
+      # Replying from the island: with a stand-in Discord, replies land in the right chat and
+      # nothing is sent when the wrong chat opens.
+      - name: Check island replies go to the right chat only
+        run: node test/windows/reply-check.js
+
       # The island as the taskbar: Windows' taskbar goes while Gel runs and always comes back,
       # when Gel quits and when Gel is killed.
       - name: Check the island taskbar hides the taskbar and always gives it back

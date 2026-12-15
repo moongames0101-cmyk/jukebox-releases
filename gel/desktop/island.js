@@ -195,7 +195,17 @@ function createIsland({ BrowserWindow, screen, helper, appDir, preload, getSetti
     return { shown: alive() && !hidden, hidden, bounds: alive() ? win.getBounds() : null, screenId: displayId };
   }
 
-  return { start, stop, drop, refresh, hit, popup, tell, state };
+  // Replying from the island: it takes the keyboard while you type, then gives it back
+  function typing(on) {
+    if (!alive()) return false;
+    try {
+      win.setFocusable(!!on);
+      if (on) { win.setIgnoreMouseEvents(false); win.focus(); win.webContents.focus(); }
+    } catch (_) { return false; }
+    return true;
+  }
+
+  return { start, stop, drop, refresh, hit, popup, tell, state, typing };
 }
 
 module.exports = { createIsland, ISLAND_W, ISLAND_H, ISLAND_TASKBAR_W };

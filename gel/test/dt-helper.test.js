@@ -314,3 +314,20 @@ test('the helper opens a notification\'s app only if Windows lists that app', ()
   assert.match(body, /shell:AppsFolder/);
   assert.equal(/[^\x09\x0a\x0d\x20-\x7e]/.test(src), false, 'helper.ps1 stays plain ASCII');
 });
+
+test('the helper types a reply into Discord only while Discord is in front and shows the right chat', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'desktop', 'helper.ps1'), 'utf8');
+  const i = src.indexOf("'discord-reply' {");
+  assert.ok(i > 0, "helper.ps1 has no 'discord-reply' command");
+  const body = src.slice(i, src.indexOf("\n    }\n", i));
+  assert.match(body, /\$inDiscord/, 'checks Discord is in front');
+  assert.match(body, /\$isChat/, "checks Discord's title shows the chat");
+  const typed = body.indexOf('Type($text)');
+  const enter = body.lastIndexOf('Press(0x0D)');
+  assert.ok(typed > 0 && typed < enter, 'Enter only after the reply');
+  assert.match(body.slice(0, typed), /-not \(& \$inDiscord\) -or -not \(& \$isChat\)[^\n]*return/, 'checked just before the reply is typed');
+  assert.match(body.slice(typed, enter), /-not \(& \$inDiscord\) -or -not \(& \$isChat\)[^\n]*return/, 'and again just before Enter');
+  assert.match(src, /'foreground' \{/);
+  assert.match(src, /KEYEVENTF_UNICODE|UNICODE = 4/);
+  assert.equal(/[^\x09\x0a\x0d\x20-\x7e]/.test(src), false, 'helper.ps1 stays plain ASCII');
+});

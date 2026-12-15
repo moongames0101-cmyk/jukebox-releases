@@ -60,15 +60,15 @@
   // ---------- States ----------
   const hasMusic = () => st.media.state === 'playing' || st.media.state === 'paused';
   const tbMode = () => !!st.settings.taskbar;
-  const OPEN_VIEWS = ['open', 'gel', 'dock', 'notes'];
+  const OPEN_VIEWS = ['open', 'gel', 'dock', 'notes', 'reply'];
   const restView = () => (tbMode() ? 'tb-rest' : hasMusic() ? 'pill' : (st.settings.idle === 'hide' ? 'idle-hide' : 'idle-line'));
   const hoverView = () => (tbMode() ? 'dock' : hasMusic() ? 'open' : 'gel');
   // How open each state is: going to a smaller one closes (quick, no bounce, a squish on landing),
   // going to a bigger one opens (the spring)
-  const OPENNESS = { 'idle-line': 0, 'idle-hide': 0, pill: 1, 'tb-rest': 1, open: 3, gel: 3, dock: 3, notes: 3 };
+  const OPENNESS = { 'idle-line': 0, 'idle-hide': 0, pill: 1, 'tb-rest': 1, open: 3, gel: 3, dock: 3, notes: 3, reply: 3 };
   const openness = v => (v in OPENNESS ? OPENNESS[v] : v.startsWith('pop-') ? 2 : 1);
   const REST_VIEWS = ['idle-line', 'idle-hide', 'pill', 'tb-rest'];
-  const FACE_FOR = { pill: 'face-pill', 'tb-rest': 'face-bar', dock: 'face-dock', open: 'face-open', gel: 'face-gel', notes: 'face-notes' };
+  const FACE_FOR = { pill: 'face-pill', 'tb-rest': 'face-bar', dock: 'face-dock', open: 'face-open', gel: 'face-gel', notes: 'face-notes', reply: 'face-reply' };
   function setView(v) {
     if (v === 'dock' && !tbMode()) v = hasMusic() ? 'open' : 'gel';
     const was = st.view;
@@ -124,7 +124,8 @@
     } else {
       st.hover = false;
       clearTimeout(st.closeTimer);
-      st.closeTimer = setTimeout(() => { if (!st.hover) setView(restView()); }, CLOSE_MS);
+      // A reply being written stays open until it's sent or you press Esc
+      st.closeTimer = setTimeout(() => { if (!st.hover && st.view !== 'reply') setView(restView()); }, CLOSE_MS);
     }
   });
 
@@ -522,11 +523,13 @@
     const items = st.notes.items.filter(n => n.id > st.notes.clearedTo);
     list.textContent = '';
     items.slice(0, 10).forEach((n, i) => {
-      const row = document.createElement('button');
+      const row = document.createElement('div');
       row.className = 'note';
       row.setAttribute('role', 'listitem');
-      row.dataset.note = String(n.id);
       row.style.setProperty('--i', String(i));
+      const open = document.createElement('button');
+      open.className = 'note-open';
+      open.dataset.note = String(n.id);
       const icon = document.createElement('span');
       icon.className = 'nicon';
       iconFor(n, icon);
@@ -542,7 +545,15 @@
       body.className = 'nbody';
       body.textContent = n.body || '';
       meta.append(app, title, body);
-      row.append(icon, meta);
+      open.append(icon, meta);
+      row.append(open);
+      if (n.canReply) {
+        const rb = document.createElement('button');
+        rb.className = 'note-reply';
+        rb.dataset.reply = String(n.id);
+        rb.textContent = 'Reply';
+        row.append(rb);
+      }
       list.append(row);
     });
     $('.face-notes').classList.toggle('empty', !items.length);
@@ -574,6 +585,8 @@
     } catch (_) { /* the list shows what's known */ }
   }
   $('.face-notes').addEventListener('click', async e => {
+    const rb = e.target.closest('[data-reply]');
+    if (rb) { startReply(Number(rb.dataset.reply)); return; }
     const row = e.target.closest('[data-note]');
     if (row) { try { await api.openNote(Number(row.dataset.note)); } catch (_) { /* nothing to do */ } return; }
     if (e.target.closest('[data-notes-clear]')) {
@@ -589,6 +602,75 @@
     const l = $('.notes-list');
     if (l.scrollHeight > l.clientHeight) { l.scrollTop += e.deltaY; e.preventDefault(); }
   }, { passive: false });
+
+  // ---------- Replying ----------
+  // You type on the island; Gel opens the chat in Discord, checks it's the right one, types it
+  // there and presses Enter, then puts you back. The island only has the keyboard meanwhile.
+  const REPLY_PROBLEMS = {
+    closed: "Discord isn't open. Open it, then try again.",
+    chat: "Gel couldn't find that chat in Discord, so nothing was sent.",
+    focus: 'Something else came to the front, so nothing was sent.',
+    typed: "It's typed in Discord but not sent: something came to the front. Press Enter there.",
+    refused: "That one can't be replied to from here.",
+  };
+  const reply = { id: null, sending: false };
+  const rinput = $('.rinput');
+  function replyNote(text, kind) {
+    const el = $('.rnote');
+    el.textContent = text;
+    el.classList.toggle('bad', kind === 'bad');
+    el.classList.toggle('good', kind === 'good');
+  }
+  async function takeKeyboard() {
+    try { await api.typing(true); } catch (_) { /* typing still works if the island has focus */ }
+    setTimeout(() => rinput.focus(), 40);
+  }
+  function startReply(id) {
+    const n = st.notes.items.find(x => x.id === id);
+    if (!n || !n.canReply) return;
+    reply.id = id;
+    reply.sending = false;
+    iconFor(n, $('.face-reply .nicon'));
+    $('.face-reply .napp').textContent = n.name || 'Discord';
+    $('.face-reply .ntitle').textContent = n.title || '';
+    $('.face-reply .nbody').textContent = n.body || '';
+    rinput.value = '';
+    rinput.disabled = false;
+    rinput.placeholder = `Reply to ${String(n.title || '').replace(/ \(.*\)$/, '') || 'them'}`;
+    replyNote('Enter sends it in Discord. Esc to cancel.');
+    setView('reply');
+    takeKeyboard();
+  }
+  function endReply() {
+    reply.id = null;
+    reply.sending = false;
+    try { api.typing(false); } catch (_) { /* nothing to give back */ }
+    setView(st.hover ? 'notes' : restView());
+  }
+  $('.rform').addEventListener('submit', async e => {
+    e.preventDefault();
+    const text = rinput.value.trim();
+    if (!text || reply.sending || reply.id === null) return;
+    reply.sending = true;
+    rinput.disabled = true;
+    $('.rsend').disabled = true;
+    replyNote('Sending in Discord…');
+    let r = null;
+    try { r = await api.reply(reply.id, text); } catch (_) { r = null; }
+    $('.rsend').disabled = false;
+    if (r && r.ok) {
+      replyNote('Sent', 'good');
+      setTimeout(() => { if (st.view === 'reply') { reply.id = null; reply.sending = false; setView(st.hover ? 'notes' : restView()); } }, 900);
+      return;
+    }
+    reply.sending = false;
+    rinput.disabled = false;
+    replyNote((r && REPLY_PROBLEMS[r.reason]) || "That didn't send. Try again, or open Discord.", 'bad');
+    takeKeyboard();
+  });
+  rinput.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); endReply(); } });
+  // Clicking somewhere else with nothing written puts the reply away
+  rinput.addEventListener('blur', () => { setTimeout(() => { if (st.view === 'reply' && !reply.sending && !rinput.value.trim() && document.activeElement !== rinput) endReply(); }, 150); });
 
   // ---------- As the taskbar: the dock ----------
   // Gel's main process lists the apps (pins in the taskbar's order, then other open apps) and

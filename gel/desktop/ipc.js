@@ -14,6 +14,7 @@ const { createLive } = require('./live');
 const { createIsland } = require('./island');
 const { createTaskbar } = require('./taskbar');
 const { createNotes: createNotesDefault, fallbackName } = require('./notes');
+const reply = require('./reply');
 const { loadIsland, saveIsland } = require('./island-settings');
 
 const TTB_STORE = 'ms-windows-store://pdp/?ProductId=9PF4KZ2VN4W9';
@@ -259,7 +260,7 @@ function registerDesktop({
   }
   async function forPage(n) {
     remember(n);
-    return { id: n.id, name: await nameFor(n.app), title: n.title, body: n.body, at: n.at, icon: picture(n.image) || await logoFor(n.app) || '' };
+    return { id: n.id, name: await nameFor(n.app), title: n.title, body: n.body, at: n.at, icon: picture(n.image) || await logoFor(n.app) || '', canReply: !!reply.planFor(n) };
   }
   function getNotes() {
     if (!notes && isWin) {
@@ -911,6 +912,45 @@ function registerDesktop({
       }
     } catch (err) { log(`notifications: ${err.message}`); }
     return { ok: false };
+  });
+
+  // Replying from the island (desktop/reply.js). The page sends a notification's number and the
+  // text; Gel works out the chat, and remembers the window to go back to, itself.
+  let replyBack = 0;
+  ipcMain.handle('island:typing', async (_e, req) => {
+    const on = !!(req && req.on);
+    if (!isWin || !island) return { ok: false };
+    if (on) {
+      try { replyBack = Number(await getHelper().call('foreground')) || 0; } catch (_) { replyBack = 0; }
+    }
+    island.typing(on);
+    // Done without sending: back to the window you were in
+    if (!on && replyBack) {
+      const back = replyBack;
+      replyBack = 0;
+      getHelper().call('focus', { hwnd: back }).catch(() => {});
+    }
+    return { ok: true };
+  });
+  ipcMain.handle('island:reply', async (_e, req) => {
+    const r = req && typeof req === 'object' ? req : {};
+    const n = Number.isInteger(r.id) ? noteMap.get(r.id) : null;
+    const plan = n ? reply.planFor(n) : null;
+    const text = reply.cleanText(r.text);
+    if (!isWin || !plan || !text) return { ok: false, reason: 'refused' };
+    let res;
+    try {
+      res = await getHelper().call('discord-reply', Object.assign({}, plan, { text, back: replyBack }), { timeout: 20000 });
+    } catch (err) {
+      log(`reply: ${err.message}`);
+      res = { ok: false, reason: 'error' };
+    }
+    if (res && res.ok) {
+      if (island) island.typing(false);
+      replyBack = 0;
+      return { ok: true };
+    }
+    return { ok: false, reason: (res && res.reason) || 'error' };
   });
 
   ipcMain.handle('desktop:open-settings', async (_e, page) => {

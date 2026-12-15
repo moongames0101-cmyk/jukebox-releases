@@ -477,6 +477,54 @@ function Invoke-Volume($a) {
 # Windows' taskbars (one per screen) can be hidden and shown, and auto-hide set; while hidden, a
 # timer inside this helper hides any taskbar Windows shows again (Explorer restarting, say).
 # Open app windows are listed the way Alt+Tab picks them, and can be brought forward.
+# Typing for island replies: keys go to whatever window is in front, so every step checks
+# that it's Discord first
+function Initialize-Type {
+  if ($script:TypeReady) { return }
+  Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class GelType {
+  [StructLayout(LayoutKind.Sequential)] struct MOUSEINPUT { public int dx, dy; public uint mouseData, dwFlags, time; public IntPtr dwExtraInfo; }
+  [StructLayout(LayoutKind.Sequential)] struct KEYBDINPUT { public ushort wVk, wScan; public uint dwFlags, time; public IntPtr dwExtraInfo; }
+  [StructLayout(LayoutKind.Explicit)] struct InputUnion { [FieldOffset(0)] public MOUSEINPUT mi; [FieldOffset(0)] public KEYBDINPUT ki; }
+  [StructLayout(LayoutKind.Sequential)] struct INPUT { public uint type; public InputUnion u; }
+  [DllImport("user32.dll", SetLastError = true)] static extern uint SendInput(uint n, INPUT[] inputs, int size);
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
+  const uint KEYUP = 2, UNICODE = 4;
+  public static long Foreground() { return GetForegroundWindow().ToInt64(); }
+  public static int ProcessOf(long h) { uint pid; GetWindowThreadProcessId(new IntPtr(h), out pid); return (int)pid; }
+  public static string Title(long h) { var sb = new StringBuilder(512); GetWindowText(new IntPtr(h), sb, 512); return sb.ToString(); }
+  // Shift, Ctrl, Alt or the Windows key held down would turn typing into shortcuts
+  public static bool ModifiersUp() {
+    foreach (int vk in new[] { 0x10, 0x11, 0x12, 0x5B, 0x5C }) if ((GetAsyncKeyState(vk) & 0x8000) != 0) return false;
+    return true;
+  }
+  static INPUT Key(ushort vk, bool up) { var i = new INPUT(); i.type = 1; i.u.ki.wVk = vk; i.u.ki.dwFlags = up ? KEYUP : 0; return i; }
+  static INPUT Char(char c, bool up) { var i = new INPUT(); i.type = 1; i.u.ki.wScan = c; i.u.ki.dwFlags = UNICODE | (up ? KEYUP : 0); return i; }
+  static bool Send(INPUT[] list) { return SendInput((uint)list.Length, list, Marshal.SizeOf(typeof(INPUT))) == list.Length; }
+  public static bool Press(ushort vk) { return Send(new[] { Key(vk, false), Key(vk, true) }); }
+  public static bool Combo(ushort mod, ushort vk) { return Send(new[] { Key(mod, false), Key(vk, false), Key(vk, true), Key(mod, true) }); }
+  // Text goes in as characters, not keys, so it comes out the same on any keyboard layout
+  public static bool Type(string text) {
+    for (int at = 0; at < text.Length; at += 32) {
+      int n = Math.Min(32, text.Length - at);
+      var list = new INPUT[n * 2];
+      for (int k = 0; k < n; k++) { list[k * 2] = Char(text[at + k], false); list[k * 2 + 1] = Char(text[at + k], true); }
+      if (!Send(list)) return false;
+      System.Threading.Thread.Sleep(8);
+    }
+    return true;
+  }
+}
+'@
+  $script:TypeReady = $true
+}
+
 function Initialize-Bar {
   if ($script:BarReady) { return }
   Add-Type -TypeDefinition @'
@@ -743,6 +791,62 @@ function Invoke-Gel([string]$cmd, $a) {
       if (-not $letters.ContainsKey($name)) { throw "Unknown keys $name" }
       [GelBar]::Win([byte]$letters[$name])
       return $true
+    }
+    'foreground' { Initialize-Type; return [GelType]::Foreground() }
+    'discord-reply' {
+      # Opens the chat in Discord (its own link, or Ctrl+K and the name), waits until Discord's
+      # title shows that chat, types the reply and presses Enter, then goes back. Nothing is typed
+      # unless Discord is in front, and the reply isn't typed unless the title shows the chat.
+      Initialize-Bar; Initialize-Type
+      $text = [string]$a.text
+      $query = [string]$a.query
+      $expect = @(@($a.expect) | ForEach-Object { [string]$_ } | Where-Object { $_ })
+      $avoid = @(@($a.avoid) | ForEach-Object { [string]$_ } | Where-Object { $_ })
+      if (-not $text -or $text.Length -gt 2000 -or $text -match '[\x00-\x1f]') { throw "That message can't be sent." }
+      if (-not $expect.Count -or -not $query) { throw "Gel doesn't know which chat that is." }
+      $win = 0
+      foreach ($line in ([GelBar]::Windows() -split "`n")) {
+        $p = $line.Split("`t")
+        if ($p.Count -ge 6 -and ([IO.Path]::GetFileName($p[2]) -match '^Discord(PTB|Canary|Development)?\.exe$')) { $win = [long]$p[0]; break }
+      }
+      if (-not $win) { return @{ ok = $false; reason = 'closed' } }
+      $dpid = [GelType]::ProcessOf($win)
+      $inDiscord = { $fg = [GelType]::Foreground(); ($fg -ne 0) -and ([GelType]::ProcessOf($fg) -eq $dpid) }
+      $isChat = {
+        $t = [GelType]::Title($win).ToLowerInvariant()
+        $missing = @($expect | Where-Object { -not $t.Contains($_.ToLowerInvariant()) })
+        $bad = @($avoid | Where-Object { $t.Contains($_.ToLowerInvariant()) })
+        ($missing.Count -eq 0) -and ($bad.Count -eq 0)
+      }
+      for ($i = 0; $i -lt 30 -and -not [GelType]::ModifiersUp(); $i++) { Start-Sleep -Milliseconds 50 }
+      [void][GelBar]::Focus($win)
+      Start-Sleep -Milliseconds 250
+      if (-not (& $inDiscord)) { return @{ ok = $false; reason = 'focus' } }
+      if (-not (& $isChat)) {
+        if ($a.url -and ([string]$a.url) -match '^discord://-/channels/(@me|\d+)/\d+$') {
+          Start-Process ([string]$a.url)
+        } else {
+          [void][GelType]::Combo(0x11, 0x4B)
+          Start-Sleep -Milliseconds 350
+          if (-not (& $inDiscord)) { return @{ ok = $false; reason = 'focus' } }
+          [void][GelType]::Type($query)
+          Start-Sleep -Milliseconds 500
+          if (-not (& $inDiscord)) { return @{ ok = $false; reason = 'focus' } }
+          [void][GelType]::Press(0x0D)
+        }
+        $found = $false
+        for ($i = 0; $i -lt 30; $i++) { Start-Sleep -Milliseconds 100; if (& $isChat) { $found = $true; break } }
+        if (-not $found) { return @{ ok = $false; reason = 'chat' } }
+        Start-Sleep -Milliseconds 300
+      }
+      if (-not (& $inDiscord) -or -not (& $isChat)) { return @{ ok = $false; reason = 'focus' } }
+      [void][GelType]::Type($text)
+      Start-Sleep -Milliseconds 150
+      if (-not (& $inDiscord) -or -not (& $isChat)) { return @{ ok = $false; reason = 'typed' } }
+      [void][GelType]::Press(0x0D)
+      Start-Sleep -Milliseconds 200
+      if ($a.back) { [void][GelBar]::Focus([long]$a.back) }
+      return @{ ok = $true }
     }
     'launch' {
       $id = [string]$a.aumid

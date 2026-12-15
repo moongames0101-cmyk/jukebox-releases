@@ -149,6 +149,16 @@
         <p class="notes-empty">Nothing new. Notifications from your apps show up here.</p>
       </div>
 
+      <!-- Replying to a message: you type, Gel sends it in the app -->
+      <div class="face face-reply">
+        <div class="rhead"><span class="nicon"></span><div class="nmeta"><span class="napp"></span><b class="ntitle"></b><span class="nbody"></span></div></div>
+        <form class="rform" autocomplete="off">
+          <input class="rinput" type="text" maxlength="2000" spellcheck="true" aria-label="Your reply">
+          <button class="rsend" type="submit" aria-label="Send"><svg viewBox="0 0 24 24"><path d="M4 12l15-7-5 15-2.5-6.5z"/></svg></button>
+        </form>
+        <p class="rnote" aria-live="polite"></p>
+      </div>
+
       <div class="face face-pop-update">
         <span class="ptext"></span>
         <button data-gel="restart-update" class="lbtn on">Restart</button>

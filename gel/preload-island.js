@@ -22,6 +22,9 @@ contextBridge.exposeInMainWorld('islandApi', {
   // Notifications: the list, and opening one by its number (Gel's main process knows the app)
   notes: () => ipcRenderer.invoke('island:notes', { action: 'list' }),
   openNote: id => ipcRenderer.invoke('island:notes', { action: 'open', id }),
+  // Replying: the island takes the keyboard while you type; Gel works out where the reply goes
+  typing: on => ipcRenderer.invoke('island:typing', { on: !!on }),
+  reply: (id, text) => ipcRenderer.invoke('island:reply', { id, text }),
   onUpdate: listen('island:update'),
   onHover: listen('island:hover'),
   onPopup: listen('island:popup'),
