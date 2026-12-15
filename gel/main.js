@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, shell, dialog, Menu, Tray, nativeImage, screen, globalShortcut } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, dialog, Menu, Tray, nativeImage, screen, globalShortcut, powerMonitor } = require('electron');
 const { spawn, execFile } = require('child_process');
 const fs = require('fs');
 const path = require('path');
@@ -396,6 +396,8 @@ const quitNote = line => {
 const desktop = registerDesktop({
   ipcMain, app, shell, screen, BrowserWindow, Tray, Menu, nativeImage,
   getWin: () => win, appDir: __dirname,
+  // OLED care: seconds since the keyboard or mouse was last used
+  idleSeconds: () => powerMonitor.getSystemIdleTime(),
   preloadIsland: path.join(__dirname, 'preload-island.js'),
   openMain: () => showMainWindow(),
   quit: () => app.quit(),

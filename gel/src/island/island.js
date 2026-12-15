@@ -398,7 +398,25 @@
       else mark(child);
     }
   }
-  const applyMotion = () => document.body.classList.toggle('calm', st.settings.motion === 'calm');
+  // Calm motion, and OLED care: the island moves a few pixels every 3 minutes so nothing lit
+  // stays on exactly the same pixels
+  let shiftTimer = null;
+  function shift() {
+    stage.style.setProperty('--sx', `${Math.round(Math.random() * 6 - 3)}px`);
+    stage.style.setProperty('--sy', `${Math.round(Math.random() * 2)}px`);
+  }
+  function applyMotion() {
+    document.body.classList.toggle('calm', st.settings.motion === 'calm');
+    const oled = !!st.settings.oled;
+    document.body.classList.toggle('oled', oled);
+    if (oled && !shiftTimer) { shift(); shiftTimer = setInterval(shift, 180000); }
+    if (!oled) {
+      if (shiftTimer) { clearInterval(shiftTimer); shiftTimer = null; }
+      stage.style.removeProperty('--sx');
+      stage.style.removeProperty('--sy');
+      document.body.classList.remove('away');
+    }
+  }
 
   // ---------- Scroll on the island for the volume ----------
   // Notches are added up and sent every 60 ms; the bar along the bottom shows the new level.
@@ -684,6 +702,7 @@
     if (u.media) onMedia(u.media);
     if (u.volume) onVolume(u.volume);
     if (u.note) onNote(u.note);
+    if (typeof u.away === 'boolean') document.body.classList.toggle('away', u.away && !!st.settings.oled);
   });
   api.onPopup(p => {
     if (!p) return;

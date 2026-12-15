@@ -46,7 +46,7 @@ function registerDesktop({
   vendorDir = null, preloadIsland = null,
   openMain = () => {}, quit = () => {}, setTimer = setTimeout, clearTimer = clearTimeout,
   onRestartUpdate = () => {}, getUpdate = () => null, onIslandSettings = () => {}, onIslandEvent = () => {},
-  createNotes = createNotesDefault,
+  createNotes = createNotesDefault, idleSeconds = () => 0,
 }) {
   const isWin = platform === 'win32';
   const build = Number(String(osRelease).split('.')[2]) || 0;
@@ -174,10 +174,48 @@ function registerDesktop({
       }
     }
     applyNotes();
+    applyAway();
     syncStartup();
     updateTray();
     try { onIslandSettings(islandSettings); } catch (_) { /* not important */ }
     return problem;
+  }
+
+  // ---------- OLED care ----------
+  // The animated wallpaper gets it with its settings (it isn't saved into them), and starts
+  // again when it changes. The island hears when nobody has touched the PC for 5 minutes, so
+  // it can fade out completely.
+  const AWAY_S = 300;
+  const AWAY_CHECK_MS = 20000;
+  const withCare = cfg => Object.assign({}, cfg, { oled: !!islandSettings.oled });
+  async function careChanged() {
+    const saved = readJson(livePath, null);
+    if (!isWin || !live || !live.wanted() || !saved || !saved.on || !saved.config) return;
+    try { await live.start(withCare(saved.config)); } catch (err) { log(`animated wallpaper: ${err.message}`); }
+  }
+  let awayTimer = null;
+  let away = null;
+  function tellAway(now) {
+    if (now === away) return;
+    away = now;
+    if (island) island.tell({ away: now });
+  }
+  async function checkAway() {
+    awayTimer = null;
+    if (!(islandSettings.on && islandSettings.oled)) return;
+    let idle = 0;
+    try { idle = Number(idleSeconds()) || 0; } catch (_) { idle = 0; }
+    tellAway(idle >= AWAY_S);
+    awayTimer = setTimer(checkAway, AWAY_CHECK_MS);
+  }
+  function applyAway() {
+    const want = isWin && islandSettings.on && islandSettings.oled;
+    if (want && !awayTimer) awayTimer = setTimer(checkAway, AWAY_CHECK_MS);
+    if (!want) {
+      if (awayTimer) { clearTimer(awayTimer); awayTimer = null; }
+      if (away === true) tellAway(false);
+      away = null;
+    }
   }
 
   // ---------- Notifications on the island ----------
@@ -467,7 +505,7 @@ function registerDesktop({
     writeJson(livePath, { on: true, config });
     const l = getLive();
     if (!l) throw new Error("Your picture is on, but this copy of Gel can't run the animated version.");
-    const st = await l.start(config);
+    const st = await l.start(withCare(config));
     if (!st.running) throw new Error(`Your picture is on, but the animated version didn't start: ${st.error || 'Windows said no'}. Gel will keep trying.`);
     return { message: 'Your animated wallpaper is on.' };
   }
@@ -755,7 +793,9 @@ function registerDesktop({
   ipcMain.handle('island:settings', async (_e, req) => {
     const r = req && typeof req === 'object' ? req : {};
     if (r.action === 'set') {
+      const wasCare = islandSettings.oled;
       islandSettings = saveIsland(islandPath, r.patch);
+      if (islandSettings.oled !== wasCare) await careChanged();
       const problem = await applyIsland();
       if (problem) return { ok: false, message: problem, settings: islandSettings };
     }
@@ -926,7 +966,7 @@ function registerDesktop({
     const on = !!(saved && saved.on && saved.config && saved.config.image && fs.existsSync(saved.config.image));
     if (on && isWin) {
       const l = getLive();
-      if (l) l.start(saved.config).catch(err => log(`animated wallpaper didn't come back: ${err.message}`));
+      if (l) l.start(withCare(saved.config)).catch(err => log(`animated wallpaper didn't come back: ${err.message}`));
     }
     return on;
   }

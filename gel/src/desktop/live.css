@@ -82,3 +82,14 @@ body.light .np-bar { background: rgba(0, 0, 0, .1); }
   #side { right: 5vw; }
   .np { width: 64vw; }
 }
+
+/* OLED care: the picture drifts a few pixels over 20 minutes (too slowly to see) and is a little
+   darker, and the clock and Now playing card move now and then, so nothing stays on the same pixels */
+body.oled #pic { animation: oled-drift 1200s linear infinite; filter: brightness(0.86); }
+@keyframes oled-drift {
+  0%, 100% { transform: scale(1.025) translate(0, 0); }
+  25% { transform: scale(1.025) translate(-0.5%, 0.35%); }
+  50% { transform: scale(1.025) translate(0.3%, 0.6%); }
+  75% { transform: scale(1.025) translate(0.5%, -0.3%); }
+}
+body.oled #side { opacity: 0.82; translate: var(--ox, 0px) var(--oy, 0px); transition: translate 6s ease; }

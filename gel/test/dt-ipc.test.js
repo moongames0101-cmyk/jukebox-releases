@@ -764,3 +764,51 @@ test("the island's list of notifications, opening one, and switching an app off"
   await call('island:notes', { action: 'mute', key: 0, on: true });
   assert.deepEqual((await call('island:settings', { action: 'get' })).settings.notes.off, []);
 });
+
+// ---------- OLED care ----------
+test('OLED care reaches the animated wallpaper, now and every time it starts', async () => {
+  liveCalls = [];
+  register();
+  await call('desktop:apply', { name: 'x', wallpaper: { still: PNG, base: PNG2, motion: 'animated', live: { effect: 'stars' } } });
+  assert.equal(liveCalls.filter(c => c[0] === 'start').at(-1)[1].oled, false);
+  await call('island:settings', { action: 'set', patch: { oled: true } });
+  const again = liveCalls.filter(c => c[0] === 'start').at(-1)[1];
+  assert.equal(again.oled, true, 'the running wallpaper starts again with it');
+  assert.equal(again.effect, 'stars', 'and with the rest of its settings');
+  const saved = JSON.parse(fs.readFileSync(path.join(userData, 'desktop', 'live.json'), 'utf8'));
+  assert.equal('oled' in saved.config, false, "it's not saved into the wallpaper's own settings");
+  liveCalls = [];
+  register();
+  desktop.start();
+  await new Promise(r => setImmediate(r));
+  assert.equal(liveCalls.find(c => c[0] === 'start')[1].oled, true, 'and when Gel starts');
+});
+
+test("with OLED care, the island fades when you've been away 5 minutes and comes back when you're back", async () => {
+  let idle = 0;
+  const timers = [];
+  register({ idleSeconds: () => idle, setTimer: (fn, ms) => { const t = { fn, ms, live: true }; timers.push(t); return t; }, clearTimer: t => { if (t) t.live = false; } });
+  await call('island:settings', { action: 'set', patch: { on: true, oled: true } });
+  const tick = async () => { const t = timers.filter(x => x.live && x.ms === 20000).at(-1); assert.ok(t, 'it checks every 20 s'); t.live = false; await t.fn(); };
+  const aways = () => islandLog.filter(x => x[0] === 'tell' && 'away' in x[1]).map(x => x[1].away);
+  islandLog = [];
+  await tick();
+  assert.deepEqual(aways(), [false]);
+  idle = 299;
+  await tick();
+  assert.deepEqual(aways(), [false], 'only says so when it changes');
+  idle = 300;
+  await tick();
+  idle = 2;
+  await tick();
+  assert.deepEqual(aways(), [false, true, false]);
+  await call('island:settings', { action: 'set', patch: { oled: false } });
+  assert.equal(timers.filter(x => x.live && x.ms === 20000).length, 0, 'no checking without OLED care');
+  assert.deepEqual(aways(), [false, true, false], 'nothing more to tell: it was already back');
+  // Turned off while away: the island hears it's back
+  await call('island:settings', { action: 'set', patch: { oled: true } });
+  idle = 900;
+  await tick();
+  await call('island:settings', { action: 'set', patch: { oled: false } });
+  assert.deepEqual(aways().slice(-2), [true, false]);
+});

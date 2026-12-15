@@ -280,3 +280,15 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .has-unseen .unseen { display: block; }
 @media (prefers-reduced-motion: reduce) { .face-notes.on .note { animation: none; } }
 .tabs .t-notes { padding: 3px 10px; display: grid; place-items: center; }
+
+/* ---------- OLED care ----------
+   Nothing bright stays still: no glow at rest, a dimmer line, clock and art, the island moves
+   a few pixels now and then, and it fades out completely when nobody has used the PC for a while. */
+.oled .stage {
+  translate: var(--sx, 0px) var(--sy, 0px);
+  transition: width var(--t) var(--ease) var(--d), height var(--t) var(--ease) var(--d), border-radius var(--t) var(--ease) var(--d), opacity 1.6s ease, background 400ms ease, translate 3s ease;
+}
+.oled .stage.rest .glow { opacity: 0 !important; }
+.oled .stage.idle-line .island { box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.1); opacity: 0.5; }
+.oled .stage.rest .face .cover, .oled .stage.rest .bars, .oled .stage.tb-rest .bclock { opacity: 0.6; }
+.oled.away .stage.rest { opacity: 0; }

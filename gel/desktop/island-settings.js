@@ -12,6 +12,7 @@ const ISLAND_DEFAULTS = Object.freeze({
   taskbar: false, // the island does the taskbar's job and Windows' taskbar is hidden
   motion: 'bouncy', // or 'calm': no overshoot, blur or cascade
   notes: Object.freeze({ on: true, off: Object.freeze([]) }), // app notifications; off: app ids not to show
+  oled: false, // OLED care: nothing bright stays still (island and animated wallpaper)
 });
 
 const bool = (v, fallback) => (typeof v === 'boolean' ? v : fallback);
@@ -40,6 +41,7 @@ function sanitizeIsland(input) {
     taskbar: bool(s.on, d.on) && bool(s.taskbar, d.taskbar),
     motion: s.motion === 'calm' ? 'calm' : 'bouncy',
     notes: sanitizeNotes(s.notes),
+    oled: bool(s.oled, d.oled),
   };
 }
 

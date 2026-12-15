@@ -14,6 +14,18 @@
   document.documentElement.style.setProperty('--a1', hex(glowList[0] || cfg.clockGlow || 'FF5FA2'));
   document.documentElement.style.setProperty('--a2', hex(glowList[1] || glowList[0] || '9B6BFF'));
 
+  // OLED care (from Gel's settings): see live.css
+  if (cfg.oled) {
+    document.body.classList.add('oled');
+    const side = document.getElementById('side');
+    const move = () => {
+      side.style.setProperty('--ox', `${(Math.random() * 1.6 - 0.8).toFixed(2)}vmin`);
+      side.style.setProperty('--oy', `${(Math.random() * 1.6 - 0.8).toFixed(2)}vmin`);
+    };
+    move();
+    setInterval(move, 180000);
+  }
+
   const pic = document.getElementById('pic');
   pic.addEventListener('load', () => pic.classList.add('ready'));
   if (cfg.img) pic.src = cfg.img;

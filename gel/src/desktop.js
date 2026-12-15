@@ -225,7 +225,7 @@
   }
 
   // ---------- The island ----------
-  const ISLAND_OFF = { on: false, screen: 'main', idle: 'line', popups: { song: true, volume: true, gel: true }, shortcut: true, taskbar: false, motion: 'bouncy', notes: { on: true, off: [] } };
+  const ISLAND_OFF = { on: false, screen: 'main', idle: 'line', popups: { song: true, volume: true, gel: true }, shortcut: true, taskbar: false, motion: 'bouncy', notes: { on: true, off: [] }, oled: false };
   async function loadIsland() {
     try { const r = await api.island('get'); state.island = (r && r.settings) || null; } catch (_) { state.island = null; }
     renderIsland();
@@ -239,6 +239,8 @@
       else if (patch.taskbar === true) { toast('The island is your taskbar now. Hover over it for Start and your apps.'); react('happy'); }
       else if (patch.taskbar === false) toast('Your taskbar is back.');
       else if (patch.on === true) { toast('The island is on. Hover over the top of your screen to open it.'); react('happy'); }
+      else if (patch.oled === true) toast('OLED care is on.');
+      else if (patch.oled === false) toast('OLED care is off.');
     } catch (err) { toast(`Something went wrong: ${err.message}`, true); }
     renderIsland();
   }
@@ -261,6 +263,7 @@
     for (const b of $$('[data-isl-motion]')) b.setAttribute('aria-checked', String(b.dataset.islMotion === (s.motion || 'bouncy')));
     const notes = s.notes || ISLAND_OFF.notes;
     $('#islNotes').checked = notes.on;
+    for (const box of $$('[data-oled]')) box.checked = !!s.oled;
     $('#islNoteApps').classList.toggle('dimmed', !notes.on);
   }
   // One switch for each app that has sent notifications. Gel's main process keeps the app ids;
@@ -289,6 +292,8 @@
   $('#islShortcut').addEventListener('change', e => setIsland({ shortcut: e.target.checked }));
   $('#islMotion').addEventListener('click', e => { const b = e.target.closest('[data-isl-motion]'); if (b) setIsland({ motion: b.dataset.islMotion }); });
   $('#islNotes').addEventListener('change', e => setIsland({ notes: { on: e.target.checked } }));
+  // OLED care has a switch in the Island tab and one in the Wallpaper tab: the same setting
+  for (const box of $$('[data-oled]')) box.addEventListener('change', async e => { await setIsland({ oled: e.target.checked }); renderIsland(); });
   $('#islWinNotes').addEventListener('click', () => { api.openSettings('notifications'); });
 
   // What's playing now, for the card in the preview

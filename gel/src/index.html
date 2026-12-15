@@ -481,6 +481,7 @@
               <p class="help" id="dtNpScreenHelp"><button class="link" id="dtIdentify">Which screen is which?</button> puts each screen's number on it for a few seconds.</p>
             </div>
             <div class="toggles">
+              <label class="switch"><input type="checkbox" id="dtOled" data-oled><span class="switch-track" aria-hidden="true"></span><span>OLED care<small>The picture drifts too slowly to see and is a little darker, and the clock and Now playing card move now and then, so nothing stays on the same pixels. A still picture can't move, so on an OLED screen pick Animated. Applies straight away.</small></span></label>
               <label class="switch" data-dt-anim><input type="checkbox" id="dtPause"><span class="switch-track" aria-hidden="true"></span><span>Pause behind games and full-screen windows<small>When nothing can see it, it stops moving, so games stay smooth.</small></span></label>
               <label class="switch" data-dt-anim><input type="checkbox" id="dtStartup"><span class="switch-track" aria-hidden="true"></span><span>Start with Windows<small>Gel opens quietly when you turn your PC on, so the wallpaper keeps moving. A Gel jelly by the clock lets you pause or stop it.</small></span></label>
             </div>
@@ -619,6 +620,9 @@
               <div class="toggles isl-note-apps" id="islNoteApps"></div>
               <p class="help">To see them only on the island, turn off notification banners in Windows' settings. They still show here. <button class="link" id="islWinNotes">Open notification settings</button></p>
             </div>
+            <div class="toggles">
+              <label class="switch"><input type="checkbox" id="islOled" data-oled><span class="switch-track" aria-hidden="true"></span><span>OLED care<small>For OLED screens. Nothing bright stays on the same pixels: the island has no glow at rest, dims its line, clock and art, moves a few pixels now and then, and fades away after 5 minutes without you. The animated wallpaper drifts too slowly to see and is a little darker, and its clock and Now playing card move now and then.</small></span></label>
+            </div>
             <div class="field">
               <span class="label">Animations</span>
               <div class="segmented" role="radiogroup" aria-label="Animations" id="islMotion">
@@ -634,6 +638,7 @@
             <h3 class="section-title">Good to know</h3>
             <p class="help">It hides by itself during full-screen games and videos. The music buttons work with Spotify and most other players that show up in Windows' own media controls.</p>
             <p class="help">Scroll on the open island to turn the volume up or down.</p>
+            <p class="help">On an OLED screen, Windows' own taskbar sits still all day. Using the island as your taskbar, with OLED care on, keeps that part of the screen dark.</p>
             <p class="help">As your taskbar, hover over the island to see your apps. Click an app to open it or bring it to the front, click it again to minimise it, and middle-click to open another window. The icons by the clock in Windows' taskbar (Wi-Fi, sound and apps like Discord) are under Show taskbar for a moment.</p>
           </div>
         </div>

@@ -8,7 +8,7 @@ const { ISLAND_DEFAULTS, sanitizeIsland, loadIsland, saveIsland } = require('../
 test('the island is off until someone turns it on', () => {
   assert.equal(ISLAND_DEFAULTS.on, false);
   assert.deepEqual(sanitizeIsland(undefined), ISLAND_DEFAULTS);
-  assert.deepEqual(ISLAND_DEFAULTS, { on: false, screen: 'main', idle: 'line', popups: { song: true, volume: true, gel: true }, shortcut: true, taskbar: false, motion: 'bouncy', notes: { on: true, off: [] } });
+  assert.deepEqual(ISLAND_DEFAULTS, { on: false, screen: 'main', idle: 'line', popups: { song: true, volume: true, gel: true }, shortcut: true, taskbar: false, motion: 'bouncy', notes: { on: true, off: [] }, oled: false });
 });
 
 test('odd values fall back to the defaults', () => {
@@ -63,4 +63,9 @@ test('notifications: on or off, and a list of app ids switched off', () => {
   saveIsland(file, { notes: { off: ['A!App'] } });
   const both = saveIsland(file, { notes: { on: false } });
   assert.deepEqual(both.notes, { on: false, off: ['A!App'] }, 'changing one part keeps the other');
+});
+
+test('OLED care is on or off', () => {
+  assert.equal(sanitizeIsland({ oled: true }).oled, true);
+  assert.equal(sanitizeIsland({ oled: 'yes' }).oled, false);
 });
