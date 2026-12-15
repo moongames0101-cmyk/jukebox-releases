@@ -113,6 +113,10 @@ jobs:
       - name: Check Gel quits completely with the animated wallpaper and the island on
         run: node test/windows/quit-check.js
 
+      # Notifications on the island: Gel reads Windows' own list with Electron's SQLite.
+      - name: Check the island sees new notifications
+        run: ELECTRON_RUN_AS_NODE=1 node_modules/electron/dist/electron.exe test/windows/notes-check.js
+
       # The island as the taskbar: Windows' taskbar goes while Gel runs and always comes back,
       # when Gel quits and when Gel is killed.
       - name: Check the island taskbar hides the taskbar and always gives it back

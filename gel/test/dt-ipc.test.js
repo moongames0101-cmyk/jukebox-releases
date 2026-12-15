@@ -54,6 +54,9 @@ function fakeHelper() {
         case 'ttb-startup': startupShortcut = args.on ? args.exe : null; return !!args.on;
         case 'media-control': return { ok: true };
         case 'volume': return { ok: true, level: args.level == null ? 0.5 : args.level, muted: false };
+        case 'pins-raw': return { dir: '', lnks: [], favorites: null, apps: [{ name: 'Discord', id: 'com.squirrel.Discord.Discord' }, { name: 'Spotify', id: 'SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify' }] };
+        case 'app-logo': return null;
+        case 'launch-app': return true;
         default: throw new Error(`unexpected ${cmd}`);
       }
     },
@@ -676,4 +679,88 @@ test('if Windows could not take the taskbar back, the switch says so and stays o
   assert.equal(res.ok, false);
   assert.match(res.message, /taskbar/);
   assert.equal(res.settings.taskbar, true);
+});
+
+test('scrolling on the island turns the volume up or down a step from where it is', async () => {
+  register();
+  const up = await call('island:volume', { step: 1 });
+  assert.equal(up.level, 0.54);
+  assert.deepEqual(named('volume').slice(-2).map(c => c.args), [{}, { level: 0.54 }], 'reads it, then sets it');
+  const down = await call('island:volume', { step: -3 });
+  assert.equal(down.level, 0.38);
+  // A fast scroll sends a few steps at once; a wild number is five at most
+  await call('island:volume', { step: 500 });
+  assert.equal(named('volume').at(-1).args.level, 0.7);
+  const before = named('volume').length;
+  assert.equal((await call('island:volume', { step: 'loud' })).ok, false);
+  assert.equal(named('volume').length, before, 'nothing asked of Windows for a step that is not a number');
+});
+
+// ---------- Notifications on the island ----------
+let notesLog = [];
+function makeNotes(rows = []) {
+  const n = {
+    rows, on: false, opts: null,
+    factory: o => {
+      n.opts = o;
+      return {
+        start: () => { notesLog.push('start'); n.on = true; },
+        stop: () => { notesLog.push('stop'); n.on = false; },
+        running: () => n.on,
+        recent: limit => n.rows.filter(r => !o.isMuted(r.app)).slice(0, limit),
+        apps: () => [...new Set(n.rows.map(r => r.app))],
+      };
+    },
+  };
+  return n;
+}
+const DISCORD = 'com.squirrel.Discord.Discord';
+const nrow = (id, app, title) => ({ id, app, at: 1797340937678, title, body: 'hi', image: '' });
+
+test('notifications are looked for only while the island is on and they are switched on', async () => {
+  notesLog = [];
+  const n = makeNotes();
+  register({ createNotes: n.factory });
+  await call('island:settings', { action: 'set', patch: { on: true } });
+  assert.deepEqual(notesLog, ['start']);
+  await call('island:settings', { action: 'set', patch: { notes: { on: false } } });
+  assert.deepEqual(notesLog, ['start', 'stop']);
+  await call('island:settings', { action: 'set', patch: { notes: { on: true } } });
+  await call('island:settings', { action: 'set', patch: { on: false } });
+  assert.deepEqual(notesLog, ['start', 'stop', 'start', 'stop']);
+});
+
+test('a new notification goes to the island with its app name', async () => {
+  notesLog = [];
+  const n = makeNotes();
+  register({ createNotes: n.factory });
+  await call('island:settings', { action: 'set', patch: { on: true } });
+  islandLog = [];
+  await n.opts.onNew(nrow(9, DISCORD, 'Sam'));
+  const told = islandLog.filter(x => x[0] === 'tell').map(x => x[1].note);
+  assert.equal(told.length, 1);
+  assert.deepEqual({ id: told[0].id, name: told[0].name, title: told[0].title }, { id: 9, name: 'Discord', title: 'Sam' });
+  assert.equal('app' in told[0], false, "the page never gets the app's id");
+});
+
+test("the island's list of notifications, opening one, and switching an app off", async () => {
+  notesLog = [];
+  const n = makeNotes([nrow(3, DISCORD, 'Sam'), nrow(2, 'Other!App', 'Hi')]);
+  register({ createNotes: n.factory });
+  await call('island:settings', { action: 'set', patch: { on: true } });
+  const list = await call('island:notes', { action: 'list' });
+  assert.deepEqual(list.items.map(i => [i.id, i.name]), [[3, 'Discord'], [2, 'App']]);
+  assert.deepEqual(await call('island:notes', { action: 'open', id: 3 }), { ok: true });
+  assert.deepEqual(named('launch-app').at(-1).args, { id: DISCORD });
+  for (const bad of [{ action: 'open', id: 99 }, { action: 'open', id: 'C:\\evil.exe' }, { action: 'dance' }, null]) {
+    assert.equal((await call('island:notes', bad)).ok, false, JSON.stringify(bad));
+  }
+  const apps = await call('island:notes', { action: 'apps' });
+  assert.deepEqual(apps.apps, [{ key: 0, name: 'Discord', on: true }, { key: 1, name: 'App', on: true }]);
+  await call('island:notes', { action: 'mute', key: 0, on: false });
+  assert.deepEqual((await call('island:settings', { action: 'get' })).settings.notes.off, [DISCORD]);
+  assert.equal(n.opts.isMuted(DISCORD), true);
+  assert.deepEqual((await call('island:notes', { action: 'list' })).items.map(i => i.id), [2]);
+  await call('island:notes', { action: 'mute', key: 0, on: true });
+  assert.deepEqual((await call('island:settings', { action: 'get' })).settings.notes.off, []);
 });

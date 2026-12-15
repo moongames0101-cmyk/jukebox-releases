@@ -304,3 +304,13 @@ test("the helper knows the island taskbar's commands", () => {
   }
   assert.match(src, /Shell_SecondaryTrayWnd/, 'every screen\'s taskbar, not just the main one');
 });
+
+test('the helper opens a notification\'s app only if Windows lists that app', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'desktop', 'helper.ps1'), 'utf8');
+  const i = src.indexOf("'launch-app' {");
+  assert.ok(i > 0, "helper.ps1 has no 'launch-app' command");
+  const body = src.slice(i, src.indexOf('\n    }', i));
+  assert.match(body, /Get-StartApps/, "checked against Windows' own list of apps");
+  assert.match(body, /shell:AppsFolder/);
+  assert.equal(/[^\x09\x0a\x0d\x20-\x7e]/.test(src), false, 'helper.ps1 stays plain ASCII');
+});

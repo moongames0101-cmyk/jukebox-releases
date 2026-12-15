@@ -13,6 +13,7 @@ const { createHelper } = require('./helper');
 const { createLive } = require('./live');
 const { createIsland } = require('./island');
 const { createTaskbar } = require('./taskbar');
+const { createNotes: createNotesDefault, fallbackName } = require('./notes');
 const { loadIsland, saveIsland } = require('./island-settings');
 
 const TTB_STORE = 'ms-windows-store://pdp/?ProductId=9PF4KZ2VN4W9';
@@ -22,6 +23,7 @@ const SETTINGS_PAGES = {
   colours: 'ms-settings:colors',
   taskbar: 'ms-settings:taskbar',
   apps: 'ms-settings:appsfeatures',
+  notifications: 'ms-settings:notifications',
 };
 const BACKGROUND_ARG = '--gel-background';
 const PHOTO_ID = /^mine:([0-9a-f]{40})\.(png|jpg|webp|gif)$/;
@@ -44,6 +46,7 @@ function registerDesktop({
   vendorDir = null, preloadIsland = null,
   openMain = () => {}, quit = () => {}, setTimer = setTimeout, clearTimer = clearTimeout,
   onRestartUpdate = () => {}, getUpdate = () => null, onIslandSettings = () => {}, onIslandEvent = () => {},
+  createNotes = createNotesDefault,
 }) {
   const isWin = platform === 'win32';
   const build = Number(String(osRelease).split('.')[2]) || 0;
@@ -170,10 +173,72 @@ function registerDesktop({
         problem = `Gel couldn't hide the taskbar: ${err.message}`;
       }
     }
+    applyNotes();
     syncStartup();
     updateTray();
     try { onIslandSettings(islandSettings); } catch (_) { /* not important */ }
     return problem;
+  }
+
+  // ---------- Notifications on the island ----------
+  // desktop/notes.js reads Windows' own list of notifications. The island page gets each one's
+  // name, text and picture, never the app's id: opening one goes back through here by number.
+  let notes = null;
+  const noteMap = new Map();
+  let noteApps = [];
+  let names = null;
+  let namesAt = 0;
+  const logos = new Map();
+  async function appNames() {
+    if (names && Date.now() - namesAt < 10 * 60 * 1000) return names;
+    try {
+      const raw = await getHelper().call('pins-raw');
+      names = new Map(((raw && raw.apps) || []).filter(a => a && a.id).map(a => [String(a.id).toLowerCase(), String(a.name || '')]));
+      namesAt = Date.now();
+    } catch (_) { names = names || new Map(); }
+    return names;
+  }
+  async function nameFor(app) { return (await appNames()).get(String(app).toLowerCase()) || fallbackName(app); }
+  function picture(file, size = 64) {
+    try {
+      if (!nativeImage || !file || !/\.(png|jpe?g|gif|bmp|ico)$/i.test(file) || !fs.existsSync(file)) return '';
+      const img = nativeImage.createFromPath(file);
+      return img && !img.isEmpty() ? img.resize({ width: size, height: size }).toDataURL() : '';
+    } catch (_) { return ''; }
+  }
+  async function logoFor(app) {
+    if (logos.has(app)) return logos.get(app);
+    let url = '';
+    if (/^[A-Za-z0-9][A-Za-z0-9.-]*_[a-z0-9]{13}![A-Za-z0-9._-]+$/.test(app)) {
+      try { url = picture(await getHelper().call('app-logo', { aumid: app })); } catch (_) { url = ''; }
+    }
+    logos.set(app, url);
+    return url;
+  }
+  function remember(n) {
+    noteMap.set(n.id, n);
+    while (noteMap.size > 60) noteMap.delete(noteMap.keys().next().value);
+  }
+  async function forPage(n) {
+    remember(n);
+    return { id: n.id, name: await nameFor(n.app), title: n.title, body: n.body, at: n.at, icon: picture(n.image) || await logoFor(n.app) || '' };
+  }
+  function getNotes() {
+    if (!notes && isWin) {
+      notes = createNotes({
+        log, setTimer, clearTimer,
+        isMuted: app => islandSettings.notes.off.includes(app),
+        onNew: async n => {
+          const note = await forPage(n);
+          if (island && islandSettings.on && islandSettings.notes.on) island.tell({ note });
+        },
+      });
+    }
+    return notes;
+  }
+  function applyNotes() {
+    const want = isWin && islandSettings.on && islandSettings.notes.on;
+    if (want) { const n = getNotes(); if (n && !n.running()) n.start(); } else if (notes && notes.running()) notes.stop();
   }
   function islandPopup(kind, data) {
     if (!island || !islandSettings.on) return;
@@ -722,9 +787,20 @@ function registerDesktop({
     const r = req && typeof req === 'object' ? req : {};
     if (!isWin) return { ok: false, reason: 'no-device' };
     const args = {};
-    if (r.level != null) args.level = Math.min(1, Math.max(0, Number(r.level) || 0));
-    if (r.mute != null) args.mute = !!r.mute;
-    try { return await getHelper().call('volume', args); } catch (_) { return { ok: false }; }
+    try {
+      // Scrolling on the island: a few steps up or down from wherever the volume is now
+      if (r.step != null) {
+        const step = Number(r.step);
+        if (!Number.isFinite(step) || step === 0) return { ok: false };
+        const now = await getHelper().call('volume', {});
+        if (!now || now.ok === false) return now || { ok: false };
+        const n = Math.max(-5, Math.min(5, Math.round(step)));
+        args.level = Math.round(Math.min(1, Math.max(0, now.level + n * 0.04)) * 100) / 100;
+      }
+      if (r.level != null) args.level = Math.min(1, Math.max(0, Number(r.level) || 0));
+      if (r.mute != null) args.mute = !!r.mute;
+      return await getHelper().call('volume', args);
+    } catch (_) { return { ok: false }; }
   });
   ipcMain.handle('island:gel', async (_e, req) => {
     const action = req && typeof req === 'object' ? req.action : req;
@@ -759,6 +835,42 @@ function registerDesktop({
   ipcMain.handle('island:peek', async () => {
     if (!isWin || !taskbarOn()) return { ok: false };
     try { return { ok: await taskbar.peek(10000) }; } catch (_) { return { ok: false }; }
+  });
+
+  // The island's notifications: its list, opening one, and which apps show (from the Island tab)
+  ipcMain.handle('island:notes', async (_e, req) => {
+    const r = req && typeof req === 'object' ? req : {};
+    try {
+      if (r.action === 'list') {
+        const list = notes && islandSettings.on && islandSettings.notes.on ? notes.recent(10) : [];
+        const items = [];
+        for (const n of list) items.push(await forPage(n));
+        return { ok: true, items };
+      }
+      if (r.action === 'open') {
+        const n = Number.isInteger(r.id) ? noteMap.get(r.id) : null;
+        if (!n || !n.app) return { ok: false };
+        await getHelper().call('launch-app', { id: n.app });
+        return { ok: true };
+      }
+      if (r.action === 'apps') {
+        const seen = notes ? notes.apps() : (isWin ? getNotes().apps() : []);
+        noteApps = [...new Set([...seen, ...islandSettings.notes.off])];
+        const apps = [];
+        for (const [key, id] of noteApps.entries()) apps.push({ key, name: await nameFor(id), on: !islandSettings.notes.off.includes(id) });
+        return { ok: true, apps };
+      }
+      if (r.action === 'mute') {
+        const id = Number.isInteger(r.key) ? noteApps[r.key] : undefined;
+        if (!id) return { ok: false };
+        const off = islandSettings.notes.off.filter(x => x !== id);
+        if (r.on === false) off.push(id);
+        islandSettings = saveIsland(islandPath, { notes: { off } });
+        try { onIslandSettings(islandSettings); } catch (_) { /* not important */ }
+        return { ok: true, settings: islandSettings };
+      }
+    } catch (err) { log(`notifications: ${err.message}`); }
+    return { ok: false };
   });
 
   ipcMain.handle('desktop:open-settings', async (_e, page) => {
@@ -807,6 +919,7 @@ function registerDesktop({
           setTimer(() => { if (wantsTaskbar() && !taskbarOn()) getTaskbar().enable().catch(e => log(`the taskbar wasn't hidden: ${e.message}`)); }, 10000);
         });
       }
+      applyNotes();
       updateTray();
     }
     const saved = readJson(livePath, null);
@@ -823,6 +936,7 @@ function registerDesktop({
   let repaintOnQuit = false;
   function beforeQuit() {
     if (island) { try { island.drop(); } catch (_) { /* quitting anyway */ } }
+    if (notes) { try { notes.stop(); } catch (_) { /* quitting anyway */ } }
     if (!live || !live.dropAll) return;
     try { if (live.dropAll().refresh) repaintOnQuit = true; } catch (_) { /* quitting anyway */ }
   }

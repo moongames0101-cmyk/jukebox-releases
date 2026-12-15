@@ -10,9 +10,21 @@ const ISLAND_DEFAULTS = Object.freeze({
   popups: Object.freeze({ song: true, volume: true, gel: true }),
   shortcut: true,
   taskbar: false, // the island does the taskbar's job and Windows' taskbar is hidden
+  motion: 'bouncy', // or 'calm': no overshoot, blur or cascade
+  notes: Object.freeze({ on: true, off: Object.freeze([]) }), // app notifications; off: app ids not to show
 });
 
 const bool = (v, fallback) => (typeof v === 'boolean' ? v : fallback);
+
+function sanitizeNotes(n) {
+  const v = n && typeof n === 'object' ? n : {};
+  const off = [];
+  for (const id of Array.isArray(v.off) ? v.off : []) {
+    if (typeof id === 'string' && id && id.length <= 300 && !off.includes(id)) off.push(id);
+    if (off.length >= 200) break;
+  }
+  return { on: bool(v.on, ISLAND_DEFAULTS.notes.on), off };
+}
 
 function sanitizeIsland(input) {
   const s = input && typeof input === 'object' ? input : {};
@@ -26,6 +38,8 @@ function sanitizeIsland(input) {
     popups: { song: bool(p.song, d.popups.song), volume: bool(p.volume, d.popups.volume), gel: bool(p.gel, d.popups.gel) },
     shortcut: bool(s.shortcut, d.shortcut),
     taskbar: bool(s.on, d.on) && bool(s.taskbar, d.taskbar),
+    motion: s.motion === 'calm' ? 'calm' : 'bouncy',
+    notes: sanitizeNotes(s.notes),
   };
 }
 
@@ -37,7 +51,10 @@ function saveIsland(file, patch) {
   const was = loadIsland(file);
   const p = Object.assign({}, patch && typeof patch === 'object' ? patch : {});
   if (p.taskbar === true) p.on = true;
-  const next = sanitizeIsland(Object.assign({}, was, p, { popups: Object.assign({}, was.popups, p.popups && typeof p.popups === 'object' ? p.popups : {}) }));
+  const next = sanitizeIsland(Object.assign({}, was, p, {
+    popups: Object.assign({}, was.popups, p.popups && typeof p.popups === 'object' ? p.popups : {}),
+    notes: Object.assign({}, was.notes, p.notes && typeof p.notes === 'object' ? p.notes : {}),
+  }));
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, JSON.stringify(next, null, 2));
   return next;

@@ -19,6 +19,9 @@ contextBridge.exposeInMainWorld('islandApi', {
   app: (id, action) => ipcRenderer.invoke('island:app', { id, action }),
   key: name => ipcRenderer.invoke('island:key', { name }),
   peek: () => ipcRenderer.invoke('island:peek'),
+  // Notifications: the list, and opening one by its number (Gel's main process knows the app)
+  notes: () => ipcRenderer.invoke('island:notes', { action: 'list' }),
+  openNote: id => ipcRenderer.invoke('island:notes', { action: 'open', id }),
   onUpdate: listen('island:update'),
   onHover: listen('island:hover'),
   onPopup: listen('island:popup'),

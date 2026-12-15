@@ -10,6 +10,8 @@
   <div id="stage" class="stage idle-line">
     <div class="glow" aria-hidden="true"></div>
     <div id="island" class="island" role="region" aria-label="Gel island">
+      <!-- Scrolling on the island changes the volume; this shows where it is -->
+      <div class="vhud" aria-hidden="true"><b></b></div>
 
       <!-- At rest while music plays -->
       <div class="face face-pill">
@@ -50,7 +52,7 @@
           </div>
           <div class="sys">
             <button data-key="quick" data-name="Quick settings" aria-label="Quick settings"><svg viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/></svg></button>
-            <button data-key="notifications" data-name="Notifications" aria-label="Notifications"><svg viewBox="0 0 24 24"><path d="M6 16v-5a6 6 0 0112 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 004 0"/></svg></button>
+            <button data-go="notes" data-name="Notifications" aria-label="Notifications" class="d-notes"><svg viewBox="0 0 24 24"><path d="M6 16v-5a6 6 0 0112 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 004 0"/></svg><i class="unseen"></i></button>
             <button data-key="desktop" data-name="Show desktop" aria-label="Show desktop"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 20.5h8"/></svg></button>
             <button data-peek data-name="Show taskbar for a moment" aria-label="Show taskbar for a moment"><svg viewBox="0 0 24 24"><rect x="3" y="16" width="18" height="4.5" rx="1.5"/><path d="M12 12.5V4M8.5 7.5L12 4l3.5 3.5"/></svg></button>
             <button class="lbtn" data-go="gel">Gel</button>
@@ -88,6 +90,7 @@
           <button role="tab" data-go="dock" class="t-dock">Apps</button>
           <button role="tab" data-go="open" class="t-music">Music</button>
           <button role="tab" data-go="gel" class="on">Gel</button>
+          <button role="tab" data-go="notes" class="t-notes" aria-label="Notifications"><svg class="bell" viewBox="0 0 24 24"><path d="M6 16v-5a6 6 0 0112 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 004 0"/></svg><i class="unseen"></i></button>
         </div>
         <div class="theme-row">
           <button data-step="-1" aria-label="Previous theme"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
@@ -124,6 +127,26 @@
         <span class="sw"></span>
         <span class="ptext"></span>
       </div>
+      <!-- A notification from one of your apps -->
+      <div class="face face-pop-note">
+        <span class="nicon"></span>
+        <div class="nmeta"><span class="napp"></span><b class="ntitle"></b><span class="nbody"></span></div>
+        <span class="ncount"></span>
+      </div>
+
+      <!-- Your recent notifications -->
+      <div class="face face-notes">
+        <div class="notes-head">
+          <b>Notifications</b>
+          <span class="btns">
+            <button class="lbtn win-notes" data-key="notifications">In Windows</button>
+            <button class="lbtn" data-notes-clear>Clear</button>
+          </span>
+        </div>
+        <div class="notes-list" role="list"></div>
+        <p class="notes-empty">Nothing new. Notifications from your apps show up here.</p>
+      </div>
+
       <div class="face face-pop-update">
         <span class="ptext"></span>
         <button data-gel="restart-update" class="lbtn on">Restart</button>

@@ -750,6 +750,16 @@ function Invoke-Gel([string]$cmd, $a) {
       Start-Process ('shell:AppsFolder\' + $id)
       return $true
     }
+    'launch-app' {
+      # A notification's app: only an app id Windows itself lists, opened the way Start does
+      $id = [string]$a.id
+      if (-not $id -or $id.Length -gt 300) { throw "That isn't an app id." }
+      $known = $id -match $AppIdPattern
+      if (-not $known) { $known = [bool](Get-StartApps | Where-Object { $_.AppID -eq $id } | Select-Object -First 1) }
+      if (-not $known) { throw "Windows doesn't list that app." }
+      Start-Process ('shell:AppsFolder\' + $id)
+      return $true
+    }
     'ttb-stop' {
       $exe = Assert-GelTtb ([string]$a.exe)
       $procs = @(Get-Process -Name 'TranslucentTB' -ErrorAction SilentlyContinue | Where-Object { $_.Path -and ($_.Path -ieq $exe) })

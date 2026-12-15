@@ -611,6 +611,21 @@
                 <label class="switch"><input type="checkbox" id="islPopGel"><span class="switch-track" aria-hidden="true"></span><span>Gel changes something<small>A theme going on, or an update being ready.</small></span></label>
               </div>
             </div>
+            <div class="field">
+              <span class="label">Notifications</span>
+              <div class="toggles">
+                <label class="switch"><input type="checkbox" id="islNotes"><span class="switch-track" aria-hidden="true"></span><span>Show my notifications on the island<small>Messages from Discord and your other apps drop down from the island. Hover to see the last few, and click one to open its app.</small></span></label>
+              </div>
+              <div class="toggles isl-note-apps" id="islNoteApps"></div>
+              <p class="help">To see them only on the island, turn off notification banners in Windows' settings. They still show here. <button class="link" id="islWinNotes">Open notification settings</button></p>
+            </div>
+            <div class="field">
+              <span class="label">Animations</span>
+              <div class="segmented" role="radiogroup" aria-label="Animations" id="islMotion">
+                <button role="radio" data-isl-motion="bouncy" aria-checked="true">Bouncy</button>
+                <button role="radio" data-isl-motion="calm" aria-checked="false">Calm</button>
+              </div>
+            </div>
             <div class="toggles">
               <label class="switch"><input type="checkbox" id="islShortcut"><span class="switch-track" aria-hidden="true"></span><span>Ctrl + Alt + G opens it</span></label>
             </div>
@@ -618,6 +633,7 @@
           <div class="about">
             <h3 class="section-title">Good to know</h3>
             <p class="help">It hides by itself during full-screen games and videos. The music buttons work with Spotify and most other players that show up in Windows' own media controls.</p>
+            <p class="help">Scroll on the open island to turn the volume up or down.</p>
             <p class="help">As your taskbar, hover over the island to see your apps. Click an app to open it or bring it to the front, click it again to minimise it, and middle-click to open another window. The icons by the clock in Windows' taskbar (Wi-Fi, sound and apps like Discord) are under Show taskbar for a moment.</p>
           </div>
         </div>

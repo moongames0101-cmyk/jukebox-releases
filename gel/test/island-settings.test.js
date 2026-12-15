@@ -8,7 +8,7 @@ const { ISLAND_DEFAULTS, sanitizeIsland, loadIsland, saveIsland } = require('../
 test('the island is off until someone turns it on', () => {
   assert.equal(ISLAND_DEFAULTS.on, false);
   assert.deepEqual(sanitizeIsland(undefined), ISLAND_DEFAULTS);
-  assert.deepEqual(ISLAND_DEFAULTS, { on: false, screen: 'main', idle: 'line', popups: { song: true, volume: true, gel: true }, shortcut: true, taskbar: false });
+  assert.deepEqual(ISLAND_DEFAULTS, { on: false, screen: 'main', idle: 'line', popups: { song: true, volume: true, gel: true }, shortcut: true, taskbar: false, motion: 'bouncy', notes: { on: true, off: [] } });
 });
 
 test('odd values fall back to the defaults', () => {
@@ -47,4 +47,20 @@ test('using the island as the taskbar turns the island on, and turning the islan
   assert.equal(sanitizeIsland({ on: true, taskbar: 'yes' }).taskbar, false);
   const back = saveIsland(file, { on: true });
   assert.equal(back.taskbar, false, 'turning the island back on leaves the taskbar where it is');
+});
+
+test('animations are bouncy or calm, nothing else', () => {
+  assert.equal(sanitizeIsland({ motion: 'calm' }).motion, 'calm');
+  assert.equal(sanitizeIsland({ motion: 'wild' }).motion, 'bouncy');
+});
+
+test('notifications: on or off, and a list of app ids switched off', () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'gel-island-')), 'island.json');
+  assert.deepEqual(sanitizeIsland({}).notes, { on: true, off: [] });
+  const s = sanitizeIsland({ notes: { on: false, off: ['com.squirrel.Discord.Discord', 'com.squirrel.Discord.Discord', 7, '', 'x'.repeat(400)] } });
+  assert.deepEqual(s.notes, { on: false, off: ['com.squirrel.Discord.Discord'] }, 'once each, real ids only');
+  assert.equal(sanitizeIsland({ notes: { off: Array.from({ length: 300 }, (_, i) => `app${i}`) } }).notes.off.length, 200);
+  saveIsland(file, { notes: { off: ['A!App'] } });
+  const both = saveIsland(file, { notes: { on: false } });
+  assert.deepEqual(both.notes, { on: false, off: ['A!App'] }, 'changing one part keeps the other');
 });

@@ -71,6 +71,8 @@ contextBridge.exposeInMainWorld('desktopApi', {
   savePhoto: payload => ipcRenderer.invoke('desktop:save-photo', payload),
   photoData: id => ipcRenderer.invoke('desktop:photo-data', id),
   island: (action, patch) => ipcRenderer.invoke('island:settings', { action, patch }),
+  islandApps: () => ipcRenderer.invoke('island:notes', { action: 'apps' }),
+  islandMute: (key, on) => ipcRenderer.invoke('island:notes', { action: 'mute', key, on }),
   onEvent: cb => {
     const handler = (_e, msg) => cb(msg);
     ipcRenderer.on('desktop:event', handler);

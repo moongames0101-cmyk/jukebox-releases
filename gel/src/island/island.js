@@ -28,6 +28,7 @@
   const APPLY_AFTER_MS = 1200;
   const DOCK_MS = 1500;
   const CLOCK_MS = 5000;
+  const NOTE_MS = 5000;
 
   const st = {
     settings: { idle: 'line', popups: { song: true, volume: true, gel: true } },
@@ -47,6 +48,7 @@
     applying: false,
     note: '',
     dock: { items: [], timer: null, busy: false, sig: '', hint: '' },
+    notes: { items: [], burst: 0, unseen: false, clearedTo: 0 },
   };
 
   // ---------- Saved Gel state (shared with Gel's Desktop section) ----------
@@ -58,13 +60,31 @@
   // ---------- States ----------
   const hasMusic = () => st.media.state === 'playing' || st.media.state === 'paused';
   const tbMode = () => !!st.settings.taskbar;
-  const OPEN_VIEWS = ['open', 'gel', 'dock'];
+  const OPEN_VIEWS = ['open', 'gel', 'dock', 'notes'];
   const restView = () => (tbMode() ? 'tb-rest' : hasMusic() ? 'pill' : (st.settings.idle === 'hide' ? 'idle-hide' : 'idle-line'));
   const hoverView = () => (tbMode() ? 'dock' : hasMusic() ? 'open' : 'gel');
+  // How open each state is: going to a smaller one closes (quick, no bounce, a squish on landing),
+  // going to a bigger one opens (the spring)
+  const OPENNESS = { 'idle-line': 0, 'idle-hide': 0, pill: 1, 'tb-rest': 1, open: 3, gel: 3, dock: 3, notes: 3 };
+  const openness = v => (v in OPENNESS ? OPENNESS[v] : v.startsWith('pop-') ? 2 : 1);
+  const REST_VIEWS = ['idle-line', 'idle-hide', 'pill', 'tb-rest'];
+  const FACE_FOR = { pill: 'face-pill', 'tb-rest': 'face-bar', dock: 'face-dock', open: 'face-open', gel: 'face-gel', notes: 'face-notes' };
   function setView(v) {
     if (v === 'dock' && !tbMode()) v = hasMusic() ? 'open' : 'gel';
+    const was = st.view;
     st.view = v;
-    stage.className = `stage ${v}${st.media.state === 'playing' ? ' playing' : ''}${hasMusic() ? ' music' : ''}${tbMode() ? ' tb' : ''}`;
+    const closing = openness(v) < openness(was);
+    stage.className = `stage ${v}${st.media.state === 'playing' ? ' playing' : ''}${hasMusic() ? ' music' : ''}${tbMode() ? ' tb' : ''}`
+      + `${closing ? ' closing' : ''}${v.startsWith('pop-') ? ' pop' : ''}${REST_VIEWS.includes(v) ? ' rest' : ''}`;
+    const faceName = FACE_FOR[v] || (v.startsWith('pop-') ? `face-${v}` : '');
+    for (const f of $$('.face')) f.classList.toggle('on', !!faceName && f.classList.contains(faceName));
+    if (v === 'notes' && was !== 'notes') openNotes();
+    if (v === 'dock' && was !== 'dock') {
+      const d = $('.face-dock');
+      d.classList.add('entering');
+      clearTimeout(st.enterTimer);
+      st.enterTimer = setTimeout(() => d.classList.remove('entering'), 1100);
+    }
     if (v === 'dock') stage.style.setProperty('--w', `${dockWidth()}px`);
     else stage.style.removeProperty('--w');
     dockPolling(v === 'dock');
@@ -94,8 +114,10 @@
     if (h && h.inside) {
       st.hover = true;
       clearTimeout(st.closeTimer);
+      const wasNote = st.view === 'pop-note';
       clearPop();
-      if (!OPEN_VIEWS.includes(st.view)) setView(hoverView());
+      if (wasNote) setView('notes');
+      else if (!OPEN_VIEWS.includes(st.view)) setView(hoverView());
     } else {
       st.hover = false;
       clearTimeout(st.closeTimer);
@@ -364,6 +386,157 @@
   });
   $('.face-pop-update').addEventListener('click', e => { if (e.target.closest('[data-gel="restart-update"]')) api.gel('restart-update'); });
 
+  // ---------- Motion ----------
+  // Each face's pieces get their place in line, so they arrive one after another (island.css)
+  for (const face of $$('.face')) {
+    let i = 0;
+    const mark = el => { el.classList.add('st'); el.style.setProperty('--i', String(i++)); };
+    for (const child of face.children) {
+      if (child.matches('.meta, .dock-foot')) for (const c of child.children) mark(c);
+      else mark(child);
+    }
+  }
+  const applyMotion = () => document.body.classList.toggle('calm', st.settings.motion === 'calm');
+
+  // ---------- Scroll on the island for the volume ----------
+  // Notches are added up and sent every 60 ms; the bar along the bottom shows the new level.
+  let wheelSteps = 0;
+  let wheelTimer = null;
+  let hudTimer = null;
+  function showHud(v) {
+    const hud = $('.vhud');
+    hud.querySelector('b').style.width = `${Math.round((v.muted ? 0 : v.level) * 100)}%`;
+    hud.classList.toggle('muted', !!v.muted);
+    hud.classList.add('on');
+    clearTimeout(hudTimer);
+    hudTimer = setTimeout(() => hud.classList.remove('on'), 1200);
+  }
+  stage.addEventListener('wheel', e => {
+    if (e.defaultPrevented || !OPEN_VIEWS.includes(st.view)) return;
+    e.preventDefault();
+    wheelSteps += e.deltaY < 0 ? 1 : e.deltaY > 0 ? -1 : 0;
+    if (wheelTimer) return;
+    wheelTimer = setTimeout(async () => {
+      wheelTimer = null;
+      const step = wheelSteps;
+      wheelSteps = 0;
+      if (!step) return;
+      let r = null;
+      try { r = await api.volume({ step }); } catch (_) { r = null; }
+      if (r && r.ok !== false && typeof r.level === 'number') { st.volume = { level: r.level, muted: !!r.muted }; showHud(st.volume); }
+    }, 60);
+  }, { passive: false });
+
+  // ---------- Notifications ----------
+  // Gel's main process reads Windows' list of notifications and sends each new one here with
+  // its app's name, text and picture. Clicking one asks Gel to open its app, by number.
+  function iconFor(n, box) {
+    box.textContent = '';
+    if (typeof n.icon === 'string' && DATA_ICON.test(n.icon)) {
+      const img = document.createElement('img');
+      img.alt = '';
+      img.src = n.icon;
+      box.append(img);
+    } else {
+      box.textContent = (String(n.name || '').match(/[A-Za-z0-9]/) || ['•'])[0].toUpperCase();
+    }
+  }
+  function ago(at) {
+    const s = Math.max(0, Math.round((Date.now() - Number(at || 0)) / 1000));
+    if (!at || s < 45) return 'now';
+    if (s < 3600) return `${Math.round(s / 60)} min`;
+    if (s < 86400) return `${Math.round(s / 3600)} h`;
+    return new Date(at).toLocaleDateString([], { day: 'numeric', month: 'short' });
+  }
+  function setUnseen(on) {
+    st.notes.unseen = on;
+    for (const el of $$('.t-notes, .d-notes')) el.classList.toggle('has-unseen', on);
+  }
+  function renderNotePop() {
+    const n = st.notes.items[0];
+    if (!n) return;
+    iconFor(n, $('.face-pop-note .nicon'));
+    $('.face-pop-note .napp').textContent = n.name || 'An app';
+    $('.face-pop-note .ntitle').textContent = n.title || n.name || 'Notification';
+    $('.face-pop-note .nbody').textContent = n.body || '';
+    const more = st.notes.burst - 1;
+    const c = $('.ncount');
+    c.textContent = more > 0 ? `+${more}` : '';
+    c.classList.toggle('on', more > 0);
+  }
+  function renderNotes() {
+    const list = $('.notes-list');
+    const items = st.notes.items.filter(n => n.id > st.notes.clearedTo);
+    list.textContent = '';
+    items.slice(0, 10).forEach((n, i) => {
+      const row = document.createElement('button');
+      row.className = 'note';
+      row.setAttribute('role', 'listitem');
+      row.dataset.note = String(n.id);
+      row.style.setProperty('--i', String(i));
+      const icon = document.createElement('span');
+      icon.className = 'nicon';
+      iconFor(n, icon);
+      const meta = document.createElement('div');
+      meta.className = 'nmeta';
+      const app = document.createElement('span');
+      app.className = 'napp';
+      app.textContent = `${n.name || 'An app'} · ${ago(n.at)}`;
+      const title = document.createElement('b');
+      title.className = 'ntitle';
+      title.textContent = n.title || n.name || 'Notification';
+      const body = document.createElement('span');
+      body.className = 'nbody';
+      body.textContent = n.body || '';
+      meta.append(app, title, body);
+      row.append(icon, meta);
+      list.append(row);
+    });
+    $('.face-notes').classList.toggle('empty', !items.length);
+  }
+  function addNote(n) {
+    if (!n || typeof n.id !== 'number') return;
+    st.notes.items = [n, ...st.notes.items.filter(x => x.id !== n.id)].slice(0, 20);
+  }
+  function onNote(n) {
+    addNote(n);
+    if (st.view === 'notes') { renderNotes(); return; }
+    if (st.hover || OPEN_VIEWS.includes(st.view)) { setUnseen(true); return; }
+    st.notes.burst = st.view === 'pop-note' ? st.notes.burst + 1 : 1;
+    renderNotePop();
+    clearPop();
+    setView('pop-note');
+    st.popTimer = setTimeout(() => { st.popTimer = null; st.notes.burst = 0; rest(); }, NOTE_MS);
+  }
+  async function openNotes() {
+    setUnseen(false);
+    renderNotes();
+    try {
+      const r = await api.notes();
+      if (r && r.ok && Array.isArray(r.items)) {
+        for (const n of r.items.slice().reverse()) if (!st.notes.items.some(x => x.id === n.id)) addNote(n);
+        st.notes.items.sort((a, b) => b.id - a.id);
+        if (st.view === 'notes') renderNotes();
+      }
+    } catch (_) { /* the list shows what's known */ }
+  }
+  $('.face-notes').addEventListener('click', async e => {
+    const row = e.target.closest('[data-note]');
+    if (row) { try { await api.openNote(Number(row.dataset.note)); } catch (_) { /* nothing to do */ } return; }
+    if (e.target.closest('[data-notes-clear]')) {
+      st.notes.clearedTo = st.notes.items.reduce((m, n) => Math.max(m, n.id), st.notes.clearedTo);
+      renderNotes();
+      return;
+    }
+    const k = e.target.closest('[data-key]');
+    if (k) api.key(k.dataset.key);
+  });
+  // The list scrolls under the wheel; anywhere else on the island the wheel is the volume
+  $('.notes-list').addEventListener('wheel', e => {
+    const l = $('.notes-list');
+    if (l.scrollHeight > l.clientHeight) { l.scrollTop += e.deltaY; e.preventDefault(); }
+  }, { passive: false });
+
   // ---------- As the taskbar: the dock ----------
   // Gel's main process lists the apps (pins in the taskbar's order, then other open apps) and
   // does the clicking; this page only shows them and sends their ids.
@@ -376,10 +549,11 @@
     const max = Math.min(860, window.innerWidth - 40);
     return Math.round(Math.max(Math.min(600, max), Math.min(want, max)));
   }
-  function tileFor(item) {
+  function tileFor(item, index = 0) {
     const b = document.createElement('button');
     b.className = `tile${item.running ? ' running' : ''}${item.front ? ' front' : ''}`;
     b.dataset.app = item.id;
+    b.style.setProperty('--i', String(index));
     const name = String(item.name || 'App');
     b.dataset.name = item.count > 1 ? `${name} · ${item.count} windows` : name;
     b.setAttribute('aria-label', name);
@@ -415,7 +589,7 @@
           box.append(sep);
         }
         wasPinned = !!item.pinned;
-        box.append(tileFor(item));
+        box.append(tileFor(item, box.children.length));
       }
       box.scrollLeft = keep;
     }
@@ -503,10 +677,11 @@
   // ---------- News from Gel ----------
   api.onUpdate(u => {
     if (!u) return;
-    if (u.settings) { st.settings = u.settings; if (!st.hover && !st.popTimer) setView(restView()); }
+    if (u.settings) { st.settings = u.settings; applyMotion(); if (!st.hover && !st.popTimer) setView(restView()); }
     if (u.live) { st.live = u.live; renderGel(); }
     if (u.media) onMedia(u.media);
     if (u.volume) onVolume(u.volume);
+    if (u.note) onNote(u.note);
   });
   api.onPopup(p => {
     if (!p) return;
@@ -522,7 +697,7 @@
   });
 
   api.ready().then(r => {
-    if (r && r.settings) st.settings = r.settings;
+    if (r && r.settings) { st.settings = r.settings; applyMotion(); }
     if (r && r.live) st.live = r.live;
     if (r && r.update && r.update.state === 'ready') st.update = r.update;
     setAccent(themeAccent());

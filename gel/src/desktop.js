@@ -225,10 +225,11 @@
   }
 
   // ---------- The island ----------
-  const ISLAND_OFF = { on: false, screen: 'main', idle: 'line', popups: { song: true, volume: true, gel: true }, shortcut: true, taskbar: false };
+  const ISLAND_OFF = { on: false, screen: 'main', idle: 'line', popups: { song: true, volume: true, gel: true }, shortcut: true, taskbar: false, motion: 'bouncy', notes: { on: true, off: [] } };
   async function loadIsland() {
     try { const r = await api.island('get'); state.island = (r && r.settings) || null; } catch (_) { state.island = null; }
     renderIsland();
+    loadNoteApps();
   }
   async function setIsland(patch) {
     try {
@@ -257,7 +258,26 @@
     $('#islPopVolume').checked = s.popups.volume;
     $('#islPopGel').checked = s.popups.gel;
     $('#islShortcut').checked = s.shortcut;
+    for (const b of $$('[data-isl-motion]')) b.setAttribute('aria-checked', String(b.dataset.islMotion === (s.motion || 'bouncy')));
+    const notes = s.notes || ISLAND_OFF.notes;
+    $('#islNotes').checked = notes.on;
+    $('#islNoteApps').classList.toggle('dimmed', !notes.on);
   }
+  // One switch for each app that has sent notifications. Gel's main process keeps the app ids;
+  // this page only has their names and a number for each.
+  async function loadNoteApps() {
+    if (!api.islandApps) return;
+    let r = null;
+    try { r = await api.islandApps(); } catch (_) { r = null; }
+    const apps = r && r.ok ? r.apps : [];
+    $('#islNoteApps').innerHTML = apps.map(a => `<label class="switch"><input type="checkbox" data-note-app="${Number(a.key)}"${a.on ? ' checked' : ''}><span class="switch-track" aria-hidden="true"></span><span>${escapeHtml(a.name)}</span></label>`).join('');
+  }
+  $('#islNoteApps').addEventListener('change', async e => {
+    const box = e.target.closest('[data-note-app]');
+    if (!box) return;
+    const r = await api.islandMute(Number(box.dataset.noteApp), box.checked);
+    if (r && r.settings) state.island = r.settings;
+  });
   $('#islOn').addEventListener('change', e => setIsland({ on: e.target.checked }));
   $('#islTaskbar').addEventListener('change', e => setIsland({ taskbar: e.target.checked }));
   $('#islScreens').addEventListener('click', e => { const b = e.target.closest('[data-isl-screen]'); if (b) setIsland({ screen: b.dataset.islScreen }); });
@@ -267,6 +287,9 @@
   $('#islPopVolume').addEventListener('change', e => setIsland({ popups: { volume: e.target.checked } }));
   $('#islPopGel').addEventListener('change', e => setIsland({ popups: { gel: e.target.checked } }));
   $('#islShortcut').addEventListener('change', e => setIsland({ shortcut: e.target.checked }));
+  $('#islMotion').addEventListener('click', e => { const b = e.target.closest('[data-isl-motion]'); if (b) setIsland({ motion: b.dataset.islMotion }); });
+  $('#islNotes').addEventListener('change', e => setIsland({ notes: { on: e.target.checked } }));
+  $('#islWinNotes').addEventListener('click', () => { api.openSettings('notifications'); });
 
   // What's playing now, for the card in the preview
   async function refreshMedia() {
