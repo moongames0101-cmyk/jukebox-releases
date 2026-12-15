@@ -1,0 +1,22 @@
+# Throwaway test for the island's notifications; lives only on spike/ branches.
+name: Spike - island notifications
+on:
+  push:
+    branches: ['spike/island-notify']
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - name: Install Gel (for its Electron)
+        working-directory: gel
+        shell: bash
+        run: npm ci --ignore-scripts && node node_modules/electron/install.js
+      - name: Pop-ups and the database
+        shell: powershell
+        run: ./spike/notify-spike.ps1
+      - name: The database from Gel's own Node
+        shell: bash
+        run: ELECTRON_RUN_AS_NODE=1 gel/node_modules/electron/dist/electron.exe spike/notify-db.js
