@@ -88,6 +88,7 @@
     if (v === 'dock') stage.style.setProperty('--w', `${dockWidth()}px`);
     else stage.style.removeProperty('--w');
     dockPolling(v === 'dock');
+    syncFx();
     render();
     reportHit();
   }
@@ -130,11 +131,13 @@
   // ---------- Colour from the cover ----------
   function setAccent(hex) { document.documentElement.style.setProperty('--accent', hex); }
   function themeAccent() {
+    if (st.skin && st.skin.accent !== 'cover') return st.skin.accent;
     const c = currentTheme().colors || {};
     return '#' + (c.accent || 'FF5FA2');
   }
   function accentFromCover(src) {
-    if (!src) { setAccent(themeAccent()); return; }
+    // Some island themes have their own glow colour; the rest take it from the album art
+    if (!src || (st.skin && st.skin.accent !== 'cover')) { setAccent(themeAccent()); return; }
     const img = new Image();
     img.onload = () => {
       try {
@@ -339,6 +342,7 @@
       if (res && res.ok) {
         localStorage.setItem('gel.dt.current', JSON.stringify(D.sanitizeTheme(theme)));
         localStorage.setItem('gel.dt.settings', JSON.stringify(settings));
+        if (st.settings.skin === 'desktop') applySkin();
         if (payload.wallpaper) { try { await dapi.setStartup(payload.wallpaper.motion === 'animated' && settings.wallpaper.startup); } catch (_) { /* not important */ } }
         await api.gel('applied');
         st.pending = null;
@@ -398,6 +402,34 @@
       else mark(child);
     }
   }
+  // ---------- Island themes (src/lib/island-skins.js) ----------
+  const K = window.Gel.islandSkins;
+  let fxEngine = null;
+  let fxKey = '';
+  // A theme's particles drift inside the island only while it's open
+  function syncFx() {
+    const fx = st.skin && st.skin.fx;
+    const want = !!fx && OPEN_VIEWS.includes(st.view) && window.Gel.fx;
+    const key = want ? JSON.stringify(fx) : '';
+    if (key === fxKey) return;
+    if (fxEngine) { try { fxEngine.destroy(); } catch (_) { /* gone */ } fxEngine = null; }
+    fxKey = key;
+    if (want) {
+      try { fxEngine = window.Gel.fx.gelFxEngine($('.skin-fx'), { effect: fx.effect, amount: 0.3, speed: 0.8, colors: fx.colors }); } catch (_) { fxEngine = null; }
+    }
+  }
+  function applySkin() {
+    const r = K.resolve(st.settings.skin, { theme: currentTheme(), custom: st.settings.custom, particleColors: D.particleColors });
+    st.skin = r;
+    for (const [k, v] of Object.entries(r.vars)) document.documentElement.style.setProperty(k, v);
+    document.body.dataset.skin = r.id;
+    fxKey = fxKey ? 'changed' : '';
+    syncFx();
+    accentFromCover(coverOf(st.media));
+  }
+  // Match my desktop follows the desktop theme when Gel's window (or the island) applies one
+  window.addEventListener('storage', e => { if (e.key === 'gel.dt.current' && st.settings.skin === 'desktop') applySkin(); });
+
   // Calm motion, and OLED care: the island moves a few pixels every 3 minutes so nothing lit
   // stays on exactly the same pixels
   let shiftTimer = null;
@@ -406,6 +438,7 @@
     stage.style.setProperty('--sy', `${Math.round(Math.random() * 2)}px`);
   }
   function applyMotion() {
+    applySkin();
     document.body.classList.toggle('calm', st.settings.motion === 'calm');
     const oled = !!st.settings.oled;
     document.body.classList.toggle('oled', oled);

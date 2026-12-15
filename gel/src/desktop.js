@@ -225,7 +225,7 @@
   }
 
   // ---------- The island ----------
-  const ISLAND_OFF = { on: false, screen: 'main', idle: 'line', popups: { song: true, volume: true, gel: true }, shortcut: true, taskbar: false, motion: 'bouncy', notes: { on: true, off: [] }, oled: false };
+  const ISLAND_OFF = { on: false, screen: 'main', idle: 'line', popups: { song: true, volume: true, gel: true }, shortcut: true, taskbar: false, motion: 'bouncy', notes: { on: true, off: [] }, oled: false, skin: 'midnight', custom: { bg: '1A1033', glow: 'FF2E88' } };
   async function loadIsland() {
     try { const r = await api.island('get'); state.island = (r && r.settings) || null; } catch (_) { state.island = null; }
     renderIsland();
@@ -264,8 +264,36 @@
     const notes = s.notes || ISLAND_OFF.notes;
     $('#islNotes').checked = notes.on;
     for (const box of $$('[data-oled]')) box.checked = !!s.oled;
+    renderSkins(s);
     $('#islNoteApps').classList.toggle('dimmed', !notes.on);
   }
+  // The island's look: a little island drawn in each theme's colours. Match my desktop shows
+  // the desktop theme you're on now; My own colours shows yours.
+  function renderSkins(s) {
+    const K = window.Gel && window.Gel.islandSkins;
+    if (!K) return;
+    const custom = s.custom || ISLAND_OFF.custom;
+    $('#islSkins').innerHTML = K.SKINS.map(sk => {
+      const r = K.resolve(sk.id, { theme: state.theme, custom });
+      const bg = sk.id === 'desktop' || sk.id === 'custom' ? r.vars['--isl-bg'] : sk.preview.bg;
+      const ink = sk.id === 'desktop' || sk.id === 'custom' ? r.vars['--ink'] : sk.preview.ink;
+      const glow = r.accent === 'cover' ? sk.preview.accent : r.accent;
+      const on = (s.skin || 'midnight') === sk.id;
+      return `<button role="radio" class="isl-skin isl-skin-${escapeHtml(sk.id)}" data-isl-skin="${escapeHtml(sk.id)}" aria-checked="${on}">
+        <span class="isl-skin-pill" style="background:${escapeHtml(bg)};color:${escapeHtml(ink)};--g:${escapeHtml(glow)}"><i></i><b>9:41</b><em></em></span>
+        <span class="isl-skin-name">${escapeHtml(sk.name)}</span><small>${escapeHtml(sk.note)}</small></button>`;
+    }).join('');
+    $('#islCustom').hidden = s.skin !== 'custom';
+    $('#islCustomBg').value = `#${custom.bg}`.toLowerCase();
+    $('#islCustomGlow').value = `#${custom.glow}`.toLowerCase();
+  }
+  $('#islSkins').addEventListener('click', e => {
+    const b = e.target.closest('[data-isl-skin]');
+    if (b) setIsland({ skin: b.dataset.islSkin }).then(renderIsland);
+  });
+  $('#islCustomBg').addEventListener('change', e => setIsland({ custom: { bg: e.target.value.replace('#', '') } }).then(renderIsland));
+  $('#islCustomGlow').addEventListener('change', e => setIsland({ custom: { glow: e.target.value.replace('#', '') } }).then(renderIsland));
+
   // One switch for each app that has sent notifications. Gel's main process keeps the app ids;
   // this page only has their names and a number for each.
   async function loadNoteApps() {

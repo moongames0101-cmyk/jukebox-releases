@@ -8,7 +8,7 @@ const { ISLAND_DEFAULTS, sanitizeIsland, loadIsland, saveIsland } = require('../
 test('the island is off until someone turns it on', () => {
   assert.equal(ISLAND_DEFAULTS.on, false);
   assert.deepEqual(sanitizeIsland(undefined), ISLAND_DEFAULTS);
-  assert.deepEqual(ISLAND_DEFAULTS, { on: false, screen: 'main', idle: 'line', popups: { song: true, volume: true, gel: true }, shortcut: true, taskbar: false, motion: 'bouncy', notes: { on: true, off: [] }, oled: false });
+  assert.deepEqual(ISLAND_DEFAULTS, { on: false, screen: 'main', idle: 'line', popups: { song: true, volume: true, gel: true }, shortcut: true, taskbar: false, motion: 'bouncy', notes: { on: true, off: [] }, oled: false, skin: 'midnight', custom: { bg: '1A1033', glow: 'FF2E88' } });
 });
 
 test('odd values fall back to the defaults', () => {
@@ -68,4 +68,14 @@ test('notifications: on or off, and a list of app ids switched off', () => {
 test('OLED care is on or off', () => {
   assert.equal(sanitizeIsland({ oled: true }).oled, true);
   assert.equal(sanitizeIsland({ oled: 'yes' }).oled, false);
+});
+
+test('the island theme is one of Gel\'s, and your own colours are real colours', () => {
+  assert.equal(sanitizeIsland({ skin: 'neon' }).skin, 'neon');
+  assert.equal(sanitizeIsland({ skin: 'hotdog' }).skin, 'midnight');
+  assert.deepEqual(sanitizeIsland({ custom: { bg: '#ffe066', glow: 'abc' } }).custom, { bg: 'FFE066', glow: 'AABBCC' });
+  assert.deepEqual(sanitizeIsland({ custom: { bg: 'url(x)', glow: 5 } }).custom, { bg: '1A1033', glow: 'FF2E88' });
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'gel-island-')), 'island.json');
+  saveIsland(file, { custom: { bg: '112233' } });
+  assert.deepEqual(saveIsland(file, { custom: { glow: '445566' } }).custom, { bg: '112233', glow: '445566' }, 'changing one colour keeps the other');
 });

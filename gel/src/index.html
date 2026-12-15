@@ -593,6 +593,14 @@
           </div>
           <div id="islBits">
             <div class="field">
+              <span class="label">Look</span>
+              <div class="isl-skins" id="islSkins" role="radiogroup" aria-label="Island theme"></div>
+              <div class="isl-custom" id="islCustom" hidden>
+                <label><input type="color" id="islCustomBg"> Island colour</label>
+                <label><input type="color" id="islCustomGlow"> Glow colour</label>
+              </div>
+            </div>
+            <div class="field">
               <span class="label">Show it on</span>
               <div class="segmented dt-screens" role="radiogroup" aria-label="Show the island on" id="islScreens"></div>
               <p class="help"><button class="link" id="islIdentify">Which screen is which?</button> puts each screen's number on it for a few seconds.</p>
@@ -1085,6 +1093,7 @@
   <script src="youtube.js"></script>
   <script src="lib/desktop-themes.js"></script>
   <script src="lib/desktop-apply.js"></script>
+  <script src="lib/island-skins.js"></script>
   <script src="lib/scenes.js"></script>
   <script src="desktop.js"></script>
 </body>

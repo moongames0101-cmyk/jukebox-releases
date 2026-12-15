@@ -1,5 +1,7 @@
 // The island's settings, kept by Gel's main process in island.json so the island works at
 // login before Gel's window ever opens.
+const C = require('../src/lib/color.js');
+const { IDS: SKIN_IDS } = require('../src/lib/island-skins.js');
 const fs = require('fs');
 const path = require('path');
 
@@ -13,6 +15,8 @@ const ISLAND_DEFAULTS = Object.freeze({
   motion: 'bouncy', // or 'calm': no overshoot, blur or cascade
   notes: Object.freeze({ on: true, off: Object.freeze([]) }), // app notifications; off: app ids not to show
   oled: false, // OLED care: nothing bright stays still (island and animated wallpaper)
+  skin: 'midnight', // the island's theme (src/lib/island-skins.js)
+  custom: Object.freeze({ bg: '1A1033', glow: 'FF2E88' }), // colours for the "My own colours" theme
 });
 
 const bool = (v, fallback) => (typeof v === 'boolean' ? v : fallback);
@@ -42,6 +46,11 @@ function sanitizeIsland(input) {
     motion: s.motion === 'calm' ? 'calm' : 'bouncy',
     notes: sanitizeNotes(s.notes),
     oled: bool(s.oled, d.oled),
+    skin: SKIN_IDS.includes(s.skin) ? s.skin : d.skin,
+    custom: {
+      bg: C.normHex(s.custom && s.custom.bg) || d.custom.bg,
+      glow: C.normHex(s.custom && s.custom.glow) || d.custom.glow,
+    },
   };
 }
 
@@ -56,6 +65,7 @@ function saveIsland(file, patch) {
   const next = sanitizeIsland(Object.assign({}, was, p, {
     popups: Object.assign({}, was.popups, p.popups && typeof p.popups === 'object' ? p.popups : {}),
     notes: Object.assign({}, was.notes, p.notes && typeof p.notes === 'object' ? p.notes : {}),
+    custom: Object.assign({}, was.custom, p.custom && typeof p.custom === 'object' ? p.custom : {}),
   }));
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, JSON.stringify(next, null, 2));

@@ -44,6 +44,7 @@ svg { display: block; }
 .stage.closing { --ease: var(--spring-close); --t: var(--t-close); --d: 70ms; }
 .stage, .island, .glow { transition: width var(--t) var(--ease) var(--d), height var(--t) var(--ease) var(--d), border-radius var(--t) var(--ease) var(--d), opacity 240ms ease, background 400ms ease; }
 .island, .glow { transform-origin: 50% 0; }
+.stage { color: var(--ink); }
 /* A small squish as it lands back at rest */
 .stage.closing.rest .island, .stage.closing.rest .glow { animation: land 380ms ease-out calc(var(--t) * 0.6) both; }
 @keyframes land { 0% { scale: 1 1; } 45% { scale: 1.04 0.86; } 100% { scale: 1 1; } }
@@ -52,10 +53,10 @@ svg { display: block; }
 @keyframes drop { from { translate: 0 -16px; scale: 0.9; } to { translate: 0 0; scale: 1; } }
 
 .island {
-  position: absolute; inset: 0; border-radius: var(--r); background: #000; overflow: hidden;
-  box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.08), 0 10px 30px rgba(0, 0, 0, 0.35);
+  position: absolute; inset: 0; border-radius: var(--r); background: var(--isl-bg, #000); overflow: hidden;
+  box-shadow: var(--rim, 0 0 0 0.5px rgba(255, 255, 255, 0.08)), 0 10px 30px rgba(0, 0, 0, 0.35);
 }
-.stage.idle-line .island { background: #000; box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.18), 0 0 12px 1px var(--accent); opacity: 0.9; }
+.stage.idle-line .island { background: var(--isl-bg, #000); box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.18), 0 0 12px 1px var(--accent); opacity: 0.9; }
 .stage.idle-hide .island { opacity: 0; }
 
 /* The cover's colour glowing out from behind the island */
@@ -80,7 +81,7 @@ svg { display: block; }
 .calm .face .st { transform: none; filter: none; --i: 0 !important; }
 .calm .stage .island, .calm .stage .glow { animation: none !important; }
 
-.cover { object-fit: cover; background: linear-gradient(135deg, var(--accent), #2b2b33); flex: none; }
+.cover { object-fit: cover; background: linear-gradient(135deg, var(--accent), var(--chip, #2b2b33)); flex: none; }
 .cover.sm { width: 24px; height: 24px; border-radius: 7px; }
 .cover.xs { width: 32px; height: 32px; border-radius: 9px; }
 .cover.lg { width: 82px; height: 82px; border-radius: 16px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45); }
@@ -99,7 +100,7 @@ svg { display: block; }
 /* ---------- The player ---------- */
 .face-open { padding: 0 22px 0 26px; gap: 16px; }
 .meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; padding-top: 2px; }
-.title { font-family: 'Gel Display', 'Segoe UI', sans-serif; font-weight: 700; font-size: 15px; line-height: 1.25; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 44px; }
+.title { font-family: var(--head, 'Gel Display', 'Segoe UI', sans-serif); font-weight: 700; font-size: 15px; line-height: 1.25; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 44px; }
 .sub { font-size: 12.5px; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 44px; }
 .track { display: flex; align-items: center; gap: 8px; margin-top: 7px; font-size: 10.5px; color: var(--soft); font-variant-numeric: tabular-nums; }
 .bar { position: relative; flex: 1; height: 4px; border-radius: 2px; background: var(--faint); overflow: hidden; }
@@ -131,14 +132,14 @@ svg { display: block; }
 .face-gel { flex-direction: column; align-items: stretch; padding: 14px 22px 14px; gap: 8px; }
 .tabs { display: flex; gap: 4px; align-self: center; background: var(--faint); border-radius: 999px; padding: 3px; }
 .tabs button { font-size: 11.5px; font-weight: 600; padding: 3px 14px; border-radius: 999px; color: var(--soft); }
-.tabs button.on { background: var(--ink); color: #000; }
+.tabs button.on { background: var(--ink); color: var(--on-ink, #000); }
 .tabs .t-music:disabled { opacity: 0.4; cursor: default; }
 .theme-row { display: flex; align-items: center; gap: 8px; }
 .theme-row > button { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; flex: none; }
 .theme-row > button svg { width: 18px; height: 18px; fill: none; stroke: var(--ink); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .theme-row > button:hover { background: var(--faint); }
 .theme { flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; justify-content: center; }
-.tname { font-family: 'Gel Display', 'Segoe UI', sans-serif; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tname { font-family: var(--head, 'Gel Display', 'Segoe UI', sans-serif); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tnote { font-size: 11px; color: var(--soft); white-space: nowrap; }
 .sw { display: inline-flex; flex: none; }
 .sw i { width: 12px; height: 12px; border-radius: 50%; margin-left: -4px; box-shadow: 0 0 0 1.5px #000; }
@@ -146,7 +147,7 @@ svg { display: block; }
 .row { display: flex; align-items: center; justify-content: space-between; font-size: 12.5px; color: var(--soft); min-height: 26px; }
 .btns { display: flex; gap: 6px; }
 .lbtn { font-size: 11.5px; font-weight: 600; padding: 4px 11px; border-radius: 999px; background: var(--faint); color: var(--ink); }
-.lbtn:hover, .lbtn.on { background: var(--ink); color: #000; }
+.lbtn:hover, .lbtn.on { background: var(--ink); color: var(--on-ink, #000); }
 .lbtn[hidden] { display: none; }
 .switch { width: 34px; height: 20px; border-radius: 999px; background: var(--faint); position: relative; transition: background 160ms; }
 .switch i { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--ink); transition: transform 180ms var(--spring); }
@@ -161,7 +162,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .face-pop-song { padding: 0 16px 0 10px; gap: 11px; }
 .pmeta { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
 .plabel { font-size: 10.5px; color: var(--soft); }
-.ptitle { font-family: 'Gel Display', 'Segoe UI', sans-serif; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ptitle { font-family: var(--head, 'Gel Display', 'Segoe UI', sans-serif); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .face-pop-volume { padding: 0 18px; gap: 12px; }
 .vicon { width: 20px; height: 20px; flex: none; fill: none; stroke: var(--ink); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .vicon .spk { fill: var(--ink); }
@@ -174,13 +175,13 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .face-pop-theme { padding: 0 20px; gap: 12px; justify-content: center; font-size: 13px; }
 .face-pop-update { padding: 0 10px 0 22px; gap: 12px; justify-content: space-between; font-size: 13px; }
 .ptext { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ptext b { font-family: 'Gel Display', 'Segoe UI', sans-serif; font-size: 12.5px; }
+.ptext b { font-family: var(--head, 'Gel Display', 'Segoe UI', sans-serif); font-size: 12.5px; }
 
 /* ---------- As the taskbar ---------- */
 .face-bar { justify-content: center; gap: 10px; padding: 0 12px; }
 .stage.tb-rest.music .face-bar { justify-content: space-between; padding: 0 14px 0 4px; }
 .stage.tb-rest:not(.music) .face-bar .cover, .stage.tb-rest:not(.music) .face-bar .bars { display: none; }
-.bclock, .dclock { font-family: 'Gel Display', 'Segoe UI', sans-serif; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bclock, .dclock { font-family: var(--head, 'Gel Display', 'Segoe UI', sans-serif); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .bclock { font-size: 12.5px; }
 
 .face-dock { flex-direction: column; align-items: stretch; padding: 12px 16px 10px; gap: 6px; }
@@ -197,14 +198,14 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .tile:hover { background: var(--faint); }
 .tile:active > img, .tile:active > .letter, .tile:active > svg { transform: translateY(-1px) scale(0.9); transition-duration: 120ms; }
 .tile img { width: 30px; height: 30px; object-fit: contain; pointer-events: none; }
-.tile .letter { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; background: #2b2b33; font-family: 'Gel Display', 'Segoe UI', sans-serif; font-size: 14px; font-weight: 700; pointer-events: none; }
+.tile .letter { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; background: var(--chip, #2b2b33); color: var(--ink); font-family: var(--head); font-size: 14px; font-weight: 700; pointer-events: none; }
 .tile .dot { position: absolute; bottom: 3px; left: 50%; width: 5px; height: 3px; border-radius: 2px; background: var(--soft); transform: translateX(-50%); opacity: 0; transition: width 200ms var(--spring), background 200ms, opacity 200ms; }
 .tile.running .dot { opacity: 1; }
-.tile.front { background: rgba(255, 255, 255, 0.08); }
+.tile.front { background: var(--faint); }
 .tile.front .dot { width: 16px; background: var(--accent); }
 .tile.start svg { width: 26px; height: 26px; fill: var(--accent); }
 .apps .sep, .tiles .sep { width: 1px; height: 28px; background: var(--faint); margin: 0 6px; flex: none; }
-.dock-foot { display: flex; align-items: center; gap: 12px; height: 44px; border-top: 1px solid rgba(255, 255, 255, 0.07); padding-top: 6px; }
+.dock-foot { display: flex; align-items: center; gap: 12px; height: 44px; border-top: 1px solid var(--faint); padding-top: 6px; }
 .when { display: flex; flex-direction: column; line-height: 1.15; min-width: 86px; }
 .dclock { font-size: 15px; }
 .ddate { font-size: 11px; color: var(--soft); white-space: nowrap; }
@@ -244,7 +245,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .vhud.muted b { background: var(--soft); }
 
 /* ---------- Notifications ---------- */
-.nicon { width: 40px; height: 40px; flex: none; border-radius: 12px; overflow: hidden; display: grid; place-items: center; background: #2b2b33; font-family: 'Gel Display', 'Segoe UI', sans-serif; font-weight: 700; font-size: 16px; }
+.nicon { width: 40px; height: 40px; flex: none; border-radius: 12px; overflow: hidden; display: grid; place-items: center; background: var(--chip, #2b2b33); color: var(--ink); font-family: var(--head); font-weight: 700; font-size: 16px; }
 .nicon img { width: 100%; height: 100%; object-fit: cover; }
 .face-pop-note { padding: 0 18px 0 12px; gap: 12px; }
 .nmeta { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
@@ -256,7 +257,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .face-notes { flex-direction: column; align-items: stretch; padding: 12px 14px 10px; gap: 6px; }
 .notes-head { display: flex; align-items: center; justify-content: space-between; height: 26px; flex: none; padding: 0 4px; }
-.notes-head b { font-family: 'Gel Display', 'Segoe UI', sans-serif; font-size: 13px; font-weight: 600; }
+.notes-head b { font-family: var(--head, 'Gel Display', 'Segoe UI', sans-serif); font-size: 13px; font-weight: 600; }
 .notes-head .btns { display: flex; gap: 6px; }
 .win-notes { display: none; }
 .stage.tb .win-notes { display: block; }
@@ -292,3 +293,41 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .oled .stage.idle-line .island { box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.1); opacity: 0.5; }
 .oled .stage.rest .face .cover, .oled .stage.rest .bars, .oled .stage.tb-rest .bclock { opacity: 0.6; }
 .oled.away .stage.rest { opacity: 0; }
+
+/* ---------- Island themes: the parts the colour variables can't give (island-skins.js) ---------- */
+.skin-fx { position: absolute; inset: 0; pointer-events: none; overflow: hidden; opacity: 0.85; }
+.skin-fx > * { pointer-events: none; }
+[data-skin="glass"] .island { backdrop-filter: saturate(1.4); }
+[data-skin="neon"] .island { box-shadow: 0 0 0 1.5px var(--accent), 0 0 18px -2px var(--accent), inset 0 0 14px -8px var(--accent); }
+[data-skin="neon"] .title, [data-skin="neon"] .ptitle, [data-skin="neon"] .ntitle, [data-skin="neon"] .bclock, [data-skin="neon"] .dclock, [data-skin="neon"] .tname { text-shadow: 0 0 8px var(--accent); }
+[data-skin="aurora"] .island::before {
+  content: ''; position: absolute; inset: -60%; pointer-events: none; filter: blur(14px);
+  background:
+    radial-gradient(40% 50% at 30% 40%, rgba(61, 255, 178, 0.55), transparent 70%),
+    radial-gradient(35% 45% at 70% 60%, rgba(64, 160, 255, 0.5), transparent 70%),
+    radial-gradient(30% 40% at 50% 30%, rgba(170, 110, 255, 0.35), transparent 70%);
+  animation: aurora 16s ease-in-out infinite alternate;
+}
+@keyframes aurora { from { transform: translate(-8%, -4%) rotate(0deg); } to { transform: translate(8%, 6%) rotate(25deg); } }
+[data-skin="gold"] .title, [data-skin="gold"] .ptitle, [data-skin="gold"] .ntitle, [data-skin="gold"] .bclock, [data-skin="gold"] .dclock { color: #E9C46A; }
+[data-skin="manga"] .island::before {
+  content: ''; position: absolute; right: -6px; bottom: -6px; width: 140px; height: 90px; pointer-events: none; opacity: 0.2;
+  background-image: radial-gradient(#111 1px, transparent 1.4px); background-size: 6px 6px;
+  -webkit-mask-image: radial-gradient(circle at 100% 100%, #000, transparent 72%); mask-image: radial-gradient(circle at 100% 100%, #000, transparent 72%);
+}
+[data-skin="manga"] .title, [data-skin="manga"] .ptitle, [data-skin="manga"] .ntitle, [data-skin="manga"] .notes-head b, [data-skin="manga"] .tname { text-transform: uppercase; font-weight: 900; letter-spacing: 0.02em; }
+[data-skin="manga"] .glow { opacity: 0 !important; }
+[data-skin="retro"] .island::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.28) 0 1px, transparent 1px 3px); }
+[data-skin="retro"] .stage { text-shadow: 0 0 6px rgba(93, 255, 139, 0.45); }
+[data-skin="retro"] .cover, [data-skin="retro"] .face.on .cover, [data-skin="retro"] .nicon img, [data-skin="retro"] .tile img { filter: grayscale(1) sepia(1) hue-rotate(75deg) saturate(3); }
+@media (prefers-reduced-motion: reduce) { [data-skin="aurora"] .island::before { animation: none; } }
+.calm[data-skin="aurora"] .island::before { animation-duration: 40s; }
+
+/* OLED care: at rest every theme goes dark and still; it shows its colours when it opens */
+.oled .stage.rest {
+  --isl-bg: #000; --ink: #f5f5f7; --soft: rgba(245, 245, 247, 0.6); --faint: rgba(245, 245, 247, 0.14);
+  --rim: 0 0 0 0.5px rgba(255, 255, 255, 0.08); --chip: #2b2b33; --on-ink: #000000;
+}
+.oled .stage.rest .island::before, .oled .stage.rest .island::after { display: none; }
+.oled[data-skin="neon"] .stage.rest .island { box-shadow: var(--rim); }
+.oled .stage.rest .title, .oled .stage.rest .bclock { text-shadow: none; color: var(--ink); }
