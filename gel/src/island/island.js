@@ -104,6 +104,8 @@
   function rest() { if (!st.hover && !st.popTimer) setView(restView()); }
   function pop(view, ms) {
     if (st.hover || OPEN_VIEWS.includes(st.view)) return;
+    // A notification keeps the island for its few seconds; a song or volume change waits
+    if (st.view === 'pop-note' && st.popTimer) return;
     clearPop();
     setView(view);
     st.popTimer = setTimeout(() => { st.popTimer = null; rest(); }, ms);
