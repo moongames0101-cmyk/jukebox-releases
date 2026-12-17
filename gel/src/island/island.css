@@ -189,7 +189,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .apps { display: flex; align-items: center; height: 56px; flex: none; }
 .tiles { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; flex: 1; min-width: 0; height: 100%; align-items: center; }
 .tiles::-webkit-scrollbar { display: none; }
-.tile { position: relative; width: 46px; height: 52px; flex: none; display: grid; place-items: center; border-radius: 14px; transition: background 140ms; }
+.tile { position: relative; width: calc(var(--tile, 48px) - 2px); height: 52px; flex: none; display: grid; place-items: center; border-radius: 14px; transition: background 140ms; }
 .tile > img, .tile > .letter, .tile > svg { transition: transform 380ms var(--spring-pop); }
 .tile:hover > img, .tile:hover > .letter, .tile:hover > svg { transform: translateY(-3px) scale(1.1); }
 /* When the dock opens its apps come in from left to right */
@@ -391,3 +391,9 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .dmenu button:hover { background: var(--chip); }
 .dmenu button.danger:hover { background: rgba(229, 72, 77, 0.3); }
 .calm .pv-card, .calm .dmenu { animation: none; }
+
+/* A window whose picture is still on its way */
+.pv-shot.waiting { background: linear-gradient(100deg, rgba(255,255,255,0.04) 30%, rgba(255,255,255,0.12) 50%, rgba(255,255,255,0.04) 70%) 0 0 / 300% 100%; animation: pv-wait 1.2s linear infinite; }
+@keyframes pv-wait { from { background-position: 100% 0; } to { background-position: -50% 0; } }
+.calm .pv-shot.waiting { animation: none; }
+@media (prefers-reduced-motion: reduce) { .pv-shot.waiting { animation: none; } }

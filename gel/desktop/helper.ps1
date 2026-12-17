@@ -687,7 +687,8 @@ public static class GelHook {
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern uint RegisterWindowMessage(string s);
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandle(string n);
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
-  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  // Unlike GetWindowText, never sends the window a message, so a window that isn't answering can't hold this up
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int InternalGetWindowText(IntPtr h, StringBuilder s, int n);
   static WndProcD proc;
   static uint shellMsg;
   static bool started;
@@ -717,32 +718,34 @@ public static class GelHook {
   }
   // The last few messages, for working out what Windows sends on a PC
   static readonly List<string> recent = new List<string>();
+  static string TitleOf(IntPtr h) {
+    var sb = new StringBuilder(512);
+    InternalGetWindowText(h, sb, sb.Capacity);
+    return sb.ToString();
+  }
   static IntPtr Proc(IntPtr h, uint m, IntPtr w, IntPtr l) {
     if (shellMsg != 0 && m == shellMsg) {
       long code = w.ToInt64(), hwnd = l.ToInt64();
+      // Read first, then take the lock only to update what Gel knows
+      bool redraw = code == 6 || code == 0x8006;
+      string now = (redraw || code == 1) ? TitleOf(l) : null;
+      bool inFront = redraw && GetForegroundWindow() == l;
+      int tick = Environment.TickCount;
       lock (flashing) {
         recent.Add(code.ToString("x") + ":" + hwnd);
         if (recent.Count > 40) recent.RemoveAt(0);
-        if (code == 6 || code == 0x8006) {
-          var sb = new StringBuilder(512);
-          GetWindowText(l, sb, sb.Capacity);
-          string now = sb.ToString(), was;
+        if (redraw) {
+          string was;
           // Only windows Gel already knows: a window being made redraws a few times first
           bool known = titles.TryGetValue(hwnd, out was);
           if (known) titles[hwnd] = now;
           int bornAt;
-          bool settling = born.TryGetValue(hwnd, out bornAt) && unchecked(Environment.TickCount - bornAt) < 2000;
-          IntPtr fg = GetForegroundWindow();
-          if (fg != l && (code == 0x8006 || (known && was == now && !settling))) flashing[hwnd] = true;
+          bool settling = born.TryGetValue(hwnd, out bornAt) && unchecked(tick - bornAt) < 2000;
+          if (!inFront && (code == 0x8006 || (known && was == now && !settling))) flashing[hwnd] = true;
         }
         else if (code == 4 || code == 0x8004) flashing.Remove(hwnd);
         else if (code == 2) { flashing.Remove(hwnd); titles.Remove(hwnd); born.Remove(hwnd); }
-        else if (code == 1) {
-          var sb = new StringBuilder(512);
-          GetWindowText(l, sb, sb.Capacity);
-          titles[hwnd] = sb.ToString();
-          born[hwnd] = Environment.TickCount;
-        }
+        else if (code == 1) { titles[hwnd] = now; born[hwnd] = tick; }
       }
     }
     return DefWindowProc(h, m, w, l);

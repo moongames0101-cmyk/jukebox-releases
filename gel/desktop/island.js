@@ -158,11 +158,12 @@ function createIsland({ BrowserWindow, screen, helper, appDir, preload, getSetti
       // A maximised window isn't full screen, even when there's no taskbar and it fills the screen
       const hide = !!(c && sameScreen(c.screen, mine) && !c.zoomed && (c.whole || c.full));
       if (hide && !p.hidden) {
+        log(`island on screen ${p.displayId} hidden: a full-screen window is in front`);
         p.hidden = true;
         setInside(p, false);
         p.win.hide();
       } else if (!hide) {
-        if (p.hidden) { p.hidden = false; p.win.showInactive(); }
+        if (p.hidden) { p.hidden = false; p.win.showInactive(); log(`island on screen ${p.displayId} back`); }
         p.win.setAlwaysOnTop(true, 'screen-saver');
       }
     }

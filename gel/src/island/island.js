@@ -680,12 +680,20 @@
   // Gel's main process lists the apps (pins in the taskbar's order, then other open apps) and
   // does the clicking; this page only shows them and sends their ids.
   const DATA_ICON = /^data:image\/(png|jpeg|gif|webp|bmp);base64,[A-Za-z0-9+/=]+$/;
+  // Start, Search and Task view, a divider, then the apps (with a second divider between pinned
+  // and other open apps). When they'd be wider than the island can go, every tile gets narrower.
+  const TILE = 48;
+  const TOOLS = 3;
   function dockWidth() {
     const items = st.dock.items;
     const pinned = items.some(i => i.pinned);
     const other = items.some(i => !i.pinned);
-    const want = 32 + (items.length + 1) * 48 + 13 * (pinned && other ? 2 : 1);
+    const seps = 13 * (pinned && other ? 2 : 1);
     const max = Math.min(860, window.innerWidth - 40);
+    const tiles = items.length + TOOLS;
+    const tileW = Math.max(30, Math.min(TILE, Math.floor((max - 32 - seps) / tiles)));
+    stage.style.setProperty('--tile', `${tileW}px`);
+    const want = 32 + tiles * tileW + seps;
     return Math.round(Math.max(Math.min(600, max), Math.min(want, max)));
   }
   function tileFor(item, index = 0) {
@@ -824,13 +832,30 @@
   const itemOf = id => st.dock.items.find(i => i.id === id);
 
   // Hovering an open app shows a picture of each of its windows: click one to go to it, × to close it
+  // The windows' names straight away, then their pictures once Windows has taken them
   async function showPreviews(id) {
+    const still = () => st.view === 'dock' && st.dock.panel !== 'mn' && st.dock.pvWant === id;
     let r = null;
-    try { r = await api.previews(id); } catch (_) { r = null; }
-    if (st.view !== 'dock' || st.dock.panel === 'mn' || st.dock.pvWant !== id) return;
+    try { r = await api.previews(id, false); } catch (_) { r = null; }
+    if (!still()) return;
+    if (!renderPreviews(id, r)) return;
+    if (r.windows.every(w => w.thumb || w.minimized)) return;
+    try { r = await api.previews(id, true); } catch (_) { r = null; }
+    if (still() && st.dock.pvFor === id) renderPreviews(id, r);
+  }
+  function renderPreviews(id, r) {
     const wins = r && r.ok && Array.isArray(r.windows) ? r.windows : [];
-    if (!wins.length) { if (st.dock.panel === 'pv') closePanel(); return; }
+    if (!wins.length) { if (st.dock.panel === 'pv') closePanel(); return false; }
     const box = $('.previews');
+    // Filling in pictures: the same cards, so they don't animate in again
+    const same = st.dock.pvFor === id && box.children.length === Math.min(wins.length, 12);
+    if (same) {
+      wins.slice(0, 12).forEach((w, i) => {
+        const shot = box.children[i].querySelector('.pv-shot');
+        if (typeof w.thumb === 'string' && DATA_ICON.test(w.thumb)) { shot.style.backgroundImage = `url("${w.thumb}")`; shot.textContent = ''; shot.classList.remove('waiting'); }
+      });
+      return true;
+    }
     box.textContent = '';
     wins.slice(0, 12).forEach((w, i) => {
       const card = document.createElement('div');
@@ -844,6 +869,7 @@
       shot.className = 'pv-shot';
       if (typeof w.thumb === 'string' && DATA_ICON.test(w.thumb)) shot.style.backgroundImage = `url("${w.thumb}")`;
       else shot.textContent = w.minimized ? 'Minimised' : '';
+      if (!w.thumb && !w.minimized) shot.classList.add('waiting');
       const t = document.createElement('div');
       t.className = 'pv-title';
       t.textContent = title;
@@ -857,6 +883,7 @@
     });
     st.dock.pvFor = id;
     setPanel('pv');
+    return true;
   }
   function wantPreviews(id) {
     clearTimeout(st.dock.pvTimer);

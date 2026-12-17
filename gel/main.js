@@ -408,6 +408,17 @@ const desktop = registerDesktop({
   onIslandSettings: s => syncIslandShortcut(s),
   onIslandEvent: (name, data) => quitNote(`${name} ${JSON.stringify(data)}`),
 });
+desktop.log(`Gel ${app.getVersion()} started${process.argv.includes(BACKGROUND_ARG) ? ' (in the background)' : ''}`);
+// A note in Gel's log whenever its main process was too busy to do anything for a while (the
+// island, the dock and the wallpaper all wait on it)
+if (process.platform === 'win32') {
+  let lastBeat = Date.now();
+  setInterval(() => {
+    const now = Date.now();
+    if (now - lastBeat > 3000) desktop.log(`Gel was too busy to respond for ${((now - lastBeat) / 1000).toFixed(1)}s`);
+    lastBeat = now;
+  }, 1000).unref();
+}
 
 // Ctrl+Alt+G opens the island, while it's on (and the shortcut is wanted)
 const ISLAND_SHORTCUT = 'Control+Alt+G';

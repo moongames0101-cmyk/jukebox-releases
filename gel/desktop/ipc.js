@@ -10,6 +10,7 @@ const path = require('path');
 const crypto = require('crypto');
 const S = require('./settings');
 const { createHelper } = require('./helper');
+const { createLogFile } = require('./log-file');
 const { createLive } = require('./live');
 const { createIsland } = require('./island');
 const { createTaskbar } = require('./taskbar');
@@ -47,7 +48,7 @@ function registerDesktop({
   vendorDir = null, preloadIsland = null,
   openMain = () => {}, quit = () => {}, setTimer = setTimeout, clearTimer = clearTimeout,
   onRestartUpdate = () => {}, getUpdate = () => null, onIslandSettings = () => {}, onIslandEvent = () => {},
-  createNotes = createNotesDefault, idleSeconds = () => 0, desktopCapturer = null,
+  createNotes = createNotesDefault, idleSeconds = () => 0, desktopCapturer = null, now = Date.now,
 }) {
   const isWin = platform === 'win32';
   const build = Number(String(osRelease).split('.')[2]) || 0;
@@ -77,7 +78,9 @@ function registerDesktop({
   const ttbHomeExe = path.join(ttbHome, 'TranslucentTB.exe');
   const sameFile = (a, b) => !!a && !!b && path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
 
-  const log = line => { try { console.log(`[gel desktop] ${line}`); } catch (_) { /* no console */ } };
+  // Also kept in gel.log in Gel's desktop data folder, so a problem on a PC leaves a record
+  const fileLog = isWin && !injectedHelper ? createLogFile({ file: path.join(dataDir, 'gel.log') }) : () => {};
+  const log = line => { try { console.log(`[gel desktop] ${line}`); } catch (_) { /* no console */ } fileLog(line); };
   const send = msg => {
     const win = getWin();
     if (win && !win.isDestroyed()) win.webContents.send('desktop:event', msg);
@@ -905,22 +908,46 @@ function registerDesktop({
     try { return await taskbar.act(r.id, action, { index: WITH_INDEX.includes(action) ? index : null, near: nearRect(e) }); } catch (err) { log(`dock click: ${err.message}`); return { ok: false }; }
   });
   // Previews of an app's windows: pictures from Electron's window capture, matched by window;
-  // the page gets each window's number in the app, never its handle
-  ipcMain.handle('island:previews', async (_e, req) => {
-    const id = req && typeof req === 'object' ? req.id : null;
-    if (!isWin || !taskbarOn() || typeof id !== 'string' || !DOCK_ID.test(id)) return { ok: false, windows: [] };
-    const list = taskbar.windowsOf(id);
-    if (!list.length) return { ok: false, windows: [] };
-    const thumbs = new Map();
-    if (desktopCapturer) {
-      try {
-        const sources = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 320, height: 200 }, fetchWindowIcons: false });
-        for (const src of sources) {
-          const m = /^window:(\d+):/.exec(src.id || '');
-          if (m && src.thumbnail && !src.thumbnail.isEmpty()) thumbs.set(Number(m[1]), src.thumbnail.toDataURL());
-        }
-      } catch (err) { log(`previews: ${err.message}`); }
+  // the page gets each window's number in the app, never its handle. Windows' capture takes
+  // pictures of every window at once and can be slow, so one runs at a time, its pictures are
+  // reused for a few seconds, and nobody waits on it for more than 4.
+  const PICTURES_FRESH_MS = 3000;
+  const PICTURES_WAIT_MS = 4000;
+  let pictures = { at: -Infinity, map: new Map() };
+  let capturing = null;
+  function capture() {
+    if (!desktopCapturer) return Promise.resolve(pictures.map);
+    if (now() - pictures.at < PICTURES_FRESH_MS) return Promise.resolve(pictures.map);
+    if (!capturing) {
+      const began = now();
+      capturing = Promise.resolve()
+        .then(() => desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 320, height: 200 }, fetchWindowIcons: false }))
+        .then(sources => {
+          const map = new Map();
+          for (const src of sources || []) {
+            const m = /^window:(\d+):/.exec(src.id || '');
+            if (m && src.thumbnail && !src.thumbnail.isEmpty()) map.set(Number(m[1]), src.thumbnail.toDataURL());
+          }
+          pictures = { at: now(), map };
+          const took = now() - began;
+          if (took > 1500) log(`previews: Windows took ${(took / 1000).toFixed(1)}s for the pictures`);
+          return map;
+        })
+        .catch(err => { log(`previews: ${err.message}`); return pictures.map; })
+        .finally(() => { capturing = null; });
     }
+    let timer = null;
+    const giveUp = new Promise(r => { timer = setTimer(() => { log('previews: gave up waiting for the pictures'); r(pictures.map); }, PICTURES_WAIT_MS); });
+    return Promise.race([capturing, giveUp]).finally(() => clearTimer(timer));
+  }
+  ipcMain.handle('island:previews', async (_e, req) => {
+    const r = req && typeof req === 'object' ? req : {};
+    const id = r.id;
+    if (!isWin || !taskbarOn() || typeof id !== 'string' || !DOCK_ID.test(id)) return { ok: false, windows: [] };
+    let list = [];
+    try { list = taskbar.windowsOf(id); } catch (err) { log(`previews: ${err.message}`); }
+    if (!list.length) return { ok: false, windows: [] };
+    const thumbs = r.pictures === false ? pictures.map : await capture();
     return { ok: true, windows: list.map(w => ({ index: w.index, title: w.title, minimized: w.minimized, thumb: thumbs.get(w.hwnd) || '' })) };
   });
   ipcMain.handle('island:move', async (_e, req) => {
@@ -1114,6 +1141,7 @@ function registerDesktop({
     shutdown,
     keepsRunning: () => liveState().on || islandSettings.on,
     liveState,
+    log,
     islandOn: () => islandSettings.on,
     taskbarOn,
     islandSettings: () => islandSettings,

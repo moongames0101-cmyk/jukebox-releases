@@ -950,3 +950,46 @@ test("each island's dock lists its own screen's windows first, and a reply's key
   await handlers['island:typing']({ sender: { n: 2 } }, { on: false });
   assert.deepEqual(islandLog.filter(x => x[0] === 'typing'), [['typing', true, 2], ['typing', false, 2]]);
 });
+
+test("previews: names straight away, pictures once Windows has them; one capture at a time, reused for a moment, never waited on for long", async () => {
+  tbLog = [];
+  let clock = 1000;
+  const asked = [];
+  let release = null;
+  const capturer = {
+    getSources(opts) {
+      asked.push(opts);
+      return new Promise(r => { release = () => r([{ id: 'window:301:0', thumbnail: { isEmpty: () => false, toDataURL: () => 'data:image/png;base64,AAA' } }]); });
+    },
+  };
+  const timers = [];
+  register({ taskbar: fakeTaskbar(), desktopCapturer: capturer, now: () => clock, setTimer: (fn, ms) => { const t = { fn, ms, live: true }; timers.push(t); return t; }, clearTimer: t => { if (t) t.live = false; } });
+  await call('island:settings', { action: 'set', patch: { taskbar: true } });
+  // Names first, without waiting for pictures
+  const quick = await call('island:previews', { id: 'p1', pictures: false });
+  assert.deepEqual(quick.windows.map(w => [w.title, w.thumb]), [['Downloads', ''], ['Pictures', '']]);
+  // Two islands asking at once share one capture
+  const a = call('island:previews', { id: 'p1' });
+  const b = call('island:previews', { id: 'p1' });
+  await new Promise(r => setImmediate(r));
+  assert.equal(asked.length, 1);
+  release();
+  assert.equal((await a).windows[0].thumb, 'data:image/png;base64,AAA');
+  assert.equal((await b).windows[0].thumb, 'data:image/png;base64,AAA');
+  // Asked again soon after: the same pictures, no new capture; the names show them too
+  clock += 2000;
+  assert.equal((await call('island:previews', { id: 'p1' })).windows[0].thumb, 'data:image/png;base64,AAA');
+  assert.equal((await call('island:previews', { id: 'p1', pictures: false })).windows[0].thumb, 'data:image/png;base64,AAA');
+  assert.equal(asked.length, 1);
+  // Later: a new capture, and if Windows takes too long the windows come back without pictures
+  clock += 5000;
+  const late = call('island:previews', { id: 'p1' });
+  await new Promise(r => setImmediate(r));
+  assert.equal(asked.length, 2);
+  const limit = timers.filter(t => t.live && t.ms === 4000).at(-1);
+  assert.ok(limit, 'it waits at most 4 seconds');
+  limit.fn();
+  const r = await late;
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.windows.map(w => w.title), ['Downloads', 'Pictures']);
+});

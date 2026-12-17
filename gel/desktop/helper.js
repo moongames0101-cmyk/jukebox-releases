@@ -8,7 +8,7 @@ const path = require('path');
 // Only plain ASCII goes down the pipe, so folder names with accents survive any code page.
 const asciiJson = obj => JSON.stringify(obj).replace(/[\u007f-￿]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 
-function createHelper({ script = path.join(__dirname, 'helper.ps1'), dataDir = '', spawnImpl = spawn, timeoutMs = 30000, log = () => {} } = {}) {
+function createHelper({ script = path.join(__dirname, 'helper.ps1'), dataDir = '', spawnImpl = spawn, timeoutMs = 30000, slowMs = 5000, log = () => {} } = {}) {
   let child = null;
   let buf = '';
   let errTail = '';
@@ -63,16 +63,35 @@ function createHelper({ script = path.join(__dirname, 'helper.ps1'), dataDir = '
     if (proc.stdin && proc.stdin.on) proc.stdin.on('error', () => { /* the exit handler reports it */ });
   }
 
+  // A helper that stops answering holds up everything after it (requests are answered in
+  // turn), so it is ended and the next request starts a fresh one
+  function replaceStuck(cmd, ms) {
+    const proc = child;
+    if (!proc) return;
+    child = null;
+    log(`helper stuck on ${cmd} for ${Math.round(ms / 1000)}s; starting a new one`);
+    failAll(`Windows' helper got stuck (${cmd}); Gel is starting it again.`);
+    try { proc.kill(); } catch (_) { /* already gone */ }
+  }
+
   function call(cmd, args = {}, { timeout } = {}) {
     if (!child) start();
     const id = ++seq;
+    const began = Date.now();
+    const limit = timeout || timeoutMs;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         pending.delete(id);
         reject(new Error(`Windows took too long to answer (${cmd}).`));
-      }, timeout || timeoutMs);
+        replaceStuck(cmd, limit);
+      }, limit);
       pending.set(id, {
-        resolve: v => { clearTimeout(timer); resolve(v); },
+        resolve: v => {
+          clearTimeout(timer);
+          const took = Date.now() - began;
+          if (took >= slowMs) log(`helper: ${cmd} took ${(took / 1000).toFixed(1)}s (slow)`);
+          resolve(v);
+        },
         reject: e => { clearTimeout(timer); reject(e); },
       });
       try {

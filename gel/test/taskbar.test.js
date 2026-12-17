@@ -95,6 +95,7 @@ function setup(extra = {}) {
   const timers = [];
   const opened = [];
   const iconAsks = [];
+  const imageAsks = [];
   let original = {};
   const tb = createTaskbar({
     helper, dataDir: dir, appDir: path.join(__dirname, '..'), gelPid: 4242,
@@ -102,7 +103,8 @@ function setup(extra = {}) {
     killPid: pid => killed.push(pid),
     shell: { openPath: async p => { opened.push(p); return ''; }, readShortcutLink: extra.link || (() => ({ target: 'C:\\Users\\moong\\AppData\\Local\\Discord\\Update.exe' })) },
     getFileIcon: async p => { iconAsks.push(p); if (extra.noIcon && extra.noIcon.test(p)) throw new Error('Failed to get file icon'); return { toDataURL: () => 'data:image/png;base64,AAA' }; },
-    nativeImage: { createFromPath: () => ({ isEmpty: () => false, toDataURL: () => 'data:image/png;base64,BBB' }) },
+    nativeImage: { createFromPath: p => { imageAsks.push(p); const empty = !!(extra.noImage && extra.noImage.test(p)); return { isEmpty: () => empty, toDataURL: () => (empty ? '' : 'data:image/png;base64,BBB') }; } },
+    exists: extra.exists || (() => true),
     loadOriginal: () => original, saveOriginal: o => { original = JSON.parse(JSON.stringify(o)); },
     setTimer: (fn, ms) => { const t = { fn, ms, live: true }; timers.push(t); return t; },
     clearTimer: t => { if (t) t.live = false; },
@@ -110,7 +112,7 @@ function setup(extra = {}) {
     pointerNearBottom: extra.near,
   });
   return {
-    tb, calls, spawned, killed, timers, opened, iconAsks, dir, original: () => original, bar: () => bar,
+    tb, calls, spawned, killed, timers, opened, iconAsks, imageAsks, dir, original: () => original, bar: () => bar,
     failHide: () => { hideFails = true; }, setBar: patch => { bar = Object.assign({}, bar, patch); },
   };
 }
@@ -267,10 +269,29 @@ test("a shortcut's icon comes from its own icon file or program, not from a libr
     noIcon: /\\Discord\\Discord\.exe$/,
   });
   await s.tb.dock();
-  assert.deepEqual(s.iconAsks, [
-    'C:\\Users\\moong\\AppData\\Local\\Discord\\app.ico',
-    'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
-  ]);
+  // An .ico file is read as a picture (asking Windows for its icon gives the icon of .ico files)
+  assert.ok(s.imageAsks.includes('C:\\Users\\moong\\AppData\\Local\\Discord\\app.ico'));
+  assert.deepEqual(s.iconAsks, ['C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe']);
+});
+
+test("a shortcut whose icon file has gone, or can't be read, shows its program's icon instead", async () => {
+  const opera = 'C:\\Users\\moong\\AppData\\Local\\Programs\\Opera GX\\opera.exe';
+  const custom = 'C:\\Users\\moong\\AppData\\Roaming\\Opera Software\\Opera GX Stable\\Default\\Opera Custom Icon.ico';
+  for (const how of ['gone', 'unreadable']) {
+    const s = setup({
+      link: () => ({ target: opera, icon: '%APPDATA%\\Opera Software\\Opera GX Stable\\Default\\Opera Custom Icon.ico' }),
+      env: { APPDATA: 'C:\\Users\\moong\\AppData\\Roaming' },
+      exists: p => !(how === 'gone' && p === custom),
+      noImage: how === 'unreadable' ? /Custom Icon\.ico$/ : null,
+    });
+    const items = await s.tb.dock();
+    assert.equal(items[0].icon, 'data:image/png;base64,AAA', how);
+    assert.deepEqual(s.iconAsks, [opera], how);
+  }
+  // A program that isn't there any more isn't asked for (Windows would give a blank page)
+  const s = setup({ link: () => ({ target: 'C:\\Gone\\app.exe' }), exists: p => p !== 'C:\\Gone\\app.exe' });
+  await s.tb.dock();
+  assert.equal(s.iconAsks.includes('C:\\Gone\\app.exe'), false);
 });
 
 test('middle-click on an open app that is not pinned starts another of the same program', async () => {
@@ -292,7 +313,7 @@ test('the pinned list is read ahead and refreshed in the background, so the dock
 test('an icon path written with %folders% is filled in first', async () => {
   const s = setup({ link: () => ({ target: 'C:\\Apps\\a.exe', icon: '%LocalAppData%\\Discord\\app.ico' }), env: { LOCALAPPDATA: 'C:\\Users\\moong\\AppData\\Local' } });
   await s.tb.dock();
-  assert.deepEqual(s.iconAsks, ['C:\\Users\\moong\\AppData\\Local\\Discord\\app.ico']);
+  assert.ok(s.imageAsks.includes('C:\\Users\\moong\\AppData\\Local\\Discord\\app.ico'));
 });
 
 test('a new watcher each time the mode goes on, and the old one is told it is no longer wanted', async () => {

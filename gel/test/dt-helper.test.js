@@ -14,7 +14,7 @@ function fakeSpawn(answer, spawned) {
     proc.stdin = new PassThrough();
     proc.stdout = new PassThrough();
     proc.stderr = new PassThrough();
-    proc.kill = () => proc.emit('exit', null);
+    proc.kill = () => { proc.killed = true; spawned.find(x => x.proc === proc).killed = true; proc.emit('exit', null); };
     spawned.push({ exe, args, opts, proc });
     proc.stdout.write('{"ready":true}\r\n');
     let buf = '';
@@ -69,11 +69,41 @@ test('a request that gets no answer times out, and a helper that stops is restar
   const h = createHelper({ timeoutMs: 50, spawnImpl: fakeSpawn(req => (req.cmd === 'hang' ? undefined : { ok: true, result: 1 }), spawned) });
   await assert.rejects(h.call('hang'), /took too long/);
   const pending = h.call('hang', {}, { timeout: 5000 });
-  spawned[0].proc.stderr.write('Add-Type : compile error\n');
-  spawned[0].proc.emit('exit', 1);
+  spawned[1].proc.stderr.write('Add-Type : compile error\n');
+  spawned[1].proc.emit('exit', 1);
   await assert.rejects(pending, /compile error/);
   assert.equal(await h.call('ping'), 1);
+  assert.equal(spawned.length, 3);
+  h.stop();
+});
+
+test('a helper that gets stuck is replaced, so Gel carries on instead of waiting forever', async () => {
+  const spawned = [];
+  const logged = [];
+  let stuck = true;
+  const h = createHelper({ timeoutMs: 50, log: l => logged.push(l), spawnImpl: fakeSpawn(req => (stuck ? undefined : { ok: true, result: req.cmd }), spawned) });
+  const queued = h.call('focus');
+  await assert.rejects(h.call('windows'), /took too long|stuck/);
+  await assert.rejects(queued, /took too long|stuck/);
+  assert.equal(spawned.length, 1);
+  assert.ok(spawned[0].killed, 'the stuck one is ended');
+  assert.ok(logged.some(l => /stuck/.test(l) && /windows|focus/.test(l)), 'and that goes in the log');
+  stuck = false;
+  assert.equal(await h.call('key'), 'key', 'a fresh helper answers the next request');
   assert.equal(spawned.length, 2);
+  h.stop();
+});
+
+test('an answer that takes a while is noted in the log', async () => {
+  const spawned = [];
+  const logged = [];
+  let held = null;
+  const h = createHelper({ slowMs: 20, log: l => logged.push(l), spawnImpl: fakeSpawn((req, line, proc) => { held = () => proc.stdout.write(JSON.stringify({ id: req.id, ok: true, result: 1 }) + '\n'); return undefined; }, spawned) });
+  const p = h.call('covered');
+  await new Promise(r => setTimeout(r, 40));
+  held();
+  assert.equal(await p, 1);
+  assert.ok(logged.some(l => /covered/.test(l) && /slow|took/.test(l)), JSON.stringify(logged));
   h.stop();
 });
 
@@ -338,10 +368,17 @@ test('the helper hears which windows want attention, says where windows are, and
   // On Windows 11 a flash reaches other shell hook windows as a redraw (6), not 0x8006: a redraw
   // that isn't a new title, for a window that isn't in front, is an app asking for you
   assert.match(src, /code == 6 \|\| code == 0x8006/, "Windows' 'wants attention' signals");
-  assert.match(src, /fg != l &&/, 'never the window in front');
+  assert.match(src, /!inFront &&/, 'never the window in front');
   assert.match(src, /settling/, 'nor a window still being made');
   assert.match(src, /titles\.TryGetValue/, 'a new title is not a flash');
   assert.match(src, /GelHook\.Seen\(/, 'titles are known from the window list');
+  // Nothing that can wait on another window while holding the lock the window list needs
+  const proc = src.slice(src.indexOf('static IntPtr Proc('), src.indexOf('public static bool Flashing('));
+  assert.ok(proc.length > 100);
+  const locked = proc.slice(proc.indexOf('lock (flashing)'));
+  assert.equal(/GetWindowText|GetForegroundWindow/.test(locked), false, 'window titles and the window in front are read before taking the lock');
+  assert.match(src, /static string TitleOf[\s\S]{0,120}InternalGetWindowText/, "a title read that never sends the window a message");
+  assert.equal(/[^l]GetWindowText\(/.test(src.slice(src.indexOf('public static class GelHook'), src.indexOf('public static bool Flashing('))), false);
   assert.match(src, /GelHook\]::Start\(\)/);
   const i = src.indexOf("'close-window' {");
   assert.ok(i > 0, "helper.ps1 has no 'close-window' command");

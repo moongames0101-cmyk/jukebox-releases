@@ -201,7 +201,7 @@ function createTaskbar({
   helper, shell, nativeImage, spawn, dataDir, gelPid = process.pid, log = () => {},
   getFileIcon = async () => null, loadOriginal, saveOriginal,
   setTimer = setTimeout, clearTimer = clearTimeout, env = process.env,
-  pointerNearBottom = () => false,
+  pointerNearBottom = () => false, exists = p => { try { return fs.existsSync(p); } catch (_) { return false; } },
 }) {
   let on = false;
   let guard = null;
@@ -408,7 +408,9 @@ function createTaskbar({
     if (item.pin && item.pin.kind === 'lnk') {
       // An icon library (.dll) would give the library's own icon, so only .ico and programs
       const file = String(item.pin.iconFile || '').replace(/%([^%]+)%/g, (m, v) => env[v] || env[Object.keys(env).find(k => k.toLowerCase() === v.toLowerCase())] || m);
-      if (/\.(ico|exe)$/i.test(file) && !file.includes('%')) tries.push(['file', file]);
+      // An .ico is read as a picture: asking Windows for its icon gives the icon for .ico files
+      if (/\.ico$/i.test(file) && !file.includes('%')) tries.push(['picture', file]);
+      if (/\.exe$/i.test(file) && !file.includes('%')) tries.push(['file', file]);
       if (item.pin.target) tries.push(['file', item.pin.target]);
       tries.push(['file', item.pin.path]);
     }
@@ -418,7 +420,12 @@ function createTaskbar({
       if (icons.has(key)) { if (icons.get(key)) return icons.get(key); continue; }
       let url = null;
       try {
-        if (how === 'logo') {
+        // A file that has gone gets Windows' blank page, so it isn't asked for
+        if (how !== 'logo' && !exists(what)) url = null;
+        else if (how === 'picture') {
+          const img = nativeImage.createFromPath(what);
+          url = img && !img.isEmpty() ? img.toDataURL() : null;
+        } else if (how === 'logo') {
           const file = await helper.call('app-logo', { aumid: what });
           const img = file ? nativeImage.createFromPath(file) : null;
           url = img && !img.isEmpty() ? img.toDataURL() : null;
