@@ -708,10 +708,14 @@ public static class GelHook {
     t.IsBackground = true;
     t.Start();
   }
+  // The last few messages, for working out what Windows sends on a PC
+  static readonly List<string> recent = new List<string>();
   static IntPtr Proc(IntPtr h, uint m, IntPtr w, IntPtr l) {
     if (shellMsg != 0 && m == shellMsg) {
       long code = w.ToInt64(), hwnd = l.ToInt64();
       lock (flashing) {
+        recent.Add(code.ToString("x") + ":" + hwnd);
+        if (recent.Count > 40) recent.RemoveAt(0);
         if (code == 0x8006) flashing[hwnd] = true;
         else if (code == 4 || code == 0x8004 || code == 2) flashing.Remove(hwnd);
       }
@@ -719,6 +723,7 @@ public static class GelHook {
     return DefWindowProc(h, m, w, l);
   }
   public static bool Flashing(long hwnd) { lock (flashing) return flashing.ContainsKey(hwnd); }
+  public static string Recent() { lock (flashing) return string.Join(" ", recent.ToArray()); }
 }
 '@
   $script:BarReady = $true
@@ -856,6 +861,7 @@ function Invoke-Gel([string]$cmd, $a) {
       return [GelBar]::Close($hwnd)
     }
     'minimize' { Initialize-Bar; return [GelBar]::Minimize([long]$a.hwnd) }
+    'hook-state' { Initialize-Bar; return @{ registered = [GelHook]::Registered; recent = [GelHook]::Recent() } }
     'keys' {
       Initialize-Bar
       $letters = @{ start = 0; quick = 0x41; notifications = 0x4E; desktop = 0x44; search = 0x53; taskview = 0x09; tray = 0x42; taskbar = 0x54 }

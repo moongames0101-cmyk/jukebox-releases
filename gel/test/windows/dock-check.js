@@ -26,6 +26,8 @@ using System; using System.Runtime.InteropServices;
 public static class GelFlash {
   [StructLayout(LayoutKind.Sequential)] public struct FLASHWINFO { public uint cbSize; public IntPtr hwnd; public uint dwFlags; public uint uCount; public uint dwTimeout; }
   [DllImport("user32.dll")] static extern bool FlashWindowEx(ref FLASHWINFO f);
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  public static long Front() { return GetForegroundWindow().ToInt64(); }
   public static bool Go(IntPtr h) { var f = new FLASHWINFO(); f.cbSize = (uint)Marshal.SizeOf(f); f.hwnd = h; f.dwFlags = 15; f.uCount = 0; f.dwTimeout = 0; return FlashWindowEx(ref f); }
 }
 '@
@@ -33,7 +35,8 @@ $signal = '${signal.replace(/'/g, "''")}'
 $a = New-Object System.Windows.Forms.Form; $a.Text = 'Gel dock check A'; $a.Width = 420; $a.Height = 300; $a.StartPosition = 'Manual'; $a.Left = 80; $a.Top = 80; $a.BackColor = 'SteelBlue'
 $b = New-Object System.Windows.Forms.Form; $b.Text = 'Gel dock check B'; $b.Width = 420; $b.Height = 300; $b.StartPosition = 'Manual'; $b.Left = 560; $b.Top = 80; $b.BackColor = 'Salmon'
 $t = New-Object System.Windows.Forms.Timer; $t.Interval = 200
-$t.Add_Tick({ if (Test-Path $signal) { Remove-Item $signal; [void][GelFlash]::Go($a.Handle) } })
+$flog = '${path.join(tmp, 'forms.log').replace(/'/g, "''")}'
+$t.Add_Tick({ if (Test-Path $signal) { Remove-Item $signal; $ok = [GelFlash]::Go($a.Handle); Add-Content $flog ("flashed " + $a.Handle.ToInt64() + " " + $ok + " front " + [GelFlash]::Front()) } })
 $b.Add_Shown({ $a.Show(); $t.Start() })
 $q = New-Object System.Windows.Forms.Timer; $q.Interval = 120000; $q.Add_Tick({ $b.Close() }); $q.Start()
 [System.Windows.Forms.Application]::Run($b)
@@ -80,6 +83,8 @@ async function until(fn, ms) {
     fs.writeFileSync(signal, '1');
     let r = await until(async () => { const a = (await windows(h)).find(x => x.hwnd === A); return a && a.attention ? a : null; }, 10000);
     note(`attention: ${r.ok} after ${r.after}ms`);
+    note(`forms said: ${(() => { try { return fs.readFileSync(path.join(tmp, 'forms.log'), 'utf8').trim(); } catch (err) { return `nothing (${err.code})`; } })()}`);
+    note(`shell hook: ${JSON.stringify(await h.call('hook-state'))}`);
     if (!r.ok) problems.push(`a flashing window wasn't marked as wanting attention (${JSON.stringify(r.value)})`);
     // Using it clears it, even after something else is in front again
     await h.call('focus', { hwnd: A });
