@@ -1,0 +1,13 @@
+# Throwaway test for the island taskbar's tray icons and attention; only on spike/ branches.
+name: Spike - island tray
+on:
+  push:
+    branches: ['spike/island-tray']
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Tray icons and attention
+        shell: powershell
+        run: ./spike/tray-spike.ps1
