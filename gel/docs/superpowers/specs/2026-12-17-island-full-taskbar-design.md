@@ -13,7 +13,7 @@ do everything my task bar can do".
 - **Your own pins.** Windows' pins are the starting point; the first pin, unpin or move saves the
   list to `dock.json` in Gel's desktop data folder. Pinned apps can be dragged into a new order.
   "Use my Windows pins again" in the Island tab deletes `dock.json`.
-- **Attention.** A shell hook window in the helper (`GelHook`) records HSHELL_FLASH (0x8006) and
+- **Attention.** A shell hook window in the helper (`GelHook`) records a flash (on Windows 11 it arrives as a redraw, 6, with the title unchanged, rather than 0x8006) and
   forgets it on activation (4, 0x8004) or destruction (2). Such an app's tile pulses with an orange
   dot, and the island pops up once ("Wants your attention"); hovering it opens the dock.
 - **Tray icons.** Windows hides the tray from UI Automation while the taskbar is hidden, so the

@@ -36,6 +36,8 @@ $a = New-Object System.Windows.Forms.Form; $a.Text = 'Gel dock check A'; $a.Widt
 $b = New-Object System.Windows.Forms.Form; $b.Text = 'Gel dock check B'; $b.Width = 420; $b.Height = 300; $b.StartPosition = 'Manual'; $b.Left = 560; $b.Top = 80; $b.BackColor = 'Salmon'
 $t = New-Object System.Windows.Forms.Timer; $t.Interval = 200
 $flog = '${path.join(tmp, 'forms.log').replace(/'/g, "''")}'
+$retitle = '${(signal + '-title').replace(/'/g, "''")}'
+$t.Add_Tick({ if (Test-Path $retitle) { Remove-Item $retitle; $a.Text = 'Gel dock check A, renamed'; Add-Content $flog 'renamed' } })
 $t.Add_Tick({ if (Test-Path $signal) { Remove-Item $signal; $ok = [GelFlash]::Go($a.Handle); Add-Content $flog ("flashed " + $a.Handle.ToInt64() + " " + $ok + " front " + [GelFlash]::Front()) } })
 $b.Add_Shown({ $a.Show(); $t.Start() })
 $q = New-Object System.Windows.Forms.Timer; $q.Interval = 120000; $q.Add_Tick({ $b.Close() }); $q.Start()
@@ -77,7 +79,17 @@ async function until(fn, ms) {
     note(`test windows: A ${A} at ${JSON.stringify(both.value.a.at)}, B ${B}`);
     if (!both.value.a.at || !Number.isFinite(both.value.a.at.x)) problems.push(`no middle point for a window (${JSON.stringify(both.value.a)})`);
 
-    // 1. Attention: B in front, then A flashes
+    // 1. Attention: nothing wants it just for opening, or for a new title; then B is in front and A flashes
+    await h.call('focus', { hwnd: B });
+    await sleep(2500);
+    let w = await windows(h);
+    if (w.some(x => (x.hwnd === A || x.hwnd === B) && x.attention)) problems.push('a window wanted attention just for opening');
+    fs.writeFileSync(`${signal}-title`, '1');
+    await sleep(1500);
+    w = await windows(h);
+    note(`after a new title: ${JSON.stringify(w.find(x => x.hwnd === A))}`);
+    if (!w.some(x => x.hwnd === A && x.title === 'Gel dock check A, renamed')) problems.push("the test window's new title didn't show");
+    if (w.some(x => x.hwnd === A && x.attention)) problems.push('a window wanted attention just for a new title');
     await h.call('focus', { hwnd: B });
     await sleep(500);
     fs.writeFileSync(signal, '1');

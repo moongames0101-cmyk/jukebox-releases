@@ -631,6 +631,7 @@ public static class GelBar {
       }
       string exe, aumid; ProcInfo(pid, out exe, out aumid);
       RECT r; GetWindowRect(h, out r);
+      GelHook.Seen(h.ToInt64(), tb.ToString());
       bool wants = h != front && GelHook.Flashing(h.ToInt64());
       lines.Add(h.ToInt64() + "\t" + Clean(tb.ToString()) + "\t" + Clean(exe) + "\t" + Clean(aumid) + "\t" + (IsIconic(h) ? "1" : "0") + "\t" + (h == front ? "1" : "0")
         + "\t" + (wants ? "1" : "0") + "\t" + ((r.L + r.R) / 2) + "," + ((r.T + r.B) / 2));
@@ -669,7 +670,9 @@ public static class GelBar {
   }
 }
 // Which windows want attention: Windows tells the taskbar (and any other "shell hook" window)
-// when an app flashes for you, and when that window is used again
+// when an app flashes for you, and when that window is used again. On Windows 11 the flash
+// reaches us as a redraw (6) rather than 0x8006, and a redraw also means a new title or icon:
+// a redraw that isn't a new title, for a window that isn't in front, is taken as a flash.
 public static class GelHook {
   delegate IntPtr WndProcD(IntPtr h, uint m, IntPtr w, IntPtr l);
   [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct WNDCLASS { public uint style; public WndProcD lpfnWndProc; public int cbClsExtra, cbWndExtra; public IntPtr hInstance, hIcon, hCursor, hbrBackground; public string lpszMenuName, lpszClassName; }
@@ -683,10 +686,14 @@ public static class GelHook {
   [DllImport("user32.dll")] static extern bool RegisterShellHookWindow(IntPtr h);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern uint RegisterWindowMessage(string s);
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandle(string n);
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
   static WndProcD proc;
   static uint shellMsg;
   static bool started;
   static readonly Dictionary<long, bool> flashing = new Dictionary<long, bool>();
+  static readonly Dictionary<long, string> titles = new Dictionary<long, string>();
+  static readonly Dictionary<long, int> born = new Dictionary<long, int>();
   public static bool Registered;
   public static void Start() {
     if (started) return;
@@ -716,13 +723,34 @@ public static class GelHook {
       lock (flashing) {
         recent.Add(code.ToString("x") + ":" + hwnd);
         if (recent.Count > 40) recent.RemoveAt(0);
-        if (code == 0x8006) flashing[hwnd] = true;
-        else if (code == 4 || code == 0x8004 || code == 2) flashing.Remove(hwnd);
+        if (code == 6 || code == 0x8006) {
+          var sb = new StringBuilder(512);
+          GetWindowText(l, sb, sb.Capacity);
+          string now = sb.ToString(), was;
+          // Only windows Gel already knows: a window being made redraws a few times first
+          bool known = titles.TryGetValue(hwnd, out was);
+          if (known) titles[hwnd] = now;
+          int bornAt;
+          bool settling = born.TryGetValue(hwnd, out bornAt) && unchecked(Environment.TickCount - bornAt) < 2000;
+          IntPtr fg = GetForegroundWindow();
+          if (fg != l && (code == 0x8006 || (known && was == now && !settling))) flashing[hwnd] = true;
+        }
+        else if (code == 4 || code == 0x8004) flashing.Remove(hwnd);
+        else if (code == 2) { flashing.Remove(hwnd); titles.Remove(hwnd); born.Remove(hwnd); }
+        else if (code == 1) {
+          var sb = new StringBuilder(512);
+          GetWindowText(l, sb, sb.Capacity);
+          titles[hwnd] = sb.ToString();
+          born[hwnd] = Environment.TickCount;
+        }
       }
     }
     return DefWindowProc(h, m, w, l);
   }
   public static bool Flashing(long hwnd) { lock (flashing) return flashing.ContainsKey(hwnd); }
+  // Titles of the windows in Gel's list, so a later redraw can be told apart from a new title.
+  // Only windows not known yet: a title change is learnt from its own redraw.
+  public static void Seen(long hwnd, string title) { lock (flashing) { if (!titles.ContainsKey(hwnd)) titles[hwnd] = title; } }
   public static string Recent() { lock (flashing) return string.Join(" ", recent.ToArray()); }
 }
 '@

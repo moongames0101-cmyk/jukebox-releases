@@ -335,7 +335,13 @@ test('the helper types a reply into Discord only while Discord is in front and s
 test('the helper hears which windows want attention, says where windows are, and closes only app windows', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'desktop', 'helper.ps1'), 'utf8');
   assert.match(src, /RegisterShellHookWindow/);
-  assert.match(src, /0x8006/, "Windows' 'wants attention' signal");
+  // On Windows 11 a flash reaches other shell hook windows as a redraw (6), not 0x8006: a redraw
+  // that isn't a new title, for a window that isn't in front, is an app asking for you
+  assert.match(src, /code == 6 \|\| code == 0x8006/, "Windows' 'wants attention' signals");
+  assert.match(src, /fg != l &&/, 'never the window in front');
+  assert.match(src, /settling/, 'nor a window still being made');
+  assert.match(src, /titles\.TryGetValue/, 'a new title is not a flash');
+  assert.match(src, /GelHook\.Seen\(/, 'titles are known from the window list');
   assert.match(src, /GelHook\]::Start\(\)/);
   const i = src.indexOf("'close-window' {");
   assert.ok(i > 0, "helper.ps1 has no 'close-window' command");
