@@ -331,3 +331,15 @@ test('the helper types a reply into Discord only while Discord is in front and s
   assert.match(src, /KEYEVENTF_UNICODE|UNICODE = 4/);
   assert.equal(/[^\x09\x0a\x0d\x20-\x7e]/.test(src), false, 'helper.ps1 stays plain ASCII');
 });
+
+test('the helper hears which windows want attention, says where windows are, and closes only app windows', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'desktop', 'helper.ps1'), 'utf8');
+  assert.match(src, /RegisterShellHookWindow/);
+  assert.match(src, /0x8006/, "Windows' 'wants attention' signal");
+  assert.match(src, /GelHook\]::Start\(\)/);
+  const i = src.indexOf("'close-window' {");
+  assert.ok(i > 0, "helper.ps1 has no 'close-window' command");
+  const body = src.slice(i, src.indexOf('\n    }\n', i));
+  assert.match(body, /\[GelBar\]::Windows\(\)/, "only a window in Gel's own list of app windows");
+  for (const k of ['search = 0x53', 'taskview = 0x09', 'tray = 0x42']) assert.ok(src.includes(k), k);
+});

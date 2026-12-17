@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
-const { createIsland, ISLAND_W, ISLAND_H, ISLAND_TASKBAR_W } = require('../desktop/island');
+const { createIsland, ISLAND_W, ISLAND_H, ISLAND_TASKBAR_W, ISLAND_TASKBAR_H } = require('../desktop/island');
 const { ISLAND_DEFAULTS } = require('../desktop/island-settings');
 
 const MAIN = { id: 1, bounds: { x: 0, y: 0, width: 1920, height: 1080 } };
@@ -270,7 +270,8 @@ test('as the taskbar, the island is wider so the apps fit, and narrows again whe
   const { isl, s } = island(f, { taskbar: true });
   await isl.start();
   const w = f.made[0];
-  assert.deepEqual(w.getBounds(), { x: Math.round((1920 - ISLAND_TASKBAR_W) / 2), y: 0, width: ISLAND_TASKBAR_W, height: ISLAND_H });
+  assert.deepEqual(w.getBounds(), { x: Math.round((1920 - ISLAND_TASKBAR_W) / 2), y: 0, width: ISLAND_TASKBAR_W, height: ISLAND_TASKBAR_H });
+  assert.equal(ISLAND_TASKBAR_H, 330, 'taller, for window previews');
   assert.equal(ISLAND_TASKBAR_W, 900);
   s.taskbar = false;
   isl.refresh();
@@ -282,7 +283,7 @@ test('never wider than its screen', async () => {
   const f = fakes({ displays: [{ id: 7, bounds: { x: 0, y: 0, width: 800, height: 600 } }] });
   const { isl } = island(f, { taskbar: true });
   await isl.start();
-  assert.deepEqual(f.made[0].getBounds(), { x: 0, y: 0, width: 800, height: 240 });
+  assert.deepEqual(f.made[0].getBounds(), { x: 0, y: 0, width: 800, height: 330 });
   isl.drop();
 });
 
@@ -295,5 +296,91 @@ test('a maximised window stays a maximised window even with no taskbar: the isla
   await f.run(2000);
   assert.equal(f.made[0].visible, true);
   assert.equal(isl.state().hidden, false);
+  isl.drop();
+});
+
+// ---------- As the taskbar: an island on every screen ----------
+const THIRD = { id: 3, bounds: { x: -1080, y: -420, width: 1080, height: 1920 } };
+const stdAnswers = { covered: { full: false, whole: false }, media: { state: 'playing', key: 'k', title: 'Song' }, volume: { ok: true, level: 0.5, muted: false } };
+
+test('as the taskbar, there is an island on every screen, since Windows\' taskbar is gone from all of them', async () => {
+  const f = fakes({ answers: stdAnswers });
+  const { isl, s } = island(f, { taskbar: true });
+  await isl.start();
+  assert.equal(f.made.length, 2);
+  assert.deepEqual(f.made[1].getBounds(), { x: 1920 + Math.round((1366 - 900) / 2), y: 0, width: 900, height: 330 });
+  assert.equal(f.made[1].opts.focusable, false);
+  // What's playing reaches every island; pop-ups and notifications only the chosen screen's
+  await f.run(1500);
+  for (const w of f.made) assert.ok(w.sent.some(([ch, d]) => ch === 'island:update' && d.media), 'media everywhere');
+  isl.popup('update', { version: '1.3.60' });
+  isl.tell({ note: { id: 1 } });
+  isl.tell({ attention: { name: 'Discord' } });
+  isl.tell({ away: true });
+  const pops = w => w.sent.filter(([ch, d]) => ch === 'island:popup' || (ch === 'island:update' && (d.note || d.attention)));
+  assert.equal(pops(f.made[0]).length, 3);
+  assert.equal(pops(f.made[1]).length, 0);
+  assert.ok(f.made[1].sent.some(([ch, d]) => ch === 'island:update' && d.away === true), 'OLED care fades every island');
+  // A screen plugged in gets one, a screen taken away loses its one
+  f.screen.list = [MAIN, SECOND, THIRD];
+  f.screen.emit('display-added');
+  await f.run(500);
+  assert.equal(f.made.length, 3);
+  assert.deepEqual(f.made[2].getBounds(), { x: -1080 + 90, y: -420, width: 900, height: 330 });
+  f.screen.list = [MAIN, THIRD];
+  f.screen.emit('display-removed');
+  await f.run(500);
+  assert.equal(f.made[1].destroyed, true);
+  assert.equal(f.made[2].destroyed, false);
+  // Not the taskbar any more: back to the one island
+  s.taskbar = false;
+  isl.refresh();
+  assert.equal(f.made[2].destroyed, true);
+  assert.equal(f.made[0].destroyed, false);
+  assert.deepEqual(f.made[0].getBounds(), { x: 680, y: 0, width: 560, height: 240 });
+  isl.drop();
+  assert.equal(f.timers.filter(t => t.live).length, 0);
+});
+
+test('each island takes clicks only while the pointer is over its own pill, and knows which screen it is on', async () => {
+  const f = fakes({ answers: stdAnswers });
+  let cursor = { x: 10, y: 900 };
+  f.screen.getCursorScreenPoint = () => cursor;
+  const hovered = [];
+  const s = Object.assign({}, ISLAND_DEFAULTS, { on: true, taskbar: true });
+  const isl = createIsland({ BrowserWindow: f.BrowserWindow, screen: f.screen, helper: f.helper, appDir: '/gel', preload: '/p.js', getSettings: () => s, setTimer: f.setTimer, clearTimer: f.clearTimer, onHover: on => hovered.push(on) });
+  await isl.start();
+  const [a, b] = f.made;
+  isl.hit({ x: 300, y: 0, width: 300, height: 60 }, a.webContents);
+  isl.hit({ x: 300, y: 0, width: 300, height: 60 }, b.webContents);
+  cursor = { x: b.getBounds().x + 400, y: 20 };
+  await f.run(60);
+  assert.deepEqual(b.ignore, [false, undefined]);
+  assert.deepEqual(a.ignore, [true, undefined]);
+  assert.deepEqual(b.sent.filter(([ch]) => ch === 'island:hover').at(-1), ['island:hover', { inside: true }]);
+  assert.equal(a.sent.filter(([ch]) => ch === 'island:hover').length, 0);
+  assert.deepEqual(hovered, [true]);
+  assert.deepEqual(isl.screenOf(b.webContents), SECOND.bounds);
+  assert.deepEqual(isl.screenOf(a.webContents), MAIN.bounds);
+  assert.equal(isl.screenOf({}), null, 'not an island');
+  // Typing a reply gives the keyboard to the island it's written on
+  a.setFocusable = v => { a.focusable = v; }; a.focus = () => {}; a.webContents.focus = () => {};
+  b.setFocusable = v => { b.focusable = v; }; b.focus = () => {}; b.webContents.focus = () => {};
+  isl.typing(true, b.webContents);
+  assert.equal(b.focusable, true);
+  assert.equal(a.focusable, undefined);
+  isl.typing(false, b.webContents);
+  assert.equal(b.focusable, false);
+  isl.drop();
+});
+
+test('a full-screen game hides only the island on its own screen', async () => {
+  const second = { left: 1920, top: 0, right: 3286, bottom: 768 };
+  const f = fakes({ answers: Object.assign({}, stdAnswers, { covered: { full: true, whole: true, screen: second } }) });
+  const { isl } = island(f, { taskbar: true });
+  await isl.start();
+  await f.run(2000);
+  assert.equal(f.made[0].visible, true);
+  assert.equal(f.made[1].visible, false);
   isl.drop();
 });

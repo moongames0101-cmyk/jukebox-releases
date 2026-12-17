@@ -589,7 +589,11 @@
           <p class="pane-lede">A little island at the top of your screen for your music and Gel. Hover over it to open it.</p>
           <div class="toggles">
             <label class="switch"><input type="checkbox" id="islOn"><span class="switch-track" aria-hidden="true"></span><span>Show the island<small>While it's on, Gel keeps running by the clock and starts with Windows.</small></span></label>
-            <label class="switch"><input type="checkbox" id="islTaskbar"><span class="switch-track" aria-hidden="true"></span><span>Use the island as my taskbar<small>Windows' taskbar disappears from all your screens and the island does its job: Start, your pinned and open apps, the clock and quick settings. It comes back whenever Gel isn't running.</small></span></label>
+            <label class="switch"><input type="checkbox" id="islTaskbar"><span class="switch-track" aria-hidden="true"></span><span>Use the island as my taskbar<small>Windows' taskbar disappears from all your screens and there's an island on each one doing its job. It comes back whenever Gel isn't running.</small></span></label>
+          </div>
+          <div class="isl-tb-help" id="islTbHelp" hidden>
+            <p class="help">Hover over an open app to see its windows: click one to go to it, or × to close it. Right-click an app to open another window, close it, or pin or unpin it, and drag pinned apps to put them in order. An app that wants you pulses orange. Click the time for your calendar, and the arrow for your tray icons.</p>
+            <p class="help">Your pins started as Windows' own. <button class="link" id="islPinsReset">Use my Windows pins again</button></p>
           </div>
           <div id="islBits">
             <div class="field">
@@ -601,7 +605,7 @@
               </div>
             </div>
             <div class="field">
-              <span class="label">Show it on</span>
+              <span class="label" id="islScreensLabel">Show it on</span>
               <div class="segmented dt-screens" role="radiogroup" aria-label="Show the island on" id="islScreens"></div>
               <p class="help"><button class="link" id="islIdentify">Which screen is which?</button> puts each screen's number on it for a few seconds.</p>
             </div>

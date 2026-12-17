@@ -127,6 +127,13 @@ jobs:
       - name: Check the island taskbar hides the taskbar and always gives it back
         run: node test/windows/taskbar-check.js
 
+      # The island as a full taskbar: apps that want attention, closing windows (and nothing else),
+      # the Tray button, and window previews.
+      - name: Check the island dock with Windows itself
+        run: node test/windows/dock-check.js
+      - name: Check window previews
+        run: node_modules/electron/dist/electron.exe test/windows/previews-check.js
+
       # The island's music buttons must work with a real mouse: hover to open it, then click.
       - name: Check the island's buttons work with a real mouse
         run: node test/windows/island-click-check.js

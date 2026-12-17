@@ -34,11 +34,21 @@
           <button class="tile start" data-key="start" data-name="Start" aria-label="Start">
             <svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="2.2"/><rect x="13" y="3" width="8" height="8" rx="2.2"/><rect x="3" y="13" width="8" height="8" rx="2.2"/><rect x="13" y="13" width="8" height="8" rx="2.2"/></svg>
           </button>
+          <button class="tile tool" data-key="search" data-name="Search" aria-label="Search">
+            <svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></svg>
+          </button>
+          <button class="tile tool" data-key="taskview" data-name="Task view" aria-label="Task view">
+            <svg viewBox="0 0 24 24"><rect x="3" y="5" width="11" height="11" rx="2"/><path d="M17 8h2a2 2 0 012 2v7a2 2 0 01-2 2h-7a2 2 0 01-2-2v-1"/></svg>
+          </button>
           <span class="sep" aria-hidden="true"></span>
           <div class="tiles"></div>
         </div>
+        <!-- Hovering an open app: a picture of each of its windows -->
+        <div class="previews" aria-label="Windows"></div>
+        <!-- Right-clicking an app -->
+        <div class="dmenu" role="menu" hidden></div>
         <div class="dock-foot">
-          <div class="when"><b class="dclock"></b><span class="ddate"></span></div>
+          <button class="when" data-key="notifications" data-name="Calendar and notifications" aria-label="Calendar and notifications"><b class="dclock"></b><span class="ddate"></span></button>
           <div class="mid">
             <div class="mini">
               <img class="cover xs" alt="" data-mini-open>
@@ -53,6 +63,7 @@
             <div class="hint" aria-live="polite"></div>
           </div>
           <div class="sys">
+            <button data-tray data-name="Tray icons" aria-label="Tray icons"><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg></button>
             <button data-key="quick" data-name="Quick settings" aria-label="Quick settings"><svg viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/></svg></button>
             <button data-go="notes" data-name="Notifications" aria-label="Notifications" class="d-notes"><svg viewBox="0 0 24 24"><path d="M6 16v-5a6 6 0 0112 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 004 0"/></svg><i class="unseen"></i></button>
             <button data-key="desktop" data-name="Show desktop" aria-label="Show desktop"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 20.5h8"/></svg></button>

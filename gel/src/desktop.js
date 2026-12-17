@@ -249,6 +249,9 @@
     const s = state.island || ISLAND_OFF;
     $('#islOn').checked = s.on;
     $('#islTaskbar').checked = !!s.taskbar;
+    $('#islTbHelp').hidden = !(s.on && s.taskbar);
+    // As the taskbar there's an island on every screen; this one gets the pop-ups
+    $('#islScreensLabel').textContent = s.taskbar ? 'Pop-ups show on' : 'Show it on';
     $('#islBits').classList.toggle('dimmed', !s.on);
     const list = state.displays || [];
     const known = s.screen === 'main' || list.some(d => d.id === s.screen);
@@ -311,6 +314,11 @@
   });
   $('#islOn').addEventListener('change', e => setIsland({ on: e.target.checked }));
   $('#islTaskbar').addEventListener('change', e => setIsland({ taskbar: e.target.checked }));
+  $('#islPinsReset').addEventListener('click', async () => {
+    let r = null;
+    try { r = await api.islandPinsReset(); } catch (_) { r = null; }
+    toast(r && r.ok ? 'The island has your Windows pins again.' : "Gel couldn't read your Windows pins.", !(r && r.ok));
+  });
   $('#islScreens').addEventListener('click', e => { const b = e.target.closest('[data-isl-screen]'); if (b) setIsland({ screen: b.dataset.islScreen }); });
   $('#islIdentify').addEventListener('click', () => { api.identify(); });
   $('#islIdle').addEventListener('click', e => { const b = e.target.closest('[data-isl-idle]'); if (b) setIsland({ idle: b.dataset.islIdle }); });

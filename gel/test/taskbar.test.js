@@ -38,8 +38,8 @@ test('open windows are read from the helper, and odd lines are skipped', () => {
     '',
   ].join('\n'));
   assert.deepEqual(wins, [
-    { hwnd: 131330, title: 'Rave Love - Spotify', exe: 'C:\\Program Files\\WindowsApps\\Spotify.exe', aumid: SPOTIFY, minimized: false, front: true },
-    { hwnd: 65874, title: 'general | Discord', exe: 'C:\\Users\\moong\\AppData\\Local\\Discord\\app-1.0\\Discord.exe', aumid: '', minimized: true, front: false },
+    { hwnd: 131330, title: 'Rave Love - Spotify', exe: 'C:\\Program Files\\WindowsApps\\Spotify.exe', aumid: SPOTIFY, minimized: false, front: true, attention: false, at: null },
+    { hwnd: 65874, title: 'general | Discord', exe: 'C:\\Users\\moong\\AppData\\Local\\Discord\\app-1.0\\Discord.exe', aumid: '', minimized: true, front: false, attention: false, at: null },
   ]);
   assert.deepEqual(parseWindows(null), []);
 });
@@ -86,7 +86,7 @@ function setup(extra = {}) {
       if (cmd === 'windows') return extra.windows || '';
       if (cmd === 'pins-raw') return extra.raw || { dir: DIR, lnks: ['Discord.lnk'], favorites: null, apps: APPS };
       if (extra.answers && cmd in extra.answers) return extra.answers[cmd];
-      if (cmd === 'focus' || cmd === 'minimize' || cmd === 'launch') return true;
+      if (cmd === 'focus' || cmd === 'minimize' || cmd === 'launch' || cmd === 'close-window' || cmd === 'keys') return true;
       throw new Error(`unexpected ${cmd}`);
     },
   };
@@ -107,6 +107,7 @@ function setup(extra = {}) {
     setTimer: (fn, ms) => { const t = { fn, ms, live: true }; timers.push(t); return t; },
     clearTimer: t => { if (t) t.live = false; },
     env: extra.env || {},
+    pointerNearBottom: extra.near,
   });
   return {
     tb, calls, spawned, killed, timers, opened, iconAsks, dir, original: () => original, bar: () => bar,
@@ -152,15 +153,36 @@ test('turning it off puts the taskbar back exactly and stops the watcher', async
   assert.equal(fs.existsSync(path.join(s.dir, GUARD_TOKEN)), false, 'the watcher is told to stand down');
 });
 
-test('show taskbar for a moment, then it goes again', async () => {
-  const s = setup();
+test('show taskbar for a moment: it comes up over your windows, and goes once your mouse has left it', async () => {
+  let near = false;
+  const s = setup({ near: () => near });
   await s.tb.enable();
-  await s.tb.peek(10000);
-  assert.deepEqual(s.calls.filter(c => c[0] === 'taskbar-hide').at(-1)[1], { hide: false, autohide: 0 });
-  const t = s.timers.find(x => x.live && x.ms === 10000);
-  assert.ok(t);
-  await t.fn();
-  assert.deepEqual(s.calls.filter(c => c[0] === 'taskbar-hide').at(-1)[1], { hide: true, autohide: 1 });
+  let now = 1000000;
+  s.tb._clock(() => now);
+  await s.tb.peek();
+  assert.deepEqual(s.calls.filter(c => c[0] === 'taskbar-hide').at(-1)[1], { hide: false, autohide: 1 }, 'auto-hide stays on, so windows are not pushed up');
+  assert.deepEqual(s.calls.filter(c => c[0] === 'keys').at(-1)[1], { name: 'taskbar' }, 'and Windows brings it up');
+  const step = async ms => { now += ms; const t = s.timers.filter(x => x.live && x.ms === 400).at(-1); t.live = false; await t.fn(); };
+  near = true;
+  await step(400);
+  await step(5000);
+  assert.deepEqual(s.calls.filter(c => c[0] === 'taskbar-hide').at(-1)[1], { hide: false, autohide: 1 }, 'still up while the mouse is on it');
+  near = false;
+  await step(400);
+  await step(1000);
+  assert.equal(s.calls.filter(c => c[0] === 'taskbar-hide').at(-1)[1].hide, false, 'a moment to come back');
+  await step(1200);
+  assert.deepEqual(s.calls.filter(c => c[0] === 'taskbar-hide').at(-1)[1], { hide: true, autohide: 1 }, 'gone again');
+  assert.equal(s.timers.filter(x => x.live && x.ms === 400).length, 0);
+});
+
+test('the tray button brings the taskbar up at its tray icons', async () => {
+  const s = setup({ near: () => false });
+  await s.tb.enable();
+  await s.tb.tray();
+  assert.deepEqual(s.calls.filter(c => c[0] === 'keys').at(-1)[1], { name: 'tray' });
+  const s2 = setup();
+  assert.equal(await s2.tb.tray(), false, 'only while the island is the taskbar');
 });
 
 test('clicking an app: opens it, brings it forward, or minimises it when it is already in front', async () => {
@@ -291,4 +313,126 @@ test("the watcher's script stands down when its token goes and starts itself aga
   assert.match(GUARD_SCRIPT, /WaitForExit\(1000\)/);
   assert.match(GUARD_SCRIPT, new RegExp(GUARD_TOKEN.replace('.', '\\.')));
   assert.equal(/[^\x09\x0a\x0d\x20-\x7e]/.test(GUARD_SCRIPT), false, 'plain ASCII for Windows PowerShell');
+});
+
+// ---------- A full taskbar: windows, your own pins, menus ----------
+const WINS = [
+  `131\tRave Love\tC:\\WindowsApps\\Spotify.exe\t${SPOTIFY}\t0\t0\t0\t300,400`,
+  '201\tgeneral | Discord\tC:\\Users\\moong\\AppData\\Local\\Discord\\app-1.0\\Discord.exe\t\t0\t0\t1\t2400,500',
+  '301\tDownloads\tC:\\Windows\\explorer.exe\t\t0\t0\t0\t500,500',
+  '302\tPictures\tC:\\Windows\\explorer.exe\t\t1\t0\t0\t2500,800',
+  '401\tNotes\tC:\\Apps\\notes.exe\t\t0\t1\t0\t2600,300',
+].join('\n');
+const pinsDir = { dir: DIR, lnks: ['Discord.lnk', 'File Explorer.lnk'], favorites: null, apps: APPS };
+const linkFor = p => (/Discord/.test(p) ? { target: 'C:\\Users\\moong\\AppData\\Local\\Discord\\Update.exe' } : { target: 'C:\\Windows\\explorer.exe' });
+
+test('the windows list also says which windows want attention and where they are', () => {
+  const w = parseWindows(WINS);
+  assert.equal(w[1].attention, true);
+  assert.equal(w[0].attention, false);
+  assert.deepEqual(w[1].at, { x: 2400, y: 500 });
+  assert.deepEqual(parseWindows('5\tA\tC:\\a.exe\t\t0\t0')[0].attention, false, 'older helpers without the extra columns still work');
+});
+
+test('an app that wants attention is marked, and its windows are listed for previews', async () => {
+  const s = setup({ windows: WINS, raw: pinsDir, link: linkFor });
+  const dock = await s.tb.dock();
+  const discord = dock.find(d => d.name === 'Discord');
+  assert.equal(discord.attention, true);
+  const ex = dock.find(d => d.name === 'File Explorer');
+  assert.equal(ex.count, 2);
+  assert.deepEqual(s.tb.windowsOf(ex.id).map(w => [w.index, w.hwnd, w.title, w.minimized]), [[0, 301, 'Downloads', false], [1, 302, 'Pictures', true]]);
+  assert.deepEqual(s.tb.windowsOf('nope'), []);
+});
+
+test('the open apps on the screen you are using come first', async () => {
+  const s = setup({ windows: WINS, raw: pinsDir, link: linkFor });
+  const left = await s.tb.dock({ near: { x: 0, y: 0, width: 1920, height: 1080 } });
+  assert.deepEqual(left.filter(d => !d.pinned).map(d => d.name), ['Spotify', 'Notes']);
+  const right = await s.tb.dock({ near: { x: 1920, y: 0, width: 1366, height: 768 } });
+  assert.deepEqual(right.filter(d => !d.pinned).map(d => d.name), ['Notes', 'Spotify']);
+  assert.deepEqual(right.filter(d => d.pinned).map(d => d.name), ['Discord', 'File Explorer'], 'pins keep their order');
+});
+
+test('clicking an app with several windows goes to the one on your screen; a preview goes to that window', async () => {
+  const s = setup({ windows: WINS, raw: pinsDir, link: linkFor });
+  const ex = (await s.tb.dock()).find(d => d.name === 'File Explorer');
+  await s.tb.act(ex.id, 'click', { near: { x: 1920, y: 0, width: 1366, height: 1080 } });
+  assert.deepEqual(s.calls.filter(c => c[0] === 'focus').at(-1)[1], { hwnd: 302 });
+  assert.deepEqual(await s.tb.act(ex.id, 'focus', { index: 0 }), { ok: true, did: 'focus' });
+  assert.deepEqual(s.calls.filter(c => c[0] === 'focus').at(-1)[1], { hwnd: 301 });
+  assert.deepEqual(await s.tb.act(ex.id, 'focus', { index: 9 }), { ok: false });
+});
+
+test('closing one window, or all of an app', async () => {
+  const s = setup({ windows: WINS, raw: pinsDir, link: linkFor });
+  const ex = (await s.tb.dock()).find(d => d.name === 'File Explorer');
+  assert.deepEqual(await s.tb.act(ex.id, 'close', { index: 1 }), { ok: true, did: 'close' });
+  assert.deepEqual(s.calls.filter(c => c[0] === 'close-window').map(c => c[1]), [{ hwnd: 302 }]);
+  assert.deepEqual(await s.tb.act(ex.id, 'closeAll'), { ok: true, did: 'close' });
+  assert.deepEqual(s.calls.filter(c => c[0] === 'close-window').map(c => c[1].hwnd), [302, 302, 301]);
+});
+
+test('your own pins: pin an open app, unpin, move, and back to the Windows pins', async () => {
+  const s = setup({ windows: WINS, raw: pinsDir, link: linkFor });
+  let dock = await s.tb.dock();
+  const notes = dock.find(d => d.name === 'Notes');
+  assert.deepEqual(await s.tb.act(notes.id, 'pin'), { ok: true, did: 'pin' });
+  dock = await s.tb.dock();
+  assert.deepEqual(dock.filter(d => d.pinned).map(d => d.name), ['Discord', 'File Explorer', 'Notes']);
+  const saved = JSON.parse(fs.readFileSync(path.join(s.dir, 'dock.json'), 'utf8'));
+  assert.deepEqual(saved.pins.at(-1), { kind: 'exe', path: 'C:\\Apps\\notes.exe', name: 'Notes' });
+  const spotify = dock.find(d => d.name === 'Spotify');
+  await s.tb.act(spotify.id, 'pin');
+  dock = await s.tb.dock();
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(s.dir, 'dock.json'), 'utf8')).pins.at(-1), { kind: 'app', aumid: SPOTIFY, name: 'Spotify' });
+  const ex = dock.find(d => d.name === 'File Explorer');
+  assert.deepEqual(await s.tb.act(ex.id, 'unpin'), { ok: true, did: 'unpin' });
+  dock = await s.tb.dock();
+  assert.deepEqual(dock.filter(d => d.pinned).map(d => d.name), ['Discord', 'Notes', 'Spotify']);
+  assert.ok(dock.some(d => !d.pinned && d.name === 'Downloads'), 'its open windows are still in the dock');
+  const sp = dock.find(d => d.pinned && d.name === 'Spotify');
+  assert.deepEqual(await s.tb.move(sp.id, 0), { ok: true });
+  dock = await s.tb.dock();
+  assert.deepEqual(dock.filter(d => d.pinned).map(d => d.name), ['Spotify', 'Discord', 'Notes']);
+  assert.deepEqual(await s.tb.move('w999', 0), { ok: false });
+  await s.tb.resetPins();
+  dock = await s.tb.dock();
+  assert.deepEqual(dock.filter(d => d.pinned).map(d => d.name), ['Discord', 'File Explorer']);
+});
+
+test("an open app that's already pinned can't be pinned twice, and a pin that isn't there can't be unpinned", async () => {
+  const s = setup({ windows: WINS, raw: pinsDir, link: linkFor });
+  const dock = await s.tb.dock();
+  assert.deepEqual(await s.tb.act(dock.find(d => d.name === 'Discord').id, 'pin'), { ok: false });
+  assert.deepEqual(await s.tb.act(dock.find(d => d.name === 'Notes').id, 'unpin'), { ok: false });
+  assert.deepEqual(await s.tb.act(dock.find(d => d.name === 'Notes').id, 'dance'), { ok: false });
+});
+
+test('a pinned program that is not open starts when clicked', async () => {
+  const s = setup({ windows: '', raw: pinsDir, link: linkFor });
+  fs.writeFileSync(path.join(s.dir, 'dock.json'), JSON.stringify({ pins: [{ kind: 'exe', path: 'C:\\Apps\\notes.exe', name: 'Notes' }, { kind: 'exe', path: 'notes.exe' }, { kind: 'bogus' }] }));
+  const dock = await s.tb.dock();
+  assert.deepEqual(dock.map(d => d.name), ['Notes'], 'only real entries');
+  assert.deepEqual(await s.tb.act(dock[0].id), { ok: true, did: 'open' });
+  assert.deepEqual(s.opened, ['C:\\Apps\\notes.exe']);
+});
+
+test('Search and Task view are keys too', async () => {
+  const s = setup();
+  for (const k of ['search', 'taskview']) assert.deepEqual(await s.tb.key(k), { ok: true });
+});
+
+test('attention: each app that starts wanting you is reported once, with its name and icon', async () => {
+  let wins = WINS;
+  const s = setup({ windows: null, raw: pinsDir, link: linkFor, answers: { windows: null } });
+  s.tb._windows(() => wins);
+  assert.deepEqual((await s.tb.attention()).map(a => a.name), ['Discord']);
+  assert.equal((await s.tb.attention()).length, 0, 'not again while it still flashes');
+  wins = WINS.replace('\t0\t0\t1\t2400,500', '\t0\t0\t0\t2400,500');
+  assert.equal((await s.tb.attention()).length, 0);
+  wins = WINS;
+  const again = await s.tb.attention();
+  assert.equal(again.length, 1, 'but again if it flashes again later');
+  assert.equal(again[0].icon, 'data:image/png;base64,AAA');
 });

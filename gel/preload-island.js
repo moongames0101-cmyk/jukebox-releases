@@ -16,7 +16,10 @@ contextBridge.exposeInMainWorld('islandApi', {
   gel: action => ipcRenderer.invoke('island:gel', { action }),
   // As the taskbar: dock ids and four key names only; Gel's main process does the rest
   dock: () => ipcRenderer.invoke('island:dock'),
-  app: (id, action) => ipcRenderer.invoke('island:app', { id, action }),
+  app: (id, action, index) => ipcRenderer.invoke('island:app', { id, action, index }),
+  previews: id => ipcRenderer.invoke('island:previews', { id }),
+  move: (id, to) => ipcRenderer.invoke('island:move', { id, to }),
+  tray: () => ipcRenderer.invoke('island:tray'),
   key: name => ipcRenderer.invoke('island:key', { name }),
   peek: () => ipcRenderer.invoke('island:peek'),
   // Notifications: the list, and opening one by its number (Gel's main process knows the app)

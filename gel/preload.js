@@ -73,6 +73,7 @@ contextBridge.exposeInMainWorld('desktopApi', {
   island: (action, patch) => ipcRenderer.invoke('island:settings', { action, patch }),
   islandApps: () => ipcRenderer.invoke('island:notes', { action: 'apps' }),
   islandMute: (key, on) => ipcRenderer.invoke('island:notes', { action: 'mute', key, on }),
+  islandPinsReset: () => ipcRenderer.invoke('island:pins-reset'),
   onEvent: cb => {
     const handler = (_e, msg) => cb(msg);
     ipcRenderer.on('desktop:event', handler);

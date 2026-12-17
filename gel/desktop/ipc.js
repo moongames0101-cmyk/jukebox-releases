@@ -47,7 +47,7 @@ function registerDesktop({
   vendorDir = null, preloadIsland = null,
   openMain = () => {}, quit = () => {}, setTimer = setTimeout, clearTimer = clearTimeout,
   onRestartUpdate = () => {}, getUpdate = () => null, onIslandSettings = () => {}, onIslandEvent = () => {},
-  createNotes = createNotesDefault, idleSeconds = () => 0,
+  createNotes = createNotesDefault, idleSeconds = () => 0, desktopCapturer = null,
 }) {
   const isWin = platform === 'win32';
   const build = Number(String(osRelease).split('.')[2]) || 0;
@@ -142,6 +142,13 @@ function registerDesktop({
         helper: getHelper(), shell, nativeImage, spawn: require('child_process').spawn, dataDir, log,
         getFileIcon: (file, opts) => app.getFileIcon(file, opts),
         loadOriginal: () => loadOriginal(), saveOriginal: o => saveOriginal(o), setTimer, clearTimer,
+        // Over the bottom of a screen, where Windows' taskbar comes up
+        pointerNearBottom: () => {
+          if (!screen || !screen.getCursorScreenPoint) return false;
+          const p = screen.getCursorScreenPoint();
+          const d = screen.getDisplayNearestPoint(p);
+          return p.y >= d.bounds.y + d.bounds.height - 72;
+        },
       });
     }
     return taskbar;
@@ -176,10 +183,27 @@ function registerDesktop({
     }
     applyNotes();
     applyAway();
+    applyAttention();
     syncStartup();
     updateTray();
     try { onIslandSettings(islandSettings); } catch (_) { /* not important */ }
     return problem;
+  }
+
+  // ---------- Attention (the island as the taskbar) ----------
+  // An app flashing for you (the taskbar would turn it orange) pops up on the island
+  let attnTimer = null;
+  async function checkAttention() {
+    attnTimer = null;
+    if (!taskbarOn()) return;
+    try {
+      for (const a of await taskbar.attention()) if (island) island.tell({ attention: { name: a.name, icon: a.icon || '' } });
+    } catch (err) { log(`attention: ${err.message}`); }
+    if (taskbarOn()) attnTimer = setTimer(checkAttention, 2000);
+  }
+  function applyAttention() {
+    if (taskbarOn() && !attnTimer) attnTimer = setTimer(checkAttention, 2000);
+    if (!taskbarOn() && attnTimer) { clearTimer(attnTimer); attnTimer = null; }
   }
 
   // ---------- OLED care ----------
@@ -805,12 +829,12 @@ function registerDesktop({
   ipcMain.handle('island:ready', async () => ({ ok: true, settings: islandSettings, live: liveState(), update: getUpdate() }));
   if (ipcMain.on) {
     // Where the pill is in the island's window, so Gel knows when the pointer is over it
-    ipcMain.on('island:hit', (_e, r) => {
+    ipcMain.on('island:hit', (e, r) => {
       if (!island || !r || typeof r !== 'object') return;
       const n = v => (Number.isFinite(Number(v)) ? Math.round(Number(v)) : null);
       const rect = { x: n(r.x), y: n(r.y), width: n(r.width), height: n(r.height) };
       if (Object.values(rect).some(v => v === null)) return;
-      island.hit(rect);
+      island.hit(rect, e && e.sender);
     });
   }
   const MUSIC = ['toggle', 'next', 'previous', 'seek'];
@@ -858,16 +882,59 @@ function registerDesktop({
 
   // The island as the taskbar. The page sends dock ids and key names; the taskbar maps them.
   const DOCK_ID = /^[pw]\d{1,20}$/;
-  const APP_ACTIONS = ['click', 'new'];
-  ipcMain.handle('island:dock', async () => {
+  const APP_ACTIONS = ['click', 'new', 'focus', 'close', 'closeAll', 'pin', 'unpin'];
+  const WITH_INDEX = ['focus', 'close'];
+  // The screen of the island asking, in Windows' pixels, so that screen's windows come first
+  function nearRect(e) {
+    try {
+      const d = island && island.screenOf && e ? island.screenOf(e.sender) : null;
+      if (!d) return null;
+      return screen && screen.dipToScreenRect ? screen.dipToScreenRect(null, d) : d;
+    } catch (_) { return null; }
+  }
+  ipcMain.handle('island:dock', async e => {
     if (!isWin || !taskbarOn()) return { ok: false, items: [] };
-    try { return { ok: true, items: await taskbar.dock() }; } catch (err) { log(`dock: ${err.message}`); return { ok: false, items: [] }; }
+    try { return { ok: true, items: await taskbar.dock({ near: nearRect(e) }) }; } catch (err) { log(`dock: ${err.message}`); return { ok: false, items: [] }; }
   });
-  ipcMain.handle('island:app', async (_e, req) => {
+  ipcMain.handle('island:app', async (e, req) => {
     const r = req && typeof req === 'object' ? req : {};
     const action = r.action == null ? 'click' : r.action;
     if (!isWin || !taskbarOn() || typeof r.id !== 'string' || !DOCK_ID.test(r.id) || !APP_ACTIONS.includes(action)) return { ok: false };
-    try { return await taskbar.act(r.id, action); } catch (err) { log(`dock click: ${err.message}`); return { ok: false }; }
+    const index = r.index;
+    if (WITH_INDEX.includes(action) && !(Number.isInteger(index) && index >= 0 && index <= 50)) return { ok: false };
+    try { return await taskbar.act(r.id, action, { index: WITH_INDEX.includes(action) ? index : null, near: nearRect(e) }); } catch (err) { log(`dock click: ${err.message}`); return { ok: false }; }
+  });
+  // Previews of an app's windows: pictures from Electron's window capture, matched by window;
+  // the page gets each window's number in the app, never its handle
+  ipcMain.handle('island:previews', async (_e, req) => {
+    const id = req && typeof req === 'object' ? req.id : null;
+    if (!isWin || !taskbarOn() || typeof id !== 'string' || !DOCK_ID.test(id)) return { ok: false, windows: [] };
+    const list = taskbar.windowsOf(id);
+    if (!list.length) return { ok: false, windows: [] };
+    const thumbs = new Map();
+    if (desktopCapturer) {
+      try {
+        const sources = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 320, height: 200 }, fetchWindowIcons: false });
+        for (const src of sources) {
+          const m = /^window:(\d+):/.exec(src.id || '');
+          if (m && src.thumbnail && !src.thumbnail.isEmpty()) thumbs.set(Number(m[1]), src.thumbnail.toDataURL());
+        }
+      } catch (err) { log(`previews: ${err.message}`); }
+    }
+    return { ok: true, windows: list.map(w => ({ index: w.index, title: w.title, minimized: w.minimized, thumb: thumbs.get(w.hwnd) || '' })) };
+  });
+  ipcMain.handle('island:move', async (_e, req) => {
+    const r = req && typeof req === 'object' ? req : {};
+    if (!isWin || !taskbarOn() || typeof r.id !== 'string' || !DOCK_ID.test(r.id) || !Number.isInteger(r.to) || r.to < 0 || r.to > 60) return { ok: false };
+    try { return await taskbar.move(r.id, r.to); } catch (_) { return { ok: false }; }
+  });
+  ipcMain.handle('island:tray', async () => {
+    if (!isWin || !taskbarOn()) return { ok: false };
+    try { return { ok: await taskbar.tray() }; } catch (_) { return { ok: false }; }
+  });
+  ipcMain.handle('island:pins-reset', async () => {
+    if (!isWin) return { ok: false };
+    try { return await getTaskbar().resetPins(); } catch (_) { return { ok: false }; }
   });
   ipcMain.handle('island:key', async (_e, req) => {
     if (!isWin || !taskbarOn() || !req || typeof req !== 'object' || typeof req.name !== 'string') return { ok: false };
@@ -917,13 +984,16 @@ function registerDesktop({
   // Replying from the island (desktop/reply.js). The page sends a notification's number and the
   // text; Gel works out the chat, and remembers the window to go back to, itself.
   let replyBack = 0;
-  ipcMain.handle('island:typing', async (_e, req) => {
+  let replySender = null;
+  ipcMain.handle('island:typing', async (e, req) => {
     const on = !!(req && req.on);
     if (!isWin || !island) return { ok: false };
     if (on) {
       try { replyBack = Number(await getHelper().call('foreground')) || 0; } catch (_) { replyBack = 0; }
     }
-    island.typing(on);
+    if (on) replySender = e && e.sender;
+    island.typing(on, (e && e.sender) || replySender);
+    if (!on) replySender = null;
     // Done without sending: back to the window you were in
     if (!on && replyBack) {
       const back = replyBack;
@@ -946,7 +1016,8 @@ function registerDesktop({
       res = { ok: false, reason: 'error' };
     }
     if (res && res.ok) {
-      if (island) island.typing(false);
+      if (island) island.typing(false, replySender);
+      replySender = null;
       replyBack = 0;
       return { ok: true };
     }

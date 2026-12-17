@@ -47,7 +47,8 @@
     applyTimer: null,
     applying: false,
     note: '',
-    dock: { items: [], timer: null, busy: false, sig: '', hint: '' },
+    dock: { items: [], timer: null, busy: false, sig: '', hint: '', panel: '', pvFor: null, pvTimer: null, menuFor: null, drag: null },
+    attnPop: false,
     notes: { items: [], burst: 0, unseen: false, clearedTo: 0 },
   };
 
@@ -75,7 +76,9 @@
     st.view = v;
     const closing = openness(v) < openness(was);
     stage.className = `stage ${v}${st.media.state === 'playing' ? ' playing' : ''}${hasMusic() ? ' music' : ''}${tbMode() ? ' tb' : ''}`
-      + `${closing ? ' closing' : ''}${v.startsWith('pop-') ? ' pop' : ''}${REST_VIEWS.includes(v) ? ' rest' : ''}`;
+      + `${closing ? ' closing' : ''}${v.startsWith('pop-') ? ' pop' : ''}${REST_VIEWS.includes(v) ? ' rest' : ''}`
+      + `${v === 'dock' && st.dock.panel ? ` ${st.dock.panel}` : ''}`;
+    if (v !== 'dock' && st.dock.panel) closePanel(false);
     const faceName = FACE_FOR[v] || (v.startsWith('pop-') ? `face-${v}` : '');
     for (const f of $$('.face')) f.classList.toggle('on', !!faceName && f.classList.contains(faceName));
     if (v === 'notes' && was !== 'notes') openNotes();
@@ -119,7 +122,7 @@
       clearTimeout(st.closeTimer);
       const wasNote = st.view === 'pop-note';
       clearPop();
-      if (wasNote) setView('notes');
+      if (wasNote && !st.attnPop) setView('notes');
       else if (!OPEN_VIEWS.includes(st.view)) setView(hoverView());
     } else {
       st.hover = false;
@@ -566,7 +569,8 @@
     addNote(n);
     if (st.view === 'notes') { renderNotes(); return; }
     if (st.hover || OPEN_VIEWS.includes(st.view)) { setUnseen(true); return; }
-    st.notes.burst = st.view === 'pop-note' ? st.notes.burst + 1 : 1;
+    st.notes.burst = st.view === 'pop-note' && !st.attnPop ? st.notes.burst + 1 : 1;
+    st.attnPop = false;
     renderNotePop();
     clearPop();
     setView('pop-note');
@@ -686,11 +690,12 @@
   }
   function tileFor(item, index = 0) {
     const b = document.createElement('button');
-    b.className = `tile${item.running ? ' running' : ''}${item.front ? ' front' : ''}`;
+    b.className = `tile${item.running ? ' running' : ''}${item.front ? ' front' : ''}${item.attention ? ' attn' : ''}`;
     b.dataset.app = item.id;
+    if (item.pinned) b.dataset.pinned = '1';
     b.style.setProperty('--i', String(index));
     const name = String(item.name || 'App');
-    b.dataset.name = item.count > 1 ? `${name} · ${item.count} windows` : name;
+    b.dataset.name = item.attention ? `${name} wants your attention` : item.count > 1 ? `${name} · ${item.count} windows` : name;
     b.setAttribute('aria-label', name);
     if (typeof item.icon === 'string' && DATA_ICON.test(item.icon)) {
       const img = document.createElement('img');
@@ -710,7 +715,7 @@
   }
   function renderDock() {
     const items = st.dock.items;
-    const sig = JSON.stringify(items.map(i => [i.id, i.name, i.running, i.front, i.count, i.pinned, i.icon ? i.icon.length : 0]));
+    const sig = JSON.stringify(items.map(i => [i.id, i.name, i.running, i.front, i.count, i.pinned, !!i.attention, i.icon ? i.icon.length : 0]));
     if (sig !== st.dock.sig) {
       st.dock.sig = sig;
       const box = $('.tiles');
@@ -758,8 +763,16 @@
   }
   const dock = $('.face-dock');
   dock.addEventListener('click', async e => {
+    if (st.dock.drag && st.dock.drag.moved) return;
+    const m = e.target.closest('[data-m]');
+    if (m) { await menuAction(m.dataset.m); return; }
+    const pv = e.target.closest('[data-pv]');
+    if (pv) { await previewAction(Number(pv.dataset.pv), !!e.target.closest('[data-pv-close]')); return; }
+    if (st.dock.panel === 'mn') closePanel();
+    if (e.target.closest('[data-tray]')) { api.tray(); return; }
     const tile = e.target.closest('[data-app]');
     if (tile) {
+      closePanel();
       let r = null;
       try { r = await api.app(tile.dataset.app, 'click'); } catch (_) { r = null; }
       setTimeout(loadDock, r && r.gone ? 0 : 400);
@@ -787,6 +800,194 @@
   }, { passive: false });
   dock.addEventListener('mouseover', e => { const n = e.target.closest('[data-name]'); setHint(n ? n.dataset.name : ''); });
   dock.addEventListener('mouseleave', () => setHint(''));
+
+  // ---------- Under the apps: window previews, or the right-click menu ----------
+  // One panel opens under the apps row at a time; the island grows to show it
+  function setPanel(kind) {
+    st.dock.panel = kind;
+    stage.classList.toggle('pv', kind === 'pv');
+    stage.classList.toggle('mn', kind === 'mn');
+    $('.previews').hidden = kind !== 'pv';
+    $('.dmenu').hidden = kind !== 'mn';
+    reportHit();
+  }
+  function closePanel(report = true) {
+    clearTimeout(st.dock.pvTimer);
+    st.dock.pvFor = null;
+    st.dock.menuFor = null;
+    st.dock.panel = '';
+    stage.classList.remove('pv', 'mn');
+    $('.previews').hidden = true;
+    $('.dmenu').hidden = true;
+    if (report) reportHit();
+  }
+  const itemOf = id => st.dock.items.find(i => i.id === id);
+
+  // Hovering an open app shows a picture of each of its windows: click one to go to it, × to close it
+  async function showPreviews(id) {
+    let r = null;
+    try { r = await api.previews(id); } catch (_) { r = null; }
+    if (st.view !== 'dock' || st.dock.panel === 'mn' || st.dock.pvWant !== id) return;
+    const wins = r && r.ok && Array.isArray(r.windows) ? r.windows : [];
+    if (!wins.length) { if (st.dock.panel === 'pv') closePanel(); return; }
+    const box = $('.previews');
+    box.textContent = '';
+    wins.slice(0, 12).forEach((w, i) => {
+      const card = document.createElement('div');
+      card.className = 'pv-card';
+      card.dataset.pv = String(w.index);
+      card.setAttribute('role', 'button');
+      card.style.setProperty('--i', String(i));
+      const title = String(w.title || itemOf(id)?.name || 'Window');
+      card.dataset.name = title;
+      const shot = document.createElement('div');
+      shot.className = 'pv-shot';
+      if (typeof w.thumb === 'string' && DATA_ICON.test(w.thumb)) shot.style.backgroundImage = `url("${w.thumb}")`;
+      else shot.textContent = w.minimized ? 'Minimised' : '';
+      const t = document.createElement('div');
+      t.className = 'pv-title';
+      t.textContent = title;
+      const x = document.createElement('span');
+      x.className = 'pv-close';
+      x.dataset.pvClose = '1';
+      x.dataset.name = `Close ${title}`;
+      x.innerHTML = '<svg viewBox="0 0 10 10"><path d="M2 2l6 6M8 2l-6 6"/></svg>';
+      card.append(shot, t, x);
+      box.append(card);
+    });
+    st.dock.pvFor = id;
+    setPanel('pv');
+  }
+  function wantPreviews(id) {
+    clearTimeout(st.dock.pvTimer);
+    st.dock.pvWant = id;
+    if (st.dock.panel === 'mn' || st.dock.drag) return;
+    if (id && st.dock.panel === 'pv' && st.dock.pvFor === id) return;
+    // Quick to switch once they're showing; a short wait first so passing over the dock doesn't flash them
+    const wait = !id ? 320 : st.dock.panel === 'pv' ? 90 : 420;
+    st.dock.pvTimer = setTimeout(() => { if (id) showPreviews(id); else if (st.dock.panel === 'pv') closePanel(); }, wait);
+  }
+  async function previewAction(index, close) {
+    const id = st.dock.pvFor;
+    if (!id || !Number.isInteger(index)) return;
+    try { await api.app(id, close ? 'close' : 'focus', index); } catch (_) { /* nothing to do */ }
+    if (!close) { closePanel(); setTimeout(loadDock, 300); return; }
+    // Give the window a moment to close, then show what's left
+    setTimeout(() => { loadDock(); if (st.dock.pvFor === id) { st.dock.pvWant = id; showPreviews(id); } }, 500);
+  }
+  dock.addEventListener('mouseover', e => {
+    if (e.target.closest('.previews') || e.target.closest('.dmenu')) { clearTimeout(st.dock.pvTimer); return; }
+    const tile = e.target.closest('[data-app]');
+    const item = tile && itemOf(tile.dataset.app);
+    wantPreviews(item && item.running ? item.id : null);
+  });
+
+  // Right-click an app: the things Windows' taskbar menu does
+  function openMenu(id) {
+    const item = itemOf(id);
+    if (!item) return;
+    clearTimeout(st.dock.pvTimer);
+    const box = $('.dmenu');
+    box.textContent = '';
+    const name = document.createElement('span');
+    name.className = 'm-name';
+    name.textContent = item.name || 'App';
+    box.append(name);
+    const add = (action, text, danger) => {
+      const b = document.createElement('button');
+      b.dataset.m = action;
+      b.textContent = text;
+      if (danger) b.className = 'danger';
+      b.setAttribute('role', 'menuitem');
+      box.append(b);
+    };
+    add(item.running ? 'new' : 'click', item.running ? 'New window' : 'Open');
+    add(item.pinned ? 'unpin' : 'pin', item.pinned ? 'Unpin' : 'Pin to the island');
+    if (item.running) add('closeAll', item.count > 1 ? `Close all ${item.count} windows` : 'Close window', true);
+    st.dock.menuFor = id;
+    setPanel('mn');
+    setHint('');
+  }
+  async function menuAction(action) {
+    const id = st.dock.menuFor;
+    closePanel();
+    if (!id) return;
+    try { await api.app(id, action); } catch (_) { /* nothing to do */ }
+    setTimeout(loadDock, action === 'new' || action === 'click' ? 700 : 400);
+  }
+  dock.addEventListener('contextmenu', e => {
+    e.preventDefault();
+    const tile = e.target.closest('[data-app]');
+    if (tile) openMenu(tile.dataset.app);
+    else if (st.dock.panel === 'mn') closePanel();
+  });
+
+  // Drag a pinned app along the row to put it somewhere else
+  const tilesBox = $('.tiles');
+  tilesBox.addEventListener('pointerdown', e => {
+    const tile = e.button === 0 && e.target.closest('[data-pinned]');
+    if (!tile) return;
+    st.dock.drag = { id: tile.dataset.app, tile, x: e.clientX, moved: false, to: null, pointer: e.pointerId };
+  });
+  function pinnedTiles() { return Array.from(tilesBox.querySelectorAll('[data-pinned]')); }
+  function clearDropMarks() { for (const t of pinnedTiles()) t.classList.remove('drop-before', 'drop-after'); }
+  tilesBox.addEventListener('pointermove', e => {
+    const d = st.dock.drag;
+    if (!d || e.pointerId !== d.pointer) return;
+    if (!d.moved) {
+      if (Math.abs(e.clientX - d.x) < 6) return;
+      d.moved = true;
+      try { tilesBox.setPointerCapture(e.pointerId); } catch (_) { /* fine without */ }
+      d.tile.classList.add('dragging');
+      closePanel();
+    }
+    const tiles = pinnedTiles();
+    const from = tiles.indexOf(d.tile);
+    // The gap nearest the pointer, among the pinned apps
+    let slot = tiles.length;
+    for (let i = 0; i < tiles.length; i++) {
+      const r = tiles[i].getBoundingClientRect();
+      if (e.clientX < r.left + r.width / 2) { slot = i; break; }
+    }
+    clearDropMarks();
+    if (slot === from || slot === from + 1) { d.to = null; return; }
+    if (slot < tiles.length) tiles[slot].classList.add('drop-before');
+    else tiles[tiles.length - 1].classList.add('drop-after');
+    d.to = slot > from ? slot - 1 : slot;
+  });
+  async function endDrag(e) {
+    const d = st.dock.drag;
+    if (!d || (e && e.pointerId !== d.pointer)) return;
+    d.tile.classList.remove('dragging');
+    clearDropMarks();
+    if (d.moved && d.to != null) {
+      try { await api.move(d.id, d.to); } catch (_) { /* stays where it was */ }
+      st.dock.sig = '';
+      loadDock();
+    }
+    // The click that ends a drag isn't a click on the app
+    setTimeout(() => { if (st.dock.drag === d) st.dock.drag = null; }, 0);
+  }
+  tilesBox.addEventListener('pointerup', endDrag);
+  tilesBox.addEventListener('pointercancel', endDrag);
+
+  // An app that wants you (Windows flashes it): the island says which, and its tile pulses
+  function onAttention(a) {
+    if (!a || typeof a.name !== 'string') return;
+    loadDock();
+    if (st.hover || OPEN_VIEWS.includes(st.view) || (st.view === 'pop-note' && st.popTimer && !st.attnPop)) return;
+    iconFor({ icon: a.icon, name: a.name }, $('.face-pop-note .nicon'));
+    $('.face-pop-note .napp').textContent = a.name;
+    $('.face-pop-note .ntitle').textContent = 'Wants your attention';
+    $('.face-pop-note .nbody').textContent = 'Hover here to see it in your apps';
+    const c = $('.ncount');
+    c.textContent = '';
+    c.classList.remove('on');
+    clearPop();
+    st.attnPop = true;
+    setView('pop-note');
+    st.popTimer = setTimeout(() => { st.popTimer = null; st.attnPop = false; rest(); }, NOTE_MS);
+  }
 
   function renderClock() {
     const now = new Date();
@@ -817,6 +1018,7 @@
     if (u.media) onMedia(u.media);
     if (u.volume) onVolume(u.volume);
     if (u.note) onNote(u.note);
+    if (u.attention) onAttention(u.attention);
     if (typeof u.away === 'boolean') document.body.classList.toggle('away', u.away && !!st.settings.oled);
   });
   api.onPopup(p => {

@@ -11,7 +11,8 @@ const GUARD_FILE = 'taskbar-guard.ps1';
 const GUARD_TOKEN = 'taskbar-guard.on';
 const CHECK_MS = 5000;
 const PINS_MS = 30000;
-const KEYS = ['start', 'quick', 'notifications', 'desktop'];
+const KEYS = ['start', 'quick', 'notifications', 'desktop', 'search', 'taskview'];
+const PINS_FILE = 'dock.json';
 const APP_ID = /^([A-Za-z0-9][A-Za-z0-9.-]*_[a-z0-9]{13})![A-Za-z0-9._-]+$/;
 
 // Runs on its own after Gel starts it: waits for Gel to end, then shows the taskbar and puts
@@ -124,14 +125,18 @@ function parsePins(raw) {
 }
 
 // The helper's "windows" answer: one line per window, tab-separated
-// (hwnd, title, exe, app id, minimised, in front).
+// (hwnd, title, exe, app id, minimised, in front, wants attention, middle "x,y" in pixels).
 function parseWindows(text) {
   if (typeof text !== 'string') return [];
   const out = [];
   for (const line of text.split(/\r?\n/)) {
     const p = line.split('\t');
     if (p.length < 6 || !/^\d+$/.test(p[0])) continue;
-    out.push({ hwnd: Number(p[0]), title: p[1], exe: p[2], aumid: p[3], minimized: p[4] === '1', front: p[5] === '1' });
+    const at = /^(-?\d+),(-?\d+)$/.exec(p[7] || '');
+    out.push({
+      hwnd: Number(p[0]), title: p[1], exe: p[2], aumid: p[3], minimized: p[4] === '1', front: p[5] === '1',
+      attention: p[6] === '1', at: at ? { x: Number(at[1]), y: Number(at[2]) } : null,
+    });
   }
   return out;
 }
@@ -155,20 +160,22 @@ function windowFitsPin(pin, w) {
 }
 
 // Pins first, in order, each with its open windows; then open apps that aren't pinned, one
-// button per program.
-function buildDock(pins, wins, appNames = new Map()) {
+// button per program, those on the screen you're using first
+const inside = (w, r) => !!(r && w.at && w.at.x >= r.x && w.at.x < r.x + r.width && w.at.y >= r.y && w.at.y < r.y + r.height);
+function buildDock(pins, wins, appNames = new Map(), near = null) {
   const items = [];
   const used = new Set();
   pins.forEach((pin, n) => {
     const mine = wins.filter(w => !used.has(w.hwnd) && windowFitsPin(pin, w));
     mine.forEach(w => used.add(w.hwnd));
     items.push({
-      id: `p${n}`, name: pin.name, kind: pin.kind, pin, pinned: true,
-      windows: mine.map(w => w.hwnd), running: mine.length > 0, front: mine.some(w => w.front),
-      exe: mine[0] ? mine[0].exe : '', aumid: pin.kind === 'app' ? pin.aumid : '',
+      id: `p${n}`, name: pin.name, kind: pin.kind, pin, pinned: true, pinIndex: n,
+      windows: mine.map(w => w.hwnd), running: mine.length > 0, front: mine.some(w => w.front), attention: mine.some(w => w.attention),
+      exe: mine[0] ? mine[0].exe : (pin.kind === 'exe' ? pin.path : ''), aumid: pin.kind === 'app' ? pin.aumid : (mine[0] ? mine[0].aumid || '' : ''),
     });
   });
   const groups = new Map();
+  const others = [];
   for (const w of wins) {
     if (used.has(w.hwnd)) continue;
     const key = w.aumid ? `a:${lower(w.aumid)}` : `e:${lower(w.exe)}`;
@@ -176,21 +183,25 @@ function buildDock(pins, wins, appNames = new Map()) {
     if (!g) {
       g = {
         id: `w${w.hwnd}`, name: appNames.get(lower(w.aumid)) || w.title || base(w.exe).replace(/\.exe$/i, ''),
-        kind: 'window', pinned: false, windows: [], running: true, front: false, exe: w.exe, aumid: w.aumid || '',
+        kind: 'window', pinned: false, windows: [], running: true, front: false, attention: false, exe: w.exe, aumid: w.aumid || '', here: false,
       };
       groups.set(key, g);
-      items.push(g);
+      others.push(g);
     }
     g.windows.push(w.hwnd);
     if (w.front) g.front = true;
+    if (w.attention) g.attention = true;
+    if (inside(w, near)) g.here = true;
   }
-  return items;
+  if (near) others.sort((a, b) => Number(b.here) - Number(a.here));
+  return items.concat(others);
 }
 
 function createTaskbar({
   helper, shell, nativeImage, spawn, dataDir, gelPid = process.pid, log = () => {},
   getFileIcon = async () => null, loadOriginal, saveOriginal,
   setTimer = setTimeout, clearTimer = clearTimeout, env = process.env,
+  pointerNearBottom = () => false,
 }) {
   let on = false;
   let guard = null;
@@ -201,6 +212,7 @@ function createTaskbar({
   let pinsAt = 0;
   let appNames = new Map();
   let items = new Map();
+  let wins = new Map();
   const icons = new Map();
   // Turning on and off run one after the other, so the last one asked for wins
   let chain = Promise.resolve();
@@ -283,18 +295,39 @@ function createTaskbar({
     return true;
   }
 
-  async function peek(ms = 10000) {
+  // Windows' own taskbar, brought up over your windows for a moment: auto-hide stays on so
+  // nothing moves, Windows slides it up (Win+T, or Win+B for the tray icons), and Gel hides it
+  // again once your mouse has been off it for 2 seconds (at most a minute)
+  let clock = () => Date.now();
+  async function reveal(keyName, maxMs = 60000) {
     if (!on) return false;
-    if (peekTimer) clearTimer(peekTimer);
+    if (peekTimer) { clearTimer(peekTimer); peekTimer = null; }
     peeking = true;
-    await show();
-    peekTimer = setTimer(async () => {
+    await helper.call('taskbar-hide', { hide: false, autohide: 1 });
+    try { await helper.call('keys', { name: keyName }); } catch (err) { log(`taskbar keys: ${err.message}`); }
+    const started = clock();
+    let awaySince = null;
+    const step = async () => {
       peekTimer = null;
-      peeking = false;
-      if (on) { try { await hide(); } catch (err) { log(`taskbar re-hide: ${err.message}`); } }
-    }, Math.max(1000, Math.min(60000, Number(ms) || 10000)));
+      if (!on || !peeking) return;
+      const now = clock();
+      let near = false;
+      try { near = !!pointerNearBottom(); } catch (_) { near = false; }
+      if (near) awaySince = null;
+      else if (awaySince === null) awaySince = now;
+      const done = now - started >= maxMs || (now - started >= 2500 && awaySince !== null && now - awaySince >= 2000);
+      if (done) {
+        peeking = false;
+        try { await hide(); } catch (err) { log(`taskbar re-hide: ${err.message}`); }
+        return;
+      }
+      peekTimer = setTimer(step, 400);
+    };
+    peekTimer = setTimer(step, 400);
     return true;
   }
+  const peek = () => reveal('taskbar');
+  const tray = () => reveal('tray');
 
   let reading = null;
   function readPins() {
@@ -302,6 +335,47 @@ function createTaskbar({
     return reading;
   }
   // The pins hardly change: use what's known and look again in the background now and then
+  // Your own pins (dock.json in Gel's data folder): they start as Windows' pins the first time
+  // you change them. Entries: a shortcut, a Store app, or a program.
+  const pinsFile = path.join(dataDir, PINS_FILE);
+  function ownPins() {
+    let raw = null;
+    try { raw = JSON.parse(fs.readFileSync(pinsFile, 'utf8')); } catch (_) { return null; }
+    if (!raw || !Array.isArray(raw.pins)) return null;
+    const ok = [];
+    for (const e of raw.pins.slice(0, 60)) {
+      if (!e || typeof e !== 'object') continue;
+      const name = typeof e.name === 'string' ? e.name.slice(0, 120) : '';
+      if (e.kind === 'lnk' && /^[a-z]:\\.+\.lnk$/i.test(e.path || '')) ok.push({ kind: 'lnk', path: e.path, name: name || stripLnk(base(e.path)) });
+      else if (e.kind === 'exe' && /^[a-z]:\\.+\.exe$/i.test(e.path || '')) ok.push({ kind: 'exe', path: e.path, name: name || base(e.path).replace(/\.exe$/i, '') });
+      else if (e.kind === 'app' && APP_ID.test(e.aumid || '')) ok.push({ kind: 'app', aumid: e.aumid, name: name || appNames.get(lower(e.aumid)) || e.aumid });
+    }
+    return ok;
+  }
+  const stored = p => (p.kind === 'lnk' ? { kind: 'lnk', path: p.path, name: p.name } : p.kind === 'exe' ? { kind: 'exe', path: p.path, name: p.name } : { kind: 'app', aumid: p.aumid, name: p.name });
+  async function savePins(list) {
+    fs.mkdirSync(dataDir, { recursive: true });
+    fs.writeFileSync(pinsFile, JSON.stringify({ pins: list.map(stored) }, null, 2));
+    pins = null;
+    pinsAt = 0;
+  }
+  async function currentPins() { return (await knownPins()).map(stored); }
+  async function resetPins() {
+    try { fs.unlinkSync(pinsFile); } catch (_) { /* already Windows' pins */ }
+    pins = null;
+    pinsAt = 0;
+    return { ok: true };
+  }
+  async function move(id, to) {
+    const item = typeof id === 'string' ? items.get(id) : null;
+    if (!item || !item.pinned) return { ok: false };
+    const list = await currentPins();
+    const [it] = list.splice(item.pinIndex, 1);
+    list.splice(Math.max(0, Math.min(list.length, Number(to) || 0)), 0, it);
+    await savePins(list);
+    return { ok: true };
+  }
+
   async function knownPins() {
     if (!pins) return readPins();
     if (Date.now() - pinsAt >= PINS_MS) readPins().catch(err => log(`pins: ${err.message}`));
@@ -310,7 +384,9 @@ function createTaskbar({
   async function loadPins() {
     const raw = await helper.call('pins-raw');
     appNames = new Map(((raw && raw.apps) || []).filter(a => a && a.id).map(a => [lower(a.id), String(a.name || '')]));
-    pins = parsePins(raw).map(p => {
+    const own = ownPins();
+    pins = (own || parsePins(raw)).map(p => {
+      if (p.kind === 'exe') return Object.assign({}, p, { target: p.path, iconFile: '' });
       if (p.kind !== 'lnk') return p;
       let link = null;
       try { link = shell.readShortcutLink(p.path); } catch (_) { /* not a readable shortcut */ }
@@ -357,21 +433,36 @@ function createTaskbar({
     return undefined;
   }
 
-  async function dock() {
+  // near: the screen the island asking is on (pixels), so its windows come first
+  async function dock({ near = null } = {}) {
     let p = [];
     try { p = await knownPins(); } catch (err) { log(`pins: ${err.message}`); }
     let w = [];
     try { w = parseWindows(await helper.call('windows')); } catch (err) { log(`windows: ${err.message}`); }
-    const list = buildDock(p, w, appNames);
+    const list = buildDock(p, w, appNames, near);
     items = new Map(list.map(i => [i.id, i]));
+    wins = new Map(w.map(x => [x.hwnd, x]));
     const out = [];
     for (const i of list) {
-      out.push({ id: i.id, name: i.name, pinned: i.pinned, running: i.running, front: i.front, count: i.windows.length, icon: await iconFor(i) });
+      out.push({ id: i.id, name: i.name, pinned: i.pinned, running: i.running, front: i.front, attention: i.attention, count: i.windows.length, icon: await iconFor(i) });
     }
     return out;
   }
+  // An app's windows, for previews: their number in the app, title and whether minimised
+  function windowsOf(id) {
+    const item = typeof id === 'string' ? items.get(id) : null;
+    if (!item) return [];
+    return item.windows.map((hwnd, index) => {
+      const w = wins.get(hwnd) || {};
+      return { index, hwnd, title: w.title || item.name, minimized: !!w.minimized };
+    });
+  }
 
   async function open(item) {
+    if (item.pin && item.pin.kind === 'exe') {
+      const err = await shell.openPath(item.pin.path);
+      return err ? { ok: false, error: err } : { ok: true, did: 'open' };
+    }
     if (item.pin && item.pin.kind === 'lnk') {
       const err = await shell.openPath(item.pin.path);
       return err ? { ok: false, error: err } : { ok: true, did: 'open' };
@@ -386,15 +477,69 @@ function createTaskbar({
     return { ok: true, did: 'open' };
   }
 
-  async function act(id, action = 'click') {
+  async function act(id, action = 'click', { index = null, near = null } = {}) {
     const item = typeof id === 'string' ? items.get(id) : null;
     if (!item) return { ok: false };
+    if (action === 'pin') {
+      if (item.pinned) return { ok: false };
+      const entry = item.aumid && APP_ID.test(item.aumid) ? { kind: 'app', aumid: item.aumid, name: item.name }
+        : /^[a-z]:\\.+\.exe$/i.test(item.exe || '') ? { kind: 'exe', path: item.exe, name: item.name } : null;
+      if (!entry) return { ok: false };
+      await savePins((await currentPins()).concat([entry]));
+      return { ok: true, did: 'pin' };
+    }
+    if (action === 'unpin') {
+      if (!item.pinned) return { ok: false };
+      const list = await currentPins();
+      list.splice(item.pinIndex, 1);
+      await savePins(list);
+      return { ok: true, did: 'unpin' };
+    }
+    if (action === 'closeAll') {
+      for (const hwnd of item.windows.slice().reverse()) await helper.call('close-window', { hwnd });
+      return item.windows.length ? { ok: true, did: 'close' } : { ok: false };
+    }
+    if (action === 'focus' || action === 'close') {
+      const hwnd = Number.isInteger(index) ? item.windows[index] : undefined;
+      if (!hwnd) return { ok: false };
+      const done = await helper.call(action === 'close' ? 'close-window' : 'focus', { hwnd });
+      return done ? { ok: true, did: action } : { ok: false, gone: true };
+    }
     if (action === 'new' || !item.windows.length) return open(item);
-    const front = item.front;
-    const hwnd = item.windows[0];
-    const done = await helper.call(front ? 'minimize' : 'focus', { hwnd });
-    if (!done) return { ok: false, gone: true };
-    return { ok: true, did: front ? 'minimize' : 'focus' };
+    if (action !== 'click') return { ok: false };
+    if (item.front) {
+      const fronts = item.windows.filter(h => (wins.get(h) || {}).front);
+      const done = await helper.call('minimize', { hwnd: fronts[0] || item.windows[0] });
+      return done ? { ok: true, did: 'minimize' } : { ok: false, gone: true };
+    }
+    // Several windows: the one on the screen you're using, otherwise the last one used
+    const hwnd = item.windows.find(h => inside(wins.get(h) || {}, near)) || item.windows[0];
+    const done = await helper.call('focus', { hwnd });
+    return done ? { ok: true, did: 'focus' } : { ok: false, gone: true };
+  }
+
+  // Apps that have just started wanting you: Windows flashes them (the taskbar would turn them
+  // orange). Each is reported once until it stops and starts again.
+  let readWindows = async () => helper.call('windows');
+  let flashing = new Set();
+  async function attention() {
+    let w = [];
+    try { w = parseWindows(await readWindows()); } catch (_) { return []; }
+    const now = new Set(w.filter(x => x.attention).map(x => x.hwnd));
+    const fresh = w.filter(x => x.attention && !flashing.has(x.hwnd));
+    flashing = now;
+    const out = [];
+    const seen = new Set();
+    for (const x of fresh) {
+      const key = lower(x.aumid || x.exe);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      // Named like the dock names it: a pin it belongs to, Windows' name for a Store app, or the program
+      const pin = (pins || []).find(p => windowFitsPin(p, x));
+      const name = pin ? pin.name : appNames.get(lower(x.aumid)) || base(x.exe).replace(/\.exe$/i, '') || x.title;
+      out.push({ name, icon: await iconFor({ pin, aumid: x.aumid, exe: x.exe }) });
+    }
+    return out;
   }
 
   async function key(name) {
@@ -403,7 +548,10 @@ function createTaskbar({
     return { ok: true };
   }
 
-  return { enable, disable, on: () => on, peek, dock, act, key };
+  return {
+    enable, disable, on: () => on, peek, tray, dock, act, key, windowsOf, move, resetPins, attention,
+    _clock: f => { clock = f; }, _windows: f => { readWindows = async () => f(); },
+  };
 }
 
-module.exports = { createTaskbar, parsePins, parseWindows, buildDock, GUARD_FILE, GUARD_TOKEN, GUARD_SCRIPT, KEYS };
+module.exports = { createTaskbar, parsePins, parseWindows, buildDock, GUARD_FILE, GUARD_TOKEN, GUARD_SCRIPT, KEYS, PINS_FILE };

@@ -352,3 +352,42 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .rnote { margin: 0; flex: none; line-height: 1.3; font-size: 11px; color: var(--soft); padding: 0 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rnote.bad { color: #ff8a8a; }
 .rnote.good { color: var(--ink); }
+
+/* ---------- The island as a full taskbar ---------- */
+.tile.tool svg { width: 21px; height: 21px; fill: none; stroke: var(--ink); stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.when { text-align: left; border-radius: 10px; padding: 2px 6px; margin-left: -6px; }
+.when:hover { background: var(--faint); }
+/* An app that wants you: an orange dot and a gentle pulse, like the taskbar turning it orange */
+.tile.attn { background: rgba(255, 150, 40, 0.16); }
+.tile.attn .dot { opacity: 1; width: 16px; background: #ff9a2e; }
+.tile.attn > img, .tile.attn > .letter { animation: attn 1.4s ease-in-out infinite; }
+@keyframes attn { 0%, 100% { transform: none; } 50% { transform: translateY(-2px) scale(1.06); } }
+@media (prefers-reduced-motion: reduce) { .tile.attn > img, .tile.attn > .letter { animation: none; } }
+/* Dragging a pin to a new place */
+.tile.dragging { opacity: 0.35; }
+.tile.drop-before { box-shadow: inset 3px 0 0 var(--accent); }
+.tile.drop-after { box-shadow: inset -3px 0 0 var(--accent); }
+
+/* Previews of an app's windows */
+.stage.dock.pv { --h: 262px; }
+.previews { display: none; gap: 10px; height: 118px; flex: none; overflow-x: auto; scrollbar-width: none; padding: 2px 2px 4px; }
+.previews::-webkit-scrollbar { display: none; }
+.stage.pv .previews { display: flex; }
+.pv-card { position: relative; flex: none; width: 168px; height: 112px; border-radius: 14px; background: var(--faint); display: flex; flex-direction: column; overflow: hidden; text-align: left; transition: background 140ms, transform 200ms var(--spring-pop); animation: note-in 360ms var(--spring-pop) both; animation-delay: calc(var(--i, 0) * 40ms); }
+.pv-card:hover { background: var(--chip); transform: translateY(-2px); }
+.pv-shot { flex: 1; min-height: 0; margin: 6px 6px 0; border-radius: 9px; background: #111 center / cover no-repeat; display: grid; place-items: center; font-size: 11px; color: var(--soft); }
+.pv-title { font-size: 11.5px; padding: 5px 30px 7px 9px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pv-close { position: absolute; right: 6px; bottom: 4px; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; opacity: 0; transition: opacity 120ms, background 120ms; }
+.pv-card:hover .pv-close { opacity: 1; }
+.pv-close:hover { background: #e5484d; }
+.pv-close svg { width: 10px; height: 10px; stroke: var(--ink); stroke-width: 2.4; stroke-linecap: round; fill: none; }
+
+/* The right-click menu: a row of choices under the apps */
+.stage.dock.mn { --h: 184px; }
+.dmenu { display: flex; align-items: center; gap: 6px; height: 44px; flex: none; padding: 0 2px; animation: note-in 300ms var(--spring-pop) both; }
+.dmenu[hidden], .previews[hidden] { display: none; }
+.dmenu .m-name { font-size: 12px; color: var(--soft); margin-right: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 160px; }
+.dmenu button { height: 34px; padding: 0 14px; border-radius: 17px; background: var(--faint); font-size: 12.5px; white-space: nowrap; transition: background 120ms; }
+.dmenu button:hover { background: var(--chip); }
+.dmenu button.danger:hover { background: rgba(229, 72, 77, 0.3); }
+.calm .pv-card, .calm .dmenu { animation: none; }

@@ -82,10 +82,11 @@ function fakeIsland() {
     stop: async () => { islandLog.push('stop'); },
     drop: () => { islandLog.push('drop'); },
     refresh: () => { islandLog.push('refresh'); },
-    hit: rect => { islandLog.push(['hit', rect]); },
+    hit: (rect, sender) => { islandLog.push(['hit', rect].concat(sender && sender.n ? [sender.n] : [])); },
+    screenOf: sender => (sender && sender.screen) || null,
     popup: (kind, data) => { islandLog.push(['popup', kind, data]); },
     tell: data => { islandLog.push(['tell', data]); },
-    typing: on => { islandLog.push(['typing', on]); return true; },
+    typing: (on, sender) => { islandLog.push(['typing', on].concat(sender && sender.n ? [sender.n] : [])); return true; },
     state: () => ({ shown: true, hidden: false, bounds: null, screenId: '1' }),
   };
 }
@@ -604,11 +605,17 @@ function fakeTaskbar({ restoreFails = false } = {}) {
     disable: async () => { tbLog.push('disable'); if (restoreFails) return false; on = false; return true; },
     on: () => on,
     peek: async ms => { tbLog.push(['peek', ms]); return true; },
-    dock: async () => { tbLog.push('dock'); return [{ id: 'p0', name: 'Discord', pinned: true, running: false, front: false, count: 0 }]; },
-    act: async (id, action) => { tbLog.push(['act', id, action]); return { ok: true, did: 'open' }; },
+    dock: async opts => { tbLog.push('dock'); tbLog.push(['near', opts && opts.near]); return [{ id: 'p0', name: 'Discord', pinned: true, running: false, front: false, count: 0 }]; },
+    act: async (id, action, opts) => { tbLog.push(['act', id, action].concat(opts && opts.index != null ? [opts.index] : [])); return { ok: true, did: 'open' }; },
     key: async name => { tbLog.push(['key', name]); return { ok: true }; },
+    tray: async () => { tbLog.push('tray'); return true; },
+    move: async (id, to) => { tbLog.push(['move', id, to]); return { ok: true }; },
+    resetPins: async () => { tbLog.push('reset'); return { ok: true }; },
+    windowsOf: id => (id === 'p1' ? [{ index: 0, hwnd: 301, title: 'Downloads', minimized: false }, { index: 1, hwnd: 302, title: 'Pictures', minimized: true }] : []),
+    attention: async () => (attentionQueue.length ? [attentionQueue.shift()] : []),
   };
 }
+let attentionQueue = [];
 
 test('the taskbar switch turns the island on and hides the taskbar; island off brings it back', async () => {
   tbLog = [];
@@ -855,4 +862,91 @@ test('replies Gel refuses: not Discord, an unknown number, nothing to send, or a
   assert.equal(named('discord-reply').at(-1).args.query, '@Sam', "the page can't choose where it goes");
   assert.notEqual(named('discord-reply').at(-1).args.back, 1234);
   assert.equal(named('discord-reply').length, before + 1);
+});
+
+// ---------- The island as a full taskbar ----------
+const fakeCapturer = {
+  asked: [],
+  async getSources(opts) {
+    this.asked.push(opts);
+    return [
+      { id: 'window:301:0', thumbnail: { isEmpty: () => false, toDataURL: () => 'data:image/png;base64,AAA' } },
+      { id: 'window:302:0', thumbnail: { isEmpty: () => true, toDataURL: () => '' } },
+      { id: 'window:999:0', thumbnail: { isEmpty: () => false, toDataURL: () => 'data:image/png;base64,ZZZ' } },
+    ];
+  },
+};
+
+test("previews: each of an app's windows with a picture of it, and never a window's handle", async () => {
+  tbLog = [];
+  register({ taskbar: fakeTaskbar(), desktopCapturer: fakeCapturer });
+  await call('island:settings', { action: 'set', patch: { taskbar: true } });
+  const r = await call('island:previews', { id: 'p1' });
+  assert.deepEqual(r, { ok: true, windows: [
+    { index: 0, title: 'Downloads', minimized: false, thumb: 'data:image/png;base64,AAA' },
+    { index: 1, title: 'Pictures', minimized: true, thumb: '' },
+  ] });
+  assert.deepEqual(fakeCapturer.asked.at(-1).types, ['window']);
+  assert.deepEqual(await call('island:previews', { id: 'C:\\evil' }), { ok: false, windows: [] });
+});
+
+test('the dock actions: a window by its number, close, close all, pin, unpin, move, the tray', async () => {
+  tbLog = [];
+  register({ taskbar: fakeTaskbar() });
+  await call('island:settings', { action: 'set', patch: { taskbar: true } });
+  await call('island:app', { id: 'p1', action: 'focus', index: 1 });
+  await call('island:app', { id: 'p1', action: 'close', index: 0 });
+  await call('island:app', { id: 'p1', action: 'closeAll' });
+  await call('island:app', { id: 'w44', action: 'pin' });
+  await call('island:app', { id: 'p0', action: 'unpin' });
+  assert.deepEqual(tbLog.filter(x => x[0] === 'act'), [['act', 'p1', 'focus', 1], ['act', 'p1', 'close', 0], ['act', 'p1', 'closeAll'], ['act', 'w44', 'pin'], ['act', 'p0', 'unpin']]);
+  for (const bad of [{ id: 'p1', action: 'focus', index: -1 }, { id: 'p1', action: 'focus', index: 1.5 }, { id: 'p1', action: 'close', index: 'x' }, { id: 'p1', action: 'focus' }, { id: 'p1', action: 'format' }]) {
+    assert.deepEqual(await call('island:app', bad), { ok: false }, JSON.stringify(bad));
+  }
+  assert.deepEqual(await call('island:move', { id: 'p2', to: 0 }), { ok: true });
+  assert.deepEqual(await call('island:move', { id: 'p2', to: 'top' }), { ok: false });
+  await call('island:tray');
+  await call('island:key', { name: 'search' });
+  await call('island:key', { name: 'taskview' });
+  assert.deepEqual(tbLog.filter(x => x[0] === 'move' || x === 'tray' || x[0] === 'key'), [['move', 'p2', 0], 'tray', ['key', 'search'], ['key', 'taskview']]);
+});
+
+test('Use my Windows pins again, from the Island tab', async () => {
+  tbLog = [];
+  register({ taskbar: fakeTaskbar() });
+  await call('island:settings', { action: 'set', patch: { taskbar: true } });
+  assert.deepEqual(await call('island:pins-reset'), { ok: true });
+  assert.ok(tbLog.includes('reset'));
+});
+
+test("an app that wants attention pops up on the island while it's the taskbar", async () => {
+  tbLog = [];
+  attentionQueue = [{ name: 'Discord', icon: 'data:image/png;base64,D' }];
+  const timers = [];
+  register({ taskbar: fakeTaskbar(), setTimer: (fn, ms) => { const t = { fn, ms, live: true }; timers.push(t); return t; }, clearTimer: t => { if (t) t.live = false; } });
+  await call('island:settings', { action: 'set', patch: { taskbar: true } });
+  islandLog = [];
+  const t = timers.filter(x => x.live && x.ms === 2000).at(-1);
+  assert.ok(t, 'it looks every 2 seconds');
+  t.live = false;
+  await t.fn();
+  assert.deepEqual(islandLog.filter(x => x[0] === 'tell').map(x => x[1].attention), [{ name: 'Discord', icon: 'data:image/png;base64,D' }]);
+  await call('island:settings', { action: 'set', patch: { taskbar: false } });
+  assert.equal(timers.filter(x => x.live && x.ms === 2000).length, 0, 'and stops when the island is not the taskbar');
+});
+
+test("each island's dock lists its own screen's windows first, and a reply's keyboard goes to the island it's typed on", async () => {
+  tbLog = [];
+  islandLog = [];
+  const second = { x: 1920, y: 0, width: 1366, height: 768 };
+  register({ taskbar: fakeTaskbar(), island: fakeIsland(), screen: { dipToScreenRect: (_w, r) => Object.assign({ px: true }, r), getAllDisplays: () => [], getPrimaryDisplay: () => ({ id: 1 }) } });
+  await call('island:settings', { action: 'set', patch: { on: true, taskbar: true } });
+  await handlers['island:dock']({ sender: { n: 2, screen: second } });
+  assert.deepEqual(tbLog.filter(x => x[0] === 'near').at(-1), ['near', Object.assign({ px: true }, second)], "in Windows' pixels");
+  await handlers['island:app']({ sender: { n: 2, screen: second } }, { id: 'p1', action: 'click' });
+  handlers['island:hit']({ sender: { n: 2 } }, { x: 1, y: 2, width: 3, height: 4 });
+  assert.deepEqual(islandLog.filter(x => x[0] === 'hit').at(-1), ['hit', { x: 1, y: 2, width: 3, height: 4 }, 2]);
+  await handlers['island:typing']({ sender: { n: 2 } }, { on: true });
+  await handlers['island:typing']({ sender: { n: 2 } }, { on: false });
+  assert.deepEqual(islandLog.filter(x => x[0] === 'typing'), [['typing', true, 2], ['typing', false, 2]]);
 });

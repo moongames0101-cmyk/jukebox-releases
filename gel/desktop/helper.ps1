@@ -561,6 +561,8 @@ public static class GelBar {
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool QueryFullProcessImageName(IntPtr h, int flags, StringBuilder s, ref int n);
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern int GetApplicationUserModelId(IntPtr h, ref int len, StringBuilder s);
   [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
 
   static System.Threading.Timer keeper;
   static readonly object gate = new object();
@@ -628,10 +630,19 @@ public static class GelBar {
         if (core != IntPtr.Zero) { uint cp; GetWindowThreadProcessId(core, out cp); if (cp != 0) pid = cp; }
       }
       string exe, aumid; ProcInfo(pid, out exe, out aumid);
-      lines.Add(h.ToInt64() + "\t" + Clean(tb.ToString()) + "\t" + Clean(exe) + "\t" + Clean(aumid) + "\t" + (IsIconic(h) ? "1" : "0") + "\t" + (h == front ? "1" : "0"));
+      RECT r; GetWindowRect(h, out r);
+      bool wants = h != front && GelHook.Flashing(h.ToInt64());
+      lines.Add(h.ToInt64() + "\t" + Clean(tb.ToString()) + "\t" + Clean(exe) + "\t" + Clean(aumid) + "\t" + (IsIconic(h) ? "1" : "0") + "\t" + (h == front ? "1" : "0")
+        + "\t" + (wants ? "1" : "0") + "\t" + ((r.L + r.R) / 2) + "," + ((r.T + r.B) / 2));
       return true;
     }, IntPtr.Zero);
     return string.Join("\n", lines.ToArray());
+  }
+  // Asks an app window to close, as its own close button would (it can still ask to save)
+  public static bool Close(long hwnd) {
+    var h = new IntPtr(hwnd);
+    if (!IsWindow(h) || !IsWindowVisible(h)) return false;
+    return PostMessage(h, 0x0010, IntPtr.Zero, IntPtr.Zero);
   }
   public static bool Focus(long hwnd) {
     var h = new IntPtr(hwnd);
@@ -657,8 +668,61 @@ public static class GelBar {
     Key(0x5B, true);
   }
 }
+// Which windows want attention: Windows tells the taskbar (and any other "shell hook" window)
+// when an app flashes for you, and when that window is used again
+public static class GelHook {
+  delegate IntPtr WndProcD(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct WNDCLASS { public uint style; public WndProcD lpfnWndProc; public int cbClsExtra, cbWndExtra; public IntPtr hInstance, hIcon, hCursor, hbrBackground; public string lpszMenuName, lpszClassName; }
+  [StructLayout(LayoutKind.Sequential)] struct MSG { public IntPtr hwnd; public uint message; public IntPtr wParam, lParam; public uint time; public int x, y; }
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern ushort RegisterClass(ref WNDCLASS c);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateWindowEx(int ex, string cls, string name, int style, int x, int y, int w, int h, IntPtr parent, IntPtr menu, IntPtr inst, IntPtr param);
+  [DllImport("user32.dll")] static extern IntPtr DefWindowProc(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] static extern int GetMessage(out MSG m, IntPtr h, uint a, uint b);
+  [DllImport("user32.dll")] static extern bool TranslateMessage(ref MSG m);
+  [DllImport("user32.dll")] static extern IntPtr DispatchMessage(ref MSG m);
+  [DllImport("user32.dll")] static extern bool RegisterShellHookWindow(IntPtr h);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern uint RegisterWindowMessage(string s);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandle(string n);
+  static WndProcD proc;
+  static uint shellMsg;
+  static bool started;
+  static readonly Dictionary<long, bool> flashing = new Dictionary<long, bool>();
+  public static bool Registered;
+  public static void Start() {
+    if (started) return;
+    started = true;
+    var t = new System.Threading.Thread(() => {
+      proc = Proc;
+      var wc = new WNDCLASS();
+      wc.lpfnWndProc = proc;
+      wc.hInstance = GetModuleHandle(null);
+      wc.lpszClassName = "GelShellHook";
+      RegisterClass(ref wc);
+      shellMsg = RegisterWindowMessage("SHELLHOOK");
+      // A hidden top-level window: Windows only sends these to top-level windows
+      IntPtr h = CreateWindowEx(0x80, "GelShellHook", "Gel", 0, 0, 0, 0, 0, IntPtr.Zero, IntPtr.Zero, wc.hInstance, IntPtr.Zero);
+      Registered = h != IntPtr.Zero && RegisterShellHookWindow(h);
+      MSG m;
+      while (GetMessage(out m, IntPtr.Zero, 0, 0) > 0) { TranslateMessage(ref m); DispatchMessage(ref m); }
+    });
+    t.IsBackground = true;
+    t.Start();
+  }
+  static IntPtr Proc(IntPtr h, uint m, IntPtr w, IntPtr l) {
+    if (shellMsg != 0 && m == shellMsg) {
+      long code = w.ToInt64(), hwnd = l.ToInt64();
+      lock (flashing) {
+        if (code == 0x8006) flashing[hwnd] = true;
+        else if (code == 4 || code == 0x8004 || code == 2) flashing.Remove(hwnd);
+      }
+    }
+    return DefWindowProc(h, m, w, l);
+  }
+  public static bool Flashing(long hwnd) { lock (flashing) return flashing.ContainsKey(hwnd); }
+}
 '@
   $script:BarReady = $true
+  [GelHook]::Start()
 }
 
 function Get-BarState {
@@ -783,10 +847,18 @@ function Invoke-Gel([string]$cmd, $a) {
     'app-logo' { return (Get-AppLogo ([string]$a.aumid)) }
     'windows' { Initialize-Bar; return [GelBar]::Windows() }
     'focus' { Initialize-Bar; return [GelBar]::Focus([long]$a.hwnd) }
+    'close-window' {
+      # Only a window in Gel's own list of app windows (the dock's), never anything else
+      Initialize-Bar
+      $hwnd = [long]$a.hwnd
+      $listed = @([GelBar]::Windows() -split "`n" | Where-Object { $_.StartsWith("$hwnd`t") })
+      if (-not $listed.Count) { return $false }
+      return [GelBar]::Close($hwnd)
+    }
     'minimize' { Initialize-Bar; return [GelBar]::Minimize([long]$a.hwnd) }
     'keys' {
       Initialize-Bar
-      $letters = @{ start = 0; quick = 0x41; notifications = 0x4E; desktop = 0x44 }
+      $letters = @{ start = 0; quick = 0x41; notifications = 0x4E; desktop = 0x44; search = 0x53; taskview = 0x09; tray = 0x42; taskbar = 0x54 }
       $name = [string]$a.name
       if (-not $letters.ContainsKey($name)) { throw "Unknown keys $name" }
       [GelBar]::Win([byte]$letters[$name])
