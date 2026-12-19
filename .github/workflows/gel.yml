@@ -127,6 +127,10 @@ jobs:
       - name: Check the island taskbar hides the taskbar and always gives it back
         run: node test/windows/taskbar-check.js
 
+      # The watchdog: Gel frozen or crashed on purpose comes back by itself; Gel ended on purpose doesn't.
+      - name: Check the watchdog brings a frozen or crashed Gel back
+        run: node test/windows/watchdog-check.js
+
       # The island as a full taskbar: apps that want attention, closing windows (and nothing else),
       # the Tray button, and window previews.
       - name: Check the island dock with Windows itself
@@ -153,6 +157,12 @@ jobs:
           grep -q "version: 1.3.${{ github.run_number }}" dist/latest.yml
           grep -q "Gel-Setup.exe" dist/latest.yml
           cat dist/latest.yml
+          # Early updates: the same installer under its own name, and beta.yml pointing at it
+          # (latest.yml, for everyone, follows a day later: gel-promote.yml)
+          cp dist/Gel-Setup.exe "dist/Gel-Setup-1.3.${{ github.run_number }}.exe"
+          sed 's/Gel-Setup\.exe/Gel-Setup-1.3.${{ github.run_number }}.exe/g' dist/latest.yml > dist/beta.yml
+          grep -q "path: Gel-Setup-1.3.${{ github.run_number }}.exe" dist/beta.yml
+          cat dist/beta.yml
 
       - name: Check an update gets past programs holding Gel's files
         shell: pwsh
@@ -213,6 +223,7 @@ jobs:
           else
             gh release edit gel --title "$TITLE" --notes "$NOTES"
           fi
-          # The installer goes up first, then latest.yml, so Gel never sees a new version before its file is there.
-          gh release upload gel dist/Gel-Setup.exe --clobber
-          gh release upload gel dist/latest.yml --clobber
+          # The installer goes up first, then beta.yml, so Gel never sees a new version before its file is there.
+          # Early PCs read beta.yml now; gel-promote.yml gives everyone else latest.yml (and Gel-Setup.exe) a day later.
+          gh release upload gel "dist/Gel-Setup-1.3.${{ github.run_number }}.exe" --clobber
+          gh release upload gel dist/beta.yml --clobber

@@ -972,6 +972,18 @@
     if (u.state === 'ready' && !wasReady) toast(`Gel ${u.version} is ready. Click Restart to update at the top.`);
   });
   api.updateState().then(renderUpdate).catch(() => {});
+  // Getting updates a day early (the build publishes them for early PCs first)
+  if (api.updatePrefs) {
+    api.updatePrefs().then(p => {
+      $('#earlyRow').hidden = !p.canUpdate;
+      $('#updateEarly').checked = !!p.early;
+    }).catch(() => {});
+    $('#updateEarly').addEventListener('change', async e => {
+      const p = await api.updatePrefs({ early: e.target.checked });
+      e.target.checked = !!p.early;
+      toast(p.early ? "You'll get new versions a day before everyone else." : "You'll get new versions with everyone else.");
+    });
+  }
 
   // ---------- Render everything ----------
   function renderAll() {

@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld('gelApi', {
   updateState: () => ipcRenderer.invoke('gel:update-state'),
   checkUpdates: () => ipcRenderer.invoke('gel:update-check'),
   installUpdate: () => ipcRenderer.invoke('gel:update-install'),
+  updatePrefs: patch => ipcRenderer.invoke('gel:update-prefs', patch || {}),
   onUpdate: cb => {
     const handler = (_e, msg) => cb(msg);
     ipcRenderer.on('gel:update', handler);

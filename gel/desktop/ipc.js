@@ -1086,7 +1086,12 @@ function registerDesktop({
   // ---------- Starting up and shutting down ----------
 
   // Brings the animated wallpaper back when Gel starts (after a restart, or when you open Gel again).
-  function start() {
+  // Safe mode (see guardian.js): Gel starts without the island and the animated wallpaper, which
+  // are what runs all the time; everything else works as usual
+  let safeMode = false;
+  function start({ safe = false } = {}) {
+    safeMode = !!safe;
+    if (safeMode) { log('starting in safe mode: no island or animated wallpaper'); return false; }
     if (islandSettings.on && isWin) {
       const isl = getIsland();
       const up = isl ? isl.start().catch(err => log(`the island didn't start: ${err.message}`)) : Promise.resolve();
@@ -1139,7 +1144,9 @@ function registerDesktop({
     start,
     beforeQuit,
     shutdown,
-    keepsRunning: () => liveState().on || islandSettings.on,
+    keepsRunning: () => !safeMode && (liveState().on || islandSettings.on),
+    safeMode: () => safeMode,
+    dataDir,
     liveState,
     log,
     islandOn: () => islandSettings.on,

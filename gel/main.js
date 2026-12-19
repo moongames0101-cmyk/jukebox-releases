@@ -7,6 +7,8 @@ const { autoUpdater } = require('electron-updater');
 const { registerRoblox } = require('./roblox/ipc');
 const { registerYoutube } = require('./youtube/ipc');
 const { registerDesktop, BACKGROUND_ARG } = require('./desktop/ipc');
+const { createGuardian } = require('./desktop/guardian');
+const U = require('./desktop/updates');
 
 const THEME_FOLDER = 'Gel';
 // Spicetify's own add-ons that Gel can switch on and off
@@ -420,6 +422,46 @@ if (process.platform === 'win32') {
   }, 1000).unref();
 }
 
+// Anything that goes wrong in Gel's main process is noted, instead of a box that stops everything
+process.on('uncaughtException', err => { try { desktop.log(`unexpected error: ${err && err.stack ? err.stack.split('\n').slice(0, 3).join(' | ') : err}`); } catch (_) { /* nothing more to do */ } });
+process.on('unhandledRejection', err => { try { desktop.log(`unexpected error (async): ${err && err.message ? err.message : err}`); } catch (_) { /* nothing more to do */ } });
+
+// ---------- Keeping Gel running smoothly (desktop/guardian.js) ----------
+// The watchdog restarts Gel if it freezes or crashes; the run record decides on safe mode and on
+// going back to the version before when an update keeps going wrong on this PC.
+const INSTALLERS_DIR = path.join(app.getPath('userData'), 'installers');
+const keptInstaller = v => U.keptInstaller(INSTALLERS_DIR, v);
+const updatePrefsStore = U.createUpdatePrefs(path.join(app.getPath('userData'), 'updates.json'));
+function updatePrefs() { return updatePrefsStore.get(); }
+function saveUpdatePrefs(p) { return updatePrefsStore.set(p); }
+const WATCHDOG_WANTED = IS_WIN && (app.isPackaged || process.argv.includes('--gel-watchdog'))
+  && !process.argv.includes('--gel-desktop-selftest') && !process.argv.includes('--gel-quit-check');
+const guardian = IS_WIN ? createGuardian({
+  dataDir: desktop.dataDir, spawn, log: line => desktop.log(line), version: app.getVersion(),
+  exe: process.execPath, appArg: app.isPackaged ? '' : app.getAppPath(), installerFor: keptInstaller,
+}) : null;
+let startedAs = { safe: false, why: '', recovered: null, goBack: null };
+
+// Going back to the version before: its installer (kept when it was downloaded) runs on its own
+// and starts Gel again; the version that went wrong isn't downloaded again.
+function goBack(plan) {
+  desktop.log(`going back from ${plan.from} to ${plan.to}: ${plan.from} kept going wrong on this PC`);
+  try { saveUpdatePrefs(Object.assign(updatePrefs(), { skip: plan.from })); } catch (_) { /* best effort */ }
+  try {
+    const child = spawn(plan.installer, ['/S', '--force-run'], { detached: true, stdio: 'ignore', windowsHide: true });
+    child.on('error', err => desktop.log(`going back didn't start: ${err.message}`));
+    child.unref();
+  } catch (err) { desktop.log(`going back didn't start: ${err.message}`); return false; }
+  if (guardian) guardian.goingBack();
+  setTimeout(() => app.quit(), 1500);
+  return true;
+}
+
+// Used by the Windows build check only (test/windows/watchdog-check.js): Gel freezes or crashes
+// on purpose, so the check can see the watchdog bring it back
+if (process.argv.includes('--gel-freeze-test')) setTimeout(() => { desktop.log('freezing on purpose (check)'); const end = Date.now() + 10 * 60 * 1000; while (Date.now() < end) { /* frozen */ } }, 25000);
+if (process.argv.includes('--gel-crash-test')) setTimeout(() => { desktop.log('crashing on purpose (check)'); process.crash(); }, 20000);
+
 // Ctrl+Alt+G opens the island, while it's on (and the shortcut is wanted)
 const ISLAND_SHORTCUT = 'Control+Alt+G';
 let islandShortcut = false;
@@ -449,15 +491,31 @@ function checkForUpdates() {
   return autoUpdater.checkForUpdates().catch(err => sendUpdate({ state: 'error', message: String(err && err.message || err).split('\n')[0] }));
 }
 
+// Early updates read beta.yml (published by every build), everyone else latest.yml (the same
+// build a day later). Never a lower version than the one running.
+function applyChannel() {
+  autoUpdater.channel = U.channelFor(updatePrefs());
+  autoUpdater.allowDowngrade = false;
+}
+
 function setupUpdates() {
   if (!canUpdate()) return;
-  autoUpdater.autoDownload = true;
+  autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = true;
+  applyChannel();
   autoUpdater.on('checking-for-update', () => { if (updateState.state !== 'downloading' && updateState.state !== 'ready') sendUpdate({ state: 'checking', message: '' }); });
-  autoUpdater.on('update-available', info => sendUpdate({ state: 'downloading', version: info.version, percent: 0 }));
+  autoUpdater.on('update-available', info => {
+    // A version that went wrong on this PC (Gel went back from it) isn't downloaded again
+    if (!U.shouldDownload(info.version, updatePrefs())) { desktop.log(`update ${info.version} skipped: it went wrong on this PC`); sendUpdate({ state: 'current' }); return; }
+    sendUpdate({ state: 'downloading', version: info.version, percent: 0 });
+    autoUpdater.downloadUpdate().catch(err => sendUpdate({ state: 'error', message: String(err && err.message || err).split('\n')[0] }));
+  });
   autoUpdater.on('download-progress', p => sendUpdate({ state: 'downloading', percent: Math.round(p.percent || 0) }));
   autoUpdater.on('update-not-available', () => sendUpdate({ state: 'current' }));
   autoUpdater.on('update-downloaded', info => {
+    // Kept so Gel can go back to it if the version after it goes wrong on this PC
+    const kept = U.keepInstaller({ dir: INSTALLERS_DIR, downloaded: info.downloadedFile, version: info.version, current: app.getVersion() });
+    desktop.log(`update ${info.version} downloaded${kept ? ' (installer kept for going back)' : ''}`);
     sendUpdate({ state: 'ready', version: info.version });
     desktop.islandPopup('update', { version: info.version });
   });
@@ -478,6 +536,16 @@ function installUpdate() {
   return { ok: true };
 }
 ipcMain.handle('gel:update-install', () => installUpdate());
+// "Get updates a day early"
+ipcMain.handle('gel:update-prefs', (_e, req) => {
+  const r = req && typeof req === 'object' ? req : {};
+  if (typeof r.early === 'boolean') {
+    saveUpdatePrefs({ early: r.early });
+    if (canUpdate()) { applyChannel(); checkForUpdates(); }
+    desktop.log(`early updates ${r.early ? 'on' : 'off'}`);
+  }
+  return { early: updatePrefs().early, canUpdate: canUpdate() };
+});
 
 // ---------- Window ----------
 
@@ -537,10 +605,16 @@ app.whenReady().then(() => {
     require('./desktop/selftest').selftest({ app, BrowserWindow, screen, appDir: __dirname });
     return;
   }
-  const liveOn = desktop.start();
-  if (BACKGROUND && !liveOn && !desktop.islandOn()) { app.quit(); return; }
-  syncIslandShortcut(desktop.islandSettings());
-  if (!BACKGROUND) createWindow();
+  if (guardian) startedAs = guardian.begin(process.argv);
+  if (startedAs.goBack && goBack(startedAs.goBack)) return;
+  const liveOn = desktop.start({ safe: startedAs.safe });
+  // Safe mode shows Gel's window, so you know why the island and the wallpaper are off; so does a
+  // Gel the watchdog started again when there's nothing else of Gel's to show
+  const showWindow = !BACKGROUND || startedAs.safe || (startedAs.recovered && !liveOn && !desktop.islandOn());
+  if (BACKGROUND && !showWindow && !liveOn && !desktop.islandOn()) { app.quit(); return; }
+  if (guardian && WATCHDOG_WANTED) guardian.startWatching();
+  if (!startedAs.safe) syncIslandShortcut(desktop.islandSettings());
+  if (showWindow) createWindow();
   setupUpdates();
   roblox.startWatching();
   youtube.refresh();
@@ -604,6 +678,7 @@ let desktopCleaned = false;
 let quitWatchdog = null;
 app.on('before-quit', () => {
   quitNote('before-quit');
+  if (guardian) { try { guardian.cleanQuit(); } catch (_) { /* quitting anyway */ } }
   desktop.beforeQuit();
   if (!quitWatchdog) quitWatchdog = setTimeout(() => { quitNote('forced'); app.exit(0); }, 10000);
 });

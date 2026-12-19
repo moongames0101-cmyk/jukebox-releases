@@ -1,0 +1,59 @@
+name: Gel (updates for everyone)
+
+# Every Gel build goes to PCs with "Get updates a day early" first (beta.yml). Once a build has
+# been out that way for a day, this gives it to everyone else: latest.yml and Gel-Setup.exe.
+# To hold a build back, upload a file called hold.txt to the gel release; delete it to carry on.
+# Run it by hand with "now" to pass the current early build on straight away.
+
+on:
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+    inputs:
+      now:
+        description: Give the current early update to everyone now
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: gel-promote
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pass the early update on to everyone after a day
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          NOW: ${{ inputs.now }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          if ! gh release download gel -R "$REPO" -p beta.yml -O beta.yml --clobber; then echo "No early update yet."; exit 0; fi
+          gh release download gel -R "$REPO" -p latest.yml -O latest.yml --clobber || : > latest.yml
+          beta=$(sed -n 's/^version: //p' beta.yml)
+          current=$(sed -n 's/^version: //p' latest.yml)
+          echo "early: $beta, everyone: ${current:-none}"
+          if [ "$beta" = "$current" ]; then echo "Everyone already has $beta."; exit 0; fi
+          assets=$(gh release view gel -R "$REPO" --json assets -q '.assets[].name')
+          if echo "$assets" | grep -qx 'hold.txt'; then echo "::notice title=Gel updates::$beta is held back (hold.txt is on the release)."; exit 0; fi
+          released=$(sed -n "s/^releaseDate: '\(.*\)'$/\1/p" beta.yml)
+          age=$(( $(date -u +%s) - $(date -u -d "$released" +%s) ))
+          if [ "$NOW" != "true" ] && [ "$age" -lt 86400 ]; then echo "$beta has been out for $((age / 3600))h; everyone gets it after 24h."; exit 0; fi
+          file=$(sed -n 's/^path: //p' beta.yml)
+          echo "$assets" | grep -qx "$file" || { echo "::error title=Gel updates::$file is missing from the release"; exit 1; }
+          # The installer first, then latest.yml, so no Gel sees the new version before its file is there
+          gh release download gel -R "$REPO" -p "$file" -O Gel-Setup.exe --clobber
+          gh release upload gel -R "$REPO" Gel-Setup.exe --clobber
+          cp beta.yml latest.yml
+          gh release upload gel -R "$REPO" latest.yml --clobber
+          echo "::notice title=Gel updates::Everyone now gets Gel $beta."
+          # Older installers go, keeping the newest four (going back uses the copy kept on each PC)
+          gh release view gel -R "$REPO" --json assets -q '.assets[].name' | grep -E '^Gel-Setup-[0-9]+\.[0-9]+\.[0-9]+\.exe$' | sort -V | head -n -4 | while read -r old; do
+            [ "$old" = "$file" ] || gh release delete-asset gel "$old" -R "$REPO" -y
+          done
