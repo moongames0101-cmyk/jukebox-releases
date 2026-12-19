@@ -1161,8 +1161,60 @@ function registerDesktop({
     if (tray) { try { tray.destroy(); } catch (_) { /* gone */ } tray = null; }
   }
 
+  // ---------- Gel's health (Desktop > Setup) ----------
+  // How Gel's parts are doing, and the latest problems from its log
+  const PROBLEM = /stuck|stopped|too busy|unexpected|watchdog|not responding|stopped answering|didn't|couldn't|could not|failed|safe mode|going back|gave up/i;
+  function recentProblems(max = 8) {
+    const out = [];
+    for (const f of ['gel.log', 'gel.log.old']) {
+      let text = '';
+      try {
+        const file = path.join(dataDir, f);
+        const size = fs.statSync(file).size;
+        const fd = fs.openSync(file, 'r');
+        const len = Math.min(size, 64 * 1024);
+        const buf = Buffer.alloc(len);
+        fs.readSync(fd, buf, 0, len, size - len);
+        fs.closeSync(fd);
+        text = buf.toString('utf8');
+      } catch (_) { continue; }
+      const lines = text.split(/\r?\n/).reverse();
+      for (const l of lines) {
+        const m = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}\.\d{3}) (.+)$/.exec(l);
+        if (!m || !PROBLEM.test(m[3])) continue;
+        out.push({ at: `${m[1]}T${m[2]}Z`, text: m[3].slice(0, 300) });
+        if (out.length >= max) return out;
+      }
+    }
+    return out;
+  }
+  function health() {
+    const ls = liveState();
+    return {
+      helpers: helper && helper.status ? helper.status() : null,
+      news: !!(helper && helper.watching && helper.watching()),
+      islands: island && island.count ? island.count() : 0,
+      islandOn: !!islandSettings.on,
+      taskbar: taskbarOn(),
+      wallpaper: !!(ls.on && ls.running),
+      safe: safeMode,
+      problems: recentProblems(),
+    };
+  }
+  // Fix it: fresh helpers, fresh islands (the taskbar check hides Windows' taskbar again by itself)
+  async function fixIt() {
+    log('Fix it: starting the helpers and the islands afresh');
+    if (helper && helper.restart) helper.restart('Fix it');
+    if (island && islandSettings.on && !safeMode) {
+      try { island.drop(); await island.start(); } catch (err) { log(`Fix it: the island: ${err.message}`); }
+    }
+    return health();
+  }
+
   return {
     start,
+    health,
+    fixIt,
     beforeQuit,
     shutdown,
     keepsRunning: () => !safeMode && (liveState().on || islandSettings.on),

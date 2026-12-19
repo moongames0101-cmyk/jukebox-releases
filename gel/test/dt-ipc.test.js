@@ -1012,3 +1012,40 @@ test('news from Windows: an app wanting you pops up at once, and an open dock he
   news.emit('windows-changed', {});
   assert.ok(islandLog.some(x => x[0] === 'tell' && x[1].dockChanged === true));
 });
+
+test("Gel's health: how its parts are doing, the latest problems from its log, and Fix it", async () => {
+  islandLog = [];
+  const restarted = [];
+  const helperStatus = { quick: { running: true, restarts: 1, lastTrouble: { at: 1, what: 'stuck on windows' }, pending: 0, since: 5 }, slow: { running: false, restarts: 0, lastTrouble: null, pending: 0, since: 0 } };
+  const h = { call: async () => ({}), status: () => helperStatus, restart: why => restarted.push(why), watching: () => true, startWatching: async () => true };
+  const isl = Object.assign(fakeIsland(), { count: () => 2 });
+  register({ helper: h, island: isl, taskbar: fakeTaskbar() });
+  await call('island:settings', { action: 'set', patch: { on: true } });
+  const logFile = path.join(userData, 'desktop', 'gel.log');
+  fs.mkdirSync(path.dirname(logFile), { recursive: true });
+  fs.writeFileSync(logFile, [
+    '2026-12-19 10:00:00.000 Gel 1.3.61 started',
+    '2026-12-19 10:01:00.000 helper (quick) stuck on windows for 30s; starting a new one',
+    '2026-12-19 10:02:00.000 pins: read 9 pins',
+    '2026-12-19 10:03:00.000 watchdog: Gel stopped responding for 22s; closing it and starting it again',
+    '2026-12-19 10:04:00.000 Gel was too busy to respond for 4.1s',
+    '',
+  ].join('\n'));
+  const r = desktop.health();
+  assert.deepEqual(r.helpers, helperStatus);
+  assert.equal(r.news, true);
+  assert.equal(r.islands, 2);
+  assert.equal(r.islandOn, true);
+  assert.equal(r.safe, false);
+  assert.deepEqual(r.problems.map(p => p.text), [
+    'Gel was too busy to respond for 4.1s',
+    'watchdog: Gel stopped responding for 22s; closing it and starting it again',
+    'helper (quick) stuck on windows for 30s; starting a new one',
+  ], 'newest first, problems only');
+  assert.equal(r.problems[0].at, '2026-12-19T10:04:00.000Z');
+  islandLog = [];
+  const after = await desktop.fixIt();
+  assert.deepEqual(restarted, ['Fix it']);
+  assert.deepEqual(islandLog.filter(x => x === 'drop' || x === 'start'), ['drop', 'start'], 'the islands are put up afresh');
+  assert.equal(after.islands, 2);
+});

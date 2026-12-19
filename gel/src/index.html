@@ -668,6 +668,22 @@
             <button class="btn ghost" data-dt-settings="background">Windows background settings</button>
             <button class="btn ghost" data-dt-settings="colours">Windows colour settings</button>
           </div>
+          <div class="about health" id="health">
+            <h3 class="section-title">Gel health</h3>
+            <div class="note" id="healthSafe" hidden>
+              <p><strong>Gel is in safe mode.</strong> <span id="healthSafeWhy"></span> The island and the animated wallpaper stay off until you choose to bring them back. A new version of Gel brings them back by itself.</p>
+              <div class="row-actions"><button class="btn" id="healthSafeLeave">Bring them back</button></div>
+            </div>
+            <ul class="health-list" id="healthList"></ul>
+            <h4 class="health-sub">Recent problems</h4>
+            <ul class="health-problems" id="healthProblems"></ul>
+            <p class="help" id="healthNone" hidden>Nothing has gone wrong lately.</p>
+            <div class="row-actions">
+              <button class="btn" id="healthFix">Fix it</button>
+              <button class="btn ghost" id="healthLog">Open Gel's log</button>
+            </div>
+            <p class="help">Fix it starts Gel's Windows helpers and the island afresh. Gel also does this by itself when something stops answering, and a watchdog starts Gel again if it ever freezes.</p>
+          </div>
           <div class="about">
             <h3 class="section-title">Good to know</h3>
             <p class="help">The animated wallpaper runs while Gel is open, and Gel can start with Windows to keep it going. When Gel isn't running, the still version of your picture shows.</p>

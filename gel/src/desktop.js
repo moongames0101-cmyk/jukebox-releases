@@ -794,6 +794,59 @@
   });
   $('#dtRecheck').addEventListener('click', async () => { await refreshStatus(); toast('Checked your desktop'); });
 
+  // ---------- Gel health ----------
+  const ago = iso => {
+    const d = new Date(iso);
+    if (isNaN(d)) return '';
+    const today = new Date().toDateString() === d.toDateString();
+    return today ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString([], { day: 'numeric', month: 'short' }) + ' ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  };
+  function healthRows(h) {
+    const rows = [];
+    const helpers = h.helpers || {};
+    const restarts = ['quick', 'slow'].reduce((n, k) => n + ((helpers[k] && helpers[k].restarts) || 0), 0);
+    rows.push(['watchdog', h.watchdog ? 'ok' : 'off', 'Watchdog', h.watchdog ? 'Watching: starts Gel again if it ever freezes' : 'Off in this copy of Gel']);
+    rows.push(['helpers', restarts ? 'warn' : 'ok', 'Windows helpers', restarts ? `Started afresh ${restarts} time${restarts === 1 ? '' : 's'} since Gel opened` : 'Answering']);
+    rows.push(['news', h.news ? 'ok' : 'off', 'News from Windows', h.news ? 'On: Gel hears about windows and full-screen apps at once' : 'Not needed yet (the island and animated wallpaper are off)']);
+    rows.push(['island', h.safe ? 'warn' : h.islandOn ? (h.islands ? 'ok' : 'warn') : 'off', 'Island', h.safe ? 'Off (safe mode)' : h.islandOn ? (h.islands ? `Showing on ${h.islands} screen${h.islands === 1 ? '' : 's'}${h.taskbar ? ', as your taskbar' : ''}` : 'Starting') : 'Off']);
+    rows.push(['wallpaper', h.safe ? 'warn' : h.wallpaper ? 'ok' : 'off', 'Animated wallpaper', h.safe ? 'Off (safe mode)' : h.wallpaper ? 'Running' : 'Off']);
+    if (h.update) rows.push(['updates', 'ok', 'Updates', `Gel ${h.update.current}${h.update.early ? ', getting updates a day early' : ''}`]);
+    return rows;
+  }
+  function renderHealth(h) {
+    if (!h) return;
+    $('#healthSafe').hidden = !h.safe;
+    $('#healthSafeWhy').textContent = h.safeWhy ? `${h.safeWhy}.` : '';
+    $('#healthList').innerHTML = healthRows(h).map(([, how, name, text]) => `<li><i class="dot ${how === 'ok' ? '' : how}"></i><b>${escapeHtml(name)}</b><span>${escapeHtml(text)}</span></li>`).join('');
+    const probs = Array.isArray(h.problems) ? h.problems : [];
+    $('#healthProblems').innerHTML = probs.map(p => `<li><time>${escapeHtml(ago(p.at))}</time><span>${escapeHtml(p.text)}</span></li>`).join('');
+    $('#healthNone').hidden = probs.length > 0;
+  }
+  async function refreshHealth() {
+    if (!api.health) return null;
+    try { const h = await api.health(); renderHealth(h); return h; } catch (_) { return null; }
+  }
+  if (api.health) {
+    $('#healthFix').addEventListener('click', async () => {
+      $('#healthFix').disabled = true;
+      try { renderHealth(await api.healthFix()); toast('Gel started its helpers and the island afresh.'); } catch (_) { toast("That didn't work. Try closing Gel and opening it again.", true); }
+      $('#healthFix').disabled = false;
+    });
+    $('#healthLog').addEventListener('click', () => api.healthLog());
+    $('#healthSafeLeave').addEventListener('click', async () => {
+      try { renderHealth(await api.healthLeaveSafe()); toast('The island and the animated wallpaper are back.'); } catch (_) { toast("That didn't work.", true); }
+    });
+    // Up to date whenever Desktop > Setup is open
+    setInterval(() => { const p = document.querySelector('[data-pane="dt-setup"]'); if (p && !p.hidden && document.visibilityState === 'visible') refreshHealth(); }, 5000);
+    document.querySelectorAll('.tab[data-tab="dt-setup"]').forEach(t => t.addEventListener('click', refreshHealth));
+    // Started in safe mode: straight to the explanation
+    refreshHealth().then(h => {
+      if (h && h.safe) { ui.showTab('dt-setup'); toast('Gel had trouble and started in safe mode. Desktop > Setup says more.', true); }
+    });
+  } else {
+    $('#health').hidden = true;
+  }
+
   api.onEvent(msg => {
     if (!msg) return;
     if (msg.type === 'ttb') {

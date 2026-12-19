@@ -1272,3 +1272,16 @@ body:not([data-app="desktop"]) [data-only="desktop"] { display: none !important;
 .isl-custom { display: flex; gap: 18px; margin-top: 10px; }
 .isl-custom label { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .isl-custom input[type="color"] { width: 34px; height: 26px; border: 0; padding: 0; background: none; cursor: pointer; }
+
+/* ---------- Gel health (Desktop > Setup) ---------- */
+.health-list, .health-problems { list-style: none; margin: 8px 0 14px; padding: 0; display: grid; gap: 6px; }
+.health-list li { display: grid; grid-template-columns: 12px 150px 1fr; gap: 10px; align-items: baseline; font-size: 13px; }
+.health-list .dot { width: 8px; height: 8px; border-radius: 50%; background: #3ddc84; transform: translateY(-1px); }
+.health-list .dot.warn { background: #ffc46b; }
+.health-list .dot.off { background: rgba(255,255,255,.25); }
+.health-list b { font-weight: 600; }
+.health-list span { color: var(--muted); }
+.health-sub { margin: 14px 0 4px; font: 650 13px/1.2 var(--display); }
+.health-problems li { font-size: 12.5px; color: var(--muted); display: grid; grid-template-columns: 120px 1fr; gap: 10px; }
+.health-problems time { color: var(--text); font-variant-numeric: tabular-nums; }
+#healthSafe p { margin: 0 0 8px; }

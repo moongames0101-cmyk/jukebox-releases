@@ -391,8 +391,11 @@ const QUIT_CHECK = process.argv.includes('--gel-quit-check');
 // Used by the Windows build check only (test/windows/island-click-check.js): notes what the island
 // sees and does while a pretend mouse hovers over it and clicks its buttons.
 const ISLAND_CHECK = process.argv.includes('--gel-island-check');
+// Used by the Windows build check only (test/windows/stress-check.js): notes how quickly Gel
+// answers, what the island shows and how its parts are doing, for as long as it runs
+const STRESS_CHECK = process.argv.includes('--gel-stress-check');
 const quitNote = line => {
-  if ((!QUIT_CHECK && !ISLAND_CHECK) || !process.env.GEL_QUIT_CHECK_OUT) return;
+  if ((!QUIT_CHECK && !ISLAND_CHECK && !STRESS_CHECK) || !process.env.GEL_QUIT_CHECK_OUT) return;
   try { fs.appendFileSync(process.env.GEL_QUIT_CHECK_OUT, `${Date.now()} ${line}\n`); } catch (_) { /* nowhere to write */ }
 };
 const desktop = registerDesktop({
@@ -536,6 +539,33 @@ function installUpdate() {
   return { ok: true };
 }
 ipcMain.handle('gel:update-install', () => installUpdate());
+// ---------- Gel health (Desktop > Setup) ----------
+function healthNow() {
+  const g = guardian ? guardian.status() : {};
+  return Object.assign(desktop.health(), {
+    watchdog: !!g.watching,
+    safe: !!g.safe || desktop.safeMode(),
+    safeWhy: g.safeWhy || '',
+    recovered: g.recovered || null,
+    update: { current: app.getVersion(), early: updatePrefs().early },
+  });
+}
+ipcMain.handle('gel:health', () => healthNow());
+ipcMain.handle('gel:health-fix', async () => {
+  await desktop.fixIt();
+  if (guardian && WATCHDOG_WANTED && !guardian.status().watching) guardian.startWatching();
+  return healthNow();
+});
+ipcMain.handle('gel:health-safe', () => {
+  if (guardian) guardian.leaveSafeMode();
+  if (desktop.safeMode()) {
+    desktop.start({ safe: false });
+    syncIslandShortcut(desktop.islandSettings());
+  }
+  return healthNow();
+});
+ipcMain.handle('gel:health-log', () => shell.openPath(path.join(desktop.dataDir, 'gel.log')));
+
 // "Get updates a day early"
 ipcMain.handle('gel:update-prefs', (_e, req) => {
   const r = req && typeof req === 'object' ? req : {};
@@ -620,6 +650,7 @@ app.whenReady().then(() => {
   youtube.refresh();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
   if (ISLAND_CHECK) islandCheck();
+  if (STRESS_CHECK) stressCheck();
   if (QUIT_CHECK) {
     quitNote(`started, animated wallpaper saved: ${liveOn}`);
     setTimeout(() => {
@@ -661,6 +692,34 @@ function islandCheck() {
     }
   }, 500);
   setTimeout(() => app.quit(), 60000);
+}
+
+// The stress check: every 200 ms what the main screen's island shows (its stage and where its
+// apps are), and every 5 s the longest Gel's main process went without answering, its memory and
+// how its helpers are doing. Gel quits by itself after 15 minutes.
+function stressCheck() {
+  const islandWin = () => {
+    const st = desktop.islandState();
+    return BrowserWindow.getAllWindows().find(w => !w.isDestroyed() && w.getTitle() === 'Gel island' && st && st.bounds && w.getBounds().x === st.bounds.x && w.getBounds().y === st.bounds.y);
+  };
+  let maxLag = 0;
+  let last = Date.now();
+  setInterval(() => { const now = Date.now(); maxLag = Math.max(maxLag, now - last - 100); last = now; }, 100);
+  let lastView = '';
+  setInterval(async () => {
+    const w = islandWin();
+    if (!w) return;
+    const view = await w.webContents.executeJavaScript(`JSON.stringify({ cls: document.getElementById('stage').className, tiles: [...document.querySelectorAll('.tiles .tile')].map(t => { const r = t.getBoundingClientRect(); return [t.dataset.name || '', t.classList.contains('running'), Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)]; }) })`).catch(err => `error ${err.message}`);
+    if (view !== lastView) { lastView = view; quitNote(`view ${view}`); }
+  }, 200);
+  setInterval(() => {
+    let mem = 0;
+    try { mem = Math.round(app.getAppMetrics().reduce((a, m) => a + m.memory.workingSetSize, 0) / 1024); } catch (_) { /* unknown */ }
+    const h = desktop.health();
+    quitNote(`beat ${JSON.stringify({ lag: maxLag, state: desktop.islandState(), mem, helpers: h.helpers, news: h.news, islands: h.islands })}`);
+    maxLag = 0;
+  }, 5000);
+  setTimeout(() => app.quit(), 15 * 60 * 1000);
 }
 
 // Closing Gel's window keeps it running only while the animated wallpaper or the island is on (see the jelly by the clock).

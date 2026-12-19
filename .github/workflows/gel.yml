@@ -142,6 +142,11 @@ jobs:
       - name: Check the island's buttons work with a real mouse
         run: node test/windows/island-click-check.js
 
+      # Ten minutes as the taskbar, used non-stop: no freezes, stuck helpers or growing memory.
+      - name: Check ten minutes of use
+        timeout-minutes: 16
+        run: node test/windows/stress-check.js
+
       # Reports what it finds without holding up a release: the build machine's screen can be
       # covered by other windows, so the screen-pixel part isn't always conclusive there.
       - name: Check the animated wallpaper goes behind the desktop icons
