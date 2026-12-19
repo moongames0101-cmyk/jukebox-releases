@@ -184,6 +184,9 @@ test('the helper tells Gel about changes: windows opening and closing, full-scre
   const src = fs.readFileSync(path.join(__dirname, '..', 'desktop', 'helper.ps1'), 'utf8');
   const hook = src.slice(src.indexOf('public static class GelHook'), src.indexOf("'@", src.indexOf('public static class GelHook')));
   assert.match(src, /'watch' \{ Initialize-Bar; \[GelHook\]::Events = \$true/, "'watch' turns the news on");
+  // Start() waits until the listening window is registered, so 'watch' never answers too soon
+  assert.match(hook, /ready\.Set\(\)/);
+  assert.match(hook, /ready\.WaitOne\(\d+\)/);
   assert.match(hook, /\{\\"event\\":\\"/, 'news goes out as its own JSON line');
   assert.match(hook, /Console\.Out\.WriteLine/);
   assert.match(hook, /"windows-changed"/);

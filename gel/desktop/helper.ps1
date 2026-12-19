@@ -710,8 +710,9 @@ public static class GelHook {
   static readonly Dictionary<long, string> titles = new Dictionary<long, string>();
   static readonly Dictionary<long, int> born = new Dictionary<long, int>();
   public static bool Registered;
+  static readonly System.Threading.ManualResetEvent ready = new System.Threading.ManualResetEvent(false);
   public static void Start() {
-    if (started) return;
+    if (started) { ready.WaitOne(3000); return; }
     started = true;
     var t = new System.Threading.Thread(() => {
       proc = Proc;
@@ -734,11 +735,14 @@ public static class GelHook {
         d.uCallbackMessage = APPBAR_MSG;
         AppBar = SHAppBarMessage(0, ref d) != IntPtr.Zero;
       }
+      ready.Set();
       MSG m;
       while (GetMessage(out m, IntPtr.Zero, 0, 0) > 0) { TranslateMessage(ref m); DispatchMessage(ref m); }
     });
     t.IsBackground = true;
     t.Start();
+    // Registered (and listening) before anyone asks
+    ready.WaitOne(3000);
   }
   // The last few messages, for working out what Windows sends on a PC
   static readonly List<string> recent = new List<string>();
