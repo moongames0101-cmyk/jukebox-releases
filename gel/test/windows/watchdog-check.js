@@ -74,6 +74,9 @@ async function round(flag, want) {
     problems.push(`the check itself failed: ${err.message}`);
   } finally {
     endAll();
+    await sleep(2000);
+    // The crashes and freezes here were on purpose: the next Gel shouldn't start in safe mode
+    for (const f of [runsPath, path.join(dataDir, 'gel-restarts.txt'), path.join(dataDir, 'gel-watchdog.on')]) { try { fs.unlinkSync(f); } catch (_) { /* none */ } }
     if (islandBefore) fs.writeFileSync(islandPath, islandBefore); else { try { fs.unlinkSync(islandPath); } catch (_) { /* none */ } }
   }
   const summary = JSON.stringify({ ok: !problems.length, problems, notes });

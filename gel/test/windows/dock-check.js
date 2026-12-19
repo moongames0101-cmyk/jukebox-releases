@@ -61,8 +61,13 @@ async function until(fn, ms) {
   let forms = null;
   let before = null;
   try {
-    // Gel starts listening for flashing apps the first time it lists windows
+    // Gel starts listening for flashing apps the first time it lists windows, and asks for news
     await windows(h);
+    const news = { 'windows-changed': 0, 'covered-maybe': 0, attention: 0 };
+    for (const ev of Object.keys(news)) h.on(ev, () => { news[ev]++; });
+    const watch = await h.call('watch');
+    note(`watch: ${JSON.stringify(watch)}`);
+    if (!watch || !watch.registered) problems.push("the helper couldn't listen for news from Windows");
     await sleep(1000);
     const formsFile = path.join(tmp, 'forms.ps1');
     fs.writeFileSync(formsFile, FORMS);
@@ -74,6 +79,9 @@ async function until(fn, ms) {
       return a && b ? { a, b } : null;
     }, 30000);
     if (!both.ok) throw new Error("the test windows didn't open");
+    await sleep(500);
+    note(`news after the windows opened: ${JSON.stringify(news)}`);
+    if (!news['windows-changed']) problems.push('no news that windows opened');
     const A = both.value.a.hwnd;
     const B = both.value.b.hwnd;
     note(`test windows: A ${A} at ${JSON.stringify(both.value.a.at)}, B ${B}`);
@@ -94,7 +102,9 @@ async function until(fn, ms) {
     await sleep(500);
     fs.writeFileSync(signal, '1');
     let r = await until(async () => { const a = (await windows(h)).find(x => x.hwnd === A); return a && a.attention ? a : null; }, 10000);
-    note(`attention: ${r.ok} after ${r.after}ms`);
+    note(`attention: ${r.ok} after ${r.after}ms; news ${JSON.stringify(news)}`);
+    if (!news.attention) problems.push('no news that an app wanted attention');
+    if (!news['covered-maybe']) problems.push('no news when the window in front changed');
     note(`forms said: ${(() => { try { return fs.readFileSync(path.join(tmp, 'forms.log'), 'utf8').trim(); } catch (err) { return `nothing (${err.code})`; } })()}`);
     note(`shell hook: ${JSON.stringify(await h.call('hook-state'))}`);
     if (!r.ok) problems.push(`a flashing window wasn't marked as wanting attention (${JSON.stringify(r.value)})`);

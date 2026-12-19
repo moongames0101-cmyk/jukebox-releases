@@ -188,9 +188,17 @@ function createLive({ BrowserWindow, screen, helper, appDir, attachHow = '', onC
     polling = false;
   }
 
+  // With news from Windows (helper.ps1 'watch') a full-screen app pauses the wallpaper at once,
+  // and the regular check only runs every 7.5 seconds instead of every 2.5
+  let ticks = 0;
   function startPolling() {
     stopPolling();
-    pollTimer = setInterval(poll, 2500);
+    pollTimer = setInterval(() => { if (!(helper.watching && helper.watching()) || ++ticks % 3 === 0) poll(); }, 2500);
+  }
+  if (helper && helper.on) {
+    const soon = () => { if (pollTimer) setTimeout(poll, 150); };
+    helper.on('covered-maybe', soon);
+    helper.on('windows-changed', soon);
   }
   function stopPolling() {
     if (pollTimer) clearInterval(pollTimer);

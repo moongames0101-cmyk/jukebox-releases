@@ -8,6 +8,9 @@ const listen = channel => cb => {
   return () => ipcRenderer.removeListener(channel, handler);
 };
 
+// Gel asks every 10 seconds whether this island's page is still there (see desktop/island.js)
+ipcRenderer.on('island:ping', () => ipcRenderer.send('island:pong'));
+
 contextBridge.exposeInMainWorld('islandApi', {
   ready: () => ipcRenderer.invoke('island:ready'),
   hit: rect => ipcRenderer.send('island:hit', rect),

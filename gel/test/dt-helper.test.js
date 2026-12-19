@@ -107,6 +107,103 @@ test('an answer that takes a while is noted in the log', async () => {
   h.stop();
 });
 
+test('two helpers: opening apps, keys and the window list never wait behind a slow job like the wallpaper', async () => {
+  const spawned = [];
+  let wallpaperDone = null;
+  const { createHelpers } = require('../desktop/helper');
+  const h = createHelpers({ spawnImpl: fakeSpawn((req, line, proc) => {
+    if (req.cmd === 'set-wallpaper') { wallpaperDone = () => proc.stdout.write(JSON.stringify({ id: req.id, ok: true, result: 'set' }) + '\n'); return undefined; }
+    return { ok: true, result: req.cmd };
+  }, spawned) });
+  const slow = h.call('set-wallpaper', { file: 'x' });
+  assert.equal(await h.call('focus', { hwnd: 1 }), 'focus', 'answered while the wallpaper is still going');
+  assert.equal(await h.call('keys', { name: 'start' }), 'keys');
+  assert.equal(await h.call('windows'), 'windows');
+  assert.equal(spawned.length, 2, 'one quick helper and one for slow jobs');
+  wallpaperDone();
+  assert.equal(await slow, 'set');
+  for (const cmd of ['covered', 'media', 'volume', 'taskbar-hide', 'taskbar-state', 'close-window', 'minimize', 'foreground', 'launch', 'launch-app', 'watch']) {
+    assert.ok(require('../desktop/helper').QUICK_CMDS.includes(cmd), cmd);
+  }
+  for (const cmd of ['set-wallpaper', 'pins-raw', 'app-logo', 'discord-reply', 'ttb', 'reg-set', 'attach']) {
+    assert.equal(require('../desktop/helper').QUICK_CMDS.includes(cmd), false, cmd);
+  }
+  const st = h.status();
+  assert.equal(st.quick.running, true);
+  assert.equal(st.slow.running, true);
+  h.stop();
+});
+
+test('news from the helper (a window opened, an app wants attention) reaches Gel without being asked for', async () => {
+  const spawned = [];
+  const h = createHelper({ spawnImpl: fakeSpawn(req => ({ ok: true, result: req.cmd }), spawned) });
+  const heard = [];
+  h.on('windows-changed', d => heard.push(['windows-changed', d]));
+  h.on('attention', d => heard.push(['attention', d]));
+  await h.call('ping');
+  spawned[0].proc.stdout.write(JSON.stringify({ event: 'windows-changed', data: { code: 1 } }) + '\n');
+  spawned[0].proc.stdout.write(JSON.stringify({ event: 'attention', data: { hwnd: 5 } }) + '\n');
+  await new Promise(r => setImmediate(r));
+  assert.deepEqual(heard, [['windows-changed', { code: 1 }], ['attention', { hwnd: 5 }]]);
+  h.stop();
+});
+
+test("listening for news: Gel knows whether it's working, so it can ask less often", async () => {
+  const spawned = [];
+  const { createHelpers } = require('../desktop/helper');
+  const h = createHelpers({ spawnImpl: fakeSpawn(req => ({ ok: true, result: req.cmd === 'watch' ? { registered: true, appbar: true } : 1 }), spawned) });
+  assert.equal(h.watching(), false);
+  assert.equal(await h.startWatching(), true);
+  assert.equal(h.watching(), true);
+  assert.equal(spawned.length, 1, 'only the quick helper listens');
+  h.stop();
+  const none = createHelpers({ spawnImpl: fakeSpawn(req => ({ ok: true, result: req.cmd === 'watch' ? { registered: false } : 1 }), []) });
+  assert.equal(await none.startWatching(), false);
+  assert.equal(none.watching(), false);
+  none.stop();
+});
+
+test('a request Gel keeps on (listening for news) is made again whenever a new helper starts', async () => {
+  const spawned = [];
+  const seen = [];
+  const h = createHelper({ timeoutMs: 40, spawnImpl: fakeSpawn(req => { seen.push(`${spawned.length}:${req.cmd}`); return req.cmd === 'hang' ? undefined : { ok: true, result: req.cmd }; }, spawned) });
+  await h.keep('watch', {});
+  assert.deepEqual(seen, ['1:watch']);
+  await assert.rejects(h.call('hang'), /took too long|stuck/);
+  await new Promise(r => setTimeout(r, 700));
+  assert.ok(seen.includes('2:watch'), `a new helper listens again by itself: ${seen}`);
+  assert.equal(h.status().restarts, 1);
+  h.restart('Fix it');
+  await new Promise(r => setTimeout(r, 700));
+  assert.ok(seen.includes('3:watch'));
+  assert.equal(h.status().restarts, 2);
+  h.stop();
+});
+
+test('the helper tells Gel about changes: windows opening and closing, full-screen apps, apps wanting attention', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'desktop', 'helper.ps1'), 'utf8');
+  const hook = src.slice(src.indexOf('public static class GelHook'), src.indexOf("'@", src.indexOf('public static class GelHook')));
+  assert.match(src, /'watch' \{ Initialize-Bar; \[GelHook\]::Events = \$true/, "'watch' turns the news on");
+  assert.match(hook, /\{\\"event\\":\\"/, 'news goes out as its own JSON line');
+  assert.match(hook, /Console\.Out\.WriteLine/);
+  assert.match(hook, /"windows-changed"/);
+  assert.match(hook, /"covered-maybe"/);
+  assert.match(hook, /"attention"/);
+  // A burst of changes is one piece of news
+  assert.match(hook, /System\.Threading\.Timer/);
+  assert.match(hook, /\.Change\(\d+, System\.Threading\.Timeout\.Infinite\)/);
+  // Full-screen apps: the same appbar notice Windows' own taskbar gets
+  assert.match(hook, /SHAppBarMessage\(0, ref/, 'registers for appbar notices (ABM_NEW), without reserving any space');
+  assert.equal(/SHAppBarMessage\(3,/.test(hook), false, 'never ABM_SETPOS');
+  assert.match(hook, /ABN_FULLSCREENAPP|w\.ToInt64\(\) == 2/);
+  // Writing news never happens inside the lock the window list needs
+  const inProc = hook.slice(hook.indexOf('static IntPtr Proc('));
+  const locked = inProc.slice(inProc.indexOf('lock (flashing) {'), inProc.indexOf('// News, outside the lock'));
+  assert.ok(locked.length > 100);
+  assert.equal(/Emit\(/.test(locked), false);
+  assert.equal(/[^\x00-\x7f]/.test(src), false);
+});
+
 // ---------- The animated wallpaper windows ----------
 function fakeElectron() {
   const made = [];

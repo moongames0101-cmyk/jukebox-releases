@@ -689,7 +689,21 @@ public static class GelHook {
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
   // Unlike GetWindowText, never sends the window a message, so a window that isn't answering can't hold this up
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int InternalGetWindowText(IntPtr h, StringBuilder s, int n);
+  [StructLayout(LayoutKind.Sequential)] struct ABRECT { public int l, t, r, b; }
+  [StructLayout(LayoutKind.Sequential)] struct ABD { public int cbSize; public IntPtr hWnd; public uint uCallbackMessage; public uint uEdge; public ABRECT rc; public IntPtr lParam; }
+  [DllImport("shell32.dll")] static extern IntPtr SHAppBarMessage(uint msg, ref ABD d);
+  // Appbar notices come back as this message; wParam 2 is ABN_FULLSCREENAPP
+  const uint APPBAR_MSG = 0x8007;
   static WndProcD proc;
+  // News for Gel (see 'watch'): only once Gel asks for it, a burst of changes as one line
+  public static volatile bool Events;
+  public static bool AppBar;
+  static System.Threading.Timer windowsSoon;
+  static System.Threading.Timer coveredSoon;
+  static void Emit(string ev, string data) {
+    if (!Events) return;
+    try { Console.Out.WriteLine("{\"event\":\"" + ev + "\",\"data\":" + data + "}"); Console.Out.Flush(); } catch (Exception) { }
+  }
   static uint shellMsg;
   static bool started;
   static readonly Dictionary<long, bool> flashing = new Dictionary<long, bool>();
@@ -710,6 +724,16 @@ public static class GelHook {
       // A hidden top-level window: Windows only sends these to top-level windows
       IntPtr h = CreateWindowEx(0x80, "GelShellHook", "Gel", 0, 0, 0, 0, 0, IntPtr.Zero, IntPtr.Zero, wc.hInstance, IntPtr.Zero);
       Registered = h != IntPtr.Zero && RegisterShellHookWindow(h);
+      windowsSoon = new System.Threading.Timer(_ => Emit("windows-changed", "{}"), null, System.Threading.Timeout.Infinite, System.Threading.Timeout.Infinite);
+      coveredSoon = new System.Threading.Timer(_ => Emit("covered-maybe", "{}"), null, System.Threading.Timeout.Infinite, System.Threading.Timeout.Infinite);
+      // Told when a full-screen app opens or closes, the way Windows' own taskbar is (no space is reserved)
+      if (h != IntPtr.Zero) {
+        var d = new ABD();
+        d.cbSize = Marshal.SizeOf(typeof(ABD));
+        d.hWnd = h;
+        d.uCallbackMessage = APPBAR_MSG;
+        AppBar = SHAppBarMessage(0, ref d) != IntPtr.Zero;
+      }
       MSG m;
       while (GetMessage(out m, IntPtr.Zero, 0, 0) > 0) { TranslateMessage(ref m); DispatchMessage(ref m); }
     });
@@ -724,6 +748,8 @@ public static class GelHook {
     return sb.ToString();
   }
   static IntPtr Proc(IntPtr h, uint m, IntPtr w, IntPtr l) {
+    // ABN_FULLSCREENAPP: a full-screen app opened or closed
+    if (m == APPBAR_MSG && w.ToInt64() == 2) { if (coveredSoon != null) coveredSoon.Change(100, System.Threading.Timeout.Infinite); return IntPtr.Zero; }
     if (shellMsg != 0 && m == shellMsg) {
       long code = w.ToInt64(), hwnd = l.ToInt64();
       // Read first, then take the lock only to update what Gel knows
@@ -731,6 +757,7 @@ public static class GelHook {
       string now = (redraw || code == 1) ? TitleOf(l) : null;
       bool inFront = redraw && GetForegroundWindow() == l;
       int tick = Environment.TickCount;
+      bool wants = false;
       lock (flashing) {
         recent.Add(code.ToString("x") + ":" + hwnd);
         if (recent.Count > 40) recent.RemoveAt(0);
@@ -741,11 +768,19 @@ public static class GelHook {
           if (known) titles[hwnd] = now;
           int bornAt;
           bool settling = born.TryGetValue(hwnd, out bornAt) && unchecked(tick - bornAt) < 2000;
-          if (!inFront && (code == 0x8006 || (known && was == now && !settling))) flashing[hwnd] = true;
+          if (!inFront && (code == 0x8006 || (known && was == now && !settling))) { wants = !flashing.ContainsKey(hwnd); flashing[hwnd] = true; }
         }
         else if (code == 4 || code == 0x8004) flashing.Remove(hwnd);
         else if (code == 2) { flashing.Remove(hwnd); titles.Remove(hwnd); born.Remove(hwnd); }
         else if (code == 1) { titles[hwnd] = now; born[hwnd] = tick; }
+      }
+      // News, outside the lock: an app wanting you at once; other changes after a short pause
+      if (wants) Emit("attention", "{\"hwnd\":" + hwnd + "}");
+      if (code == 1 || code == 2 || code == 4 || code == 0x8004 || code == 13 || code == 14 || code == 16) {
+        if (windowsSoon != null) windowsSoon.Change(150, System.Threading.Timeout.Infinite);
+      }
+      if (code == 2 || code == 4 || code == 0x8004 || code == 16) {
+        if (coveredSoon != null) coveredSoon.Change(100, System.Threading.Timeout.Infinite);
       }
     }
     return DefWindowProc(h, m, w, l);
@@ -893,6 +928,8 @@ function Invoke-Gel([string]$cmd, $a) {
     }
     'minimize' { Initialize-Bar; return [GelBar]::Minimize([long]$a.hwnd) }
     'hook-state' { Initialize-Bar; return @{ registered = [GelHook]::Registered; recent = [GelHook]::Recent() } }
+    # News without being asked: windows opening and closing, full-screen apps, apps wanting you
+    'watch' { Initialize-Bar; [GelHook]::Events = $true; return @{ registered = [GelHook]::Registered; appbar = [GelHook]::AppBar } }
     'keys' {
       Initialize-Bar
       $letters = @{ start = 0; quick = 0x41; notifications = 0x4E; desktop = 0x44; search = 0x53; taskview = 0x09; tray = 0x42; taskbar = 0x54 }

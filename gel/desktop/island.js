@@ -17,7 +17,13 @@ const COVERED_MS = 2000;
 const DISPLAY_MS = 500;
 const HOVER_MS = 60;
 
-function createIsland({ BrowserWindow, screen, helper, appDir, preload, getSettings, log = () => {}, onHover = () => {}, setTimer = setTimeout, clearTimer = clearTimeout }) {
+// Each island's page is asked every 10 seconds whether it's there; one that hasn't answered for
+// 25 seconds (or that Windows says isn't responding for 5) is replaced, on its own screen only
+const PING_MS = 10000;
+const STUCK_MS = 25000;
+const UNRESPONSIVE_MS = 5000;
+
+function createIsland({ BrowserWindow, screen, helper, appDir, preload, getSettings, log = () => {}, onHover = () => {}, setTimer = setTimeout, clearTimer = clearTimeout, now = Date.now }) {
   // One pane per screen it's on: { win, displayId, hidden, hitRect, inside }. The main one is on
   // the screen chosen in the Island tab: pop-ups and notifications show there.
   const panes = new Map();
@@ -27,7 +33,7 @@ function createIsland({ BrowserWindow, screen, helper, appDir, preload, getSetti
   let known = '';
   let noVolume = false;
   let anyInside = false;
-  const timers = { media: null, volume: null, covered: null, display: null, hover: null };
+  const timers = { media: null, volume: null, covered: null, display: null, hover: null, ping: null, soon: null };
 
   const alive = p => !!(p && p.win && !(p.win.isDestroyed && p.win.isDestroyed()));
   const live = () => [...panes.values()].filter(p => alive(p) && p.ready);
@@ -53,7 +59,7 @@ function createIsland({ BrowserWindow, screen, helper, appDir, preload, getSetti
 
   // ---------- The windows ----------
   async function openPane(d) {
-    const p = { win: null, displayId: String(d.id), hidden: false, hitRect: null, inside: false, ready: false };
+    const p = { win: null, displayId: String(d.id), hidden: false, hitRect: null, inside: false, ready: false, lastPong: now(), stuck: null };
     panes.set(p.displayId, p);
     const w = new BrowserWindow(Object.assign(boundsFor(d), {
       frame: false, transparent: true, resizable: false, movable: false, minimizable: false, maximizable: false,
@@ -63,6 +69,12 @@ function createIsland({ BrowserWindow, screen, helper, appDir, preload, getSetti
     }));
     p.win = w;
     w.on('closed', () => { if (panes.get(p.displayId) === p && p.win === w) panes.delete(p.displayId); });
+    // Windows says the page isn't responding: a few seconds to recover, then a new one
+    w.on('unresponsive', () => {
+      if (p.stuck) return;
+      p.stuck = setTimer(() => { p.stuck = null; replace(p, 'is not responding'); }, UNRESPONSIVE_MS);
+    });
+    w.on('responsive', () => { if (p.stuck) { clearTimer(p.stuck); p.stuck = null; } });
     if (w.webContents && w.webContents.on) {
       w.webContents.on('render-process-gone', () => {
         log('the island stopped; starting it again');
@@ -74,14 +86,16 @@ function createIsland({ BrowserWindow, screen, helper, appDir, preload, getSetti
     if (!running || p.win !== w || !alive(p)) return;
     w.setAlwaysOnTop(true, 'screen-saver');
     w.setIgnoreMouseEvents(true);
-    const now = screen.getAllDisplays().find(x => String(x.id) === p.displayId) || d;
-    w.setBounds(boundsFor(now));
+    const here = screen.getAllDisplays().find(x => String(x.id) === p.displayId) || d;
+    w.setBounds(boundsFor(here));
     w.showInactive();
     p.ready = true;
+    p.lastPong = now();
     sendTo(p, 'island:update', { settings: getSettings() });
     known = ''; // so the next look at what's playing sends the cover to this one too
   }
   function closePane(p) {
+    if (p.stuck) { clearTimer(p.stuck); p.stuck = null; }
     if (panes.get(p.displayId) === p) panes.delete(p.displayId);
     const w = p.win;
     p.win = null;
@@ -144,11 +158,24 @@ function createIsland({ BrowserWindow, screen, helper, appDir, preload, getSetti
 
   // ---------- Out of the way of full-screen games and videos (on their own screen) ----------
   const sameScreen = (a, b) => !!(a && b && a.left === b.x && a.top === b.y && a.right === b.x + b.width && a.bottom === b.y + b.height);
+  // With news from Windows (a full-screen app opening or closing, windows changing) the check
+  // runs at once, and the regular check only every 8 seconds instead of every 2
+  const COVERED_WATCHING_MS = 8000;
+  const coveredEvery = () => (helper.watching && helper.watching() ? COVERED_WATCHING_MS : COVERED_MS);
+  let coveredBusy = false;
+  let coveredAgain = false;
+  function checkSoon() {
+    if (!running || timers.soon) return;
+    timers.soon = setTimer(() => { timers.soon = null; clear('covered'); return pollCovered(); }, 120);
+  }
+  if (helper.on) { helper.on('covered-maybe', checkSoon); helper.on('windows-changed', checkSoon); }
   async function pollCovered() {
     timers.covered = null;
     if (!running) return;
+    if (coveredBusy) { coveredAgain = true; return; }
+    coveredBusy = true;
     let c = null;
-    try { c = await helper.call('covered', {}); } catch (_) { c = null; }
+    try { c = await helper.call('covered', {}); } catch (_) { c = null; } finally { coveredBusy = false; }
     if (!running) return;
     const all = screen.getAllDisplays();
     for (const p of live()) {
@@ -167,15 +194,40 @@ function createIsland({ BrowserWindow, screen, helper, appDir, preload, getSetti
         p.win.setAlwaysOnTop(true, 'screen-saver');
       }
     }
-    timers.covered = setTimer(pollCovered, COVERED_MS);
+    clear('covered');
+    timers.covered = setTimer(pollCovered, coveredEvery());
+    if (coveredAgain) { coveredAgain = false; checkSoon(); }
+  }
+
+  // ---------- Islands that fix themselves ----------
+  function replace(p, why) {
+    if (!alive(p)) return;
+    log(`island on screen ${p.displayId} ${why}; starting it again`);
+    closePane(p);
+    setTimer(() => { if (running && getSettings().on) sync().catch(err => log(`island: ${err.message}`)); }, 1000);
+  }
+  function pingAll() {
+    timers.ping = null;
+    if (!running) return;
+    const t = now();
+    for (const p of live()) {
+      if (t - p.lastPong > STUCK_MS) replace(p, 'stopped answering');
+      else sendTo(p, 'island:ping', t);
+    }
+    timers.ping = setTimer(pingAll, PING_MS);
+  }
+  // A page answering (only from an island's own page)
+  function pong(sender) {
+    const p = sender ? [...panes.values()].find(x => alive(x) && x.win.webContents === sender) : null;
+    if (p) p.lastPong = now();
   }
 
   // ---------- Where the pointer is ----------
   function hoverChanged() {
-    const now = [...panes.values()].some(p => p.inside);
-    if (now === anyInside) return;
-    anyInside = now;
-    try { onHover(now); } catch (_) { /* not important */ }
+    const inside = [...panes.values()].some(p => p.inside);
+    if (inside === anyInside) return;
+    anyInside = inside;
+    try { onHover(inside); } catch (_) { /* not important */ }
   }
   function setInside(p, now) {
     if (now === p.inside) return;
@@ -223,6 +275,7 @@ function createIsland({ BrowserWindow, screen, helper, appDir, preload, getSetti
       timers.media = setTimer(pollMedia, MEDIA_MS);
       timers.covered = setTimer(pollCovered, COVERED_MS);
       timers.hover = setTimer(pollHover, HOVER_MS);
+      timers.ping = setTimer(pingAll, PING_MS);
       startVolume();
     })().finally(() => { starting = null; });
     return starting;
@@ -280,7 +333,7 @@ function createIsland({ BrowserWindow, screen, helper, appDir, preload, getSetti
     return true;
   }
 
-  return { start, stop, drop, refresh, hit, popup, tell, state, typing, screenOf };
+  return { start, stop, drop, refresh, hit, popup, tell, state, typing, screenOf, pong, count: () => live().length };
 }
 
 module.exports = { createIsland, ISLAND_W, ISLAND_H, ISLAND_TASKBAR_W, ISLAND_TASKBAR_H };

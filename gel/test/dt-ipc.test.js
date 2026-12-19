@@ -993,3 +993,22 @@ test("previews: names straight away, pictures once Windows has them; one capture
   assert.equal(r.ok, true);
   assert.deepEqual(r.windows.map(w => w.title), ['Downloads', 'Pictures']);
 });
+
+test('news from Windows: an app wanting you pops up at once, and an open dock hears that windows changed', async () => {
+  tbLog = [];
+  islandLog = [];
+  attentionQueue = [{ name: 'Discord', icon: '' }];
+  const EventEmitter = require('node:events');
+  const news = new EventEmitter();
+  const timers = [];
+  const helperWithNews = { call: async () => ({}), on: (ev, fn) => news.on(ev, fn), watching: () => true, startWatching: async () => true };
+  register({ helper: helperWithNews, taskbar: fakeTaskbar(), island: fakeIsland(), setTimer: (fn, ms) => { const t = { fn, ms, live: true }; timers.push(t); return t; }, clearTimer: t => { if (t) t.live = false; } });
+  await call('island:settings', { action: 'set', patch: { on: true, taskbar: true } });
+  assert.ok(timers.some(t => t.live && t.ms === 15000), 'the regular look is rarer while news works');
+  islandLog = [];
+  news.emit('attention', { hwnd: 5 });
+  await new Promise(r => setImmediate(r));
+  assert.deepEqual(islandLog.filter(x => x[0] === 'tell').map(x => x[1].attention && x[1].attention.name), ['Discord']);
+  news.emit('windows-changed', {});
+  assert.ok(islandLog.some(x => x[0] === 'tell' && x[1].dockChanged === true));
+});

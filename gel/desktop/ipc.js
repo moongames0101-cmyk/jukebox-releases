@@ -9,7 +9,7 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const S = require('./settings');
-const { createHelper } = require('./helper');
+const { createHelpers } = require('./helper');
 const { createLogFile } = require('./log-file');
 const { createLive } = require('./live');
 const { createIsland } = require('./island');
@@ -94,11 +94,25 @@ function registerDesktop({
   };
 
   function getHelper() {
-    if (!helper) helper = createHelper({ dataDir, log });
+    if (!helper) {
+      helper = createHelpers({ dataDir, log });
+      listen(helper);
+    }
     return helper;
   }
+  // News from Windows (see 'watch' in helper.ps1): apps wanting you, and windows opening and
+  // closing for the dock. Turned on once the island or the animated wallpaper is in use.
+  function listen(h) {
+    if (!h || !h.on) return;
+    h.on('attention', () => { if (taskbarOn()) checkAttention(); });
+    h.on('windows-changed', () => { if (island && taskbarOn()) island.tell({ dockChanged: true }); });
+  }
+  const watchWindows = () => { const h = getHelper(); if (h && h.startWatching) h.startWatching().catch(() => {}); };
+  if (injectedHelper) listen(injectedHelper);
+
   function getLive() {
     if (!live && BrowserWindow && screen) {
+      watchWindows();
       live = createLive({ BrowserWindow, screen, helper: getHelper(), appDir, log, onChange: onLiveChange });
     }
     return live;
@@ -129,6 +143,7 @@ function registerDesktop({
   // ---------- The island ----------
   function getIsland() {
     if (!island && BrowserWindow && screen) {
+      watchWindows();
       island = createIsland({
         BrowserWindow, screen, helper: getHelper(), appDir, log,
         preload: preloadIsland || path.join(appDir, 'preload-island.js'),
@@ -195,17 +210,22 @@ function registerDesktop({
 
   // ---------- Attention (the island as the taskbar) ----------
   // An app flashing for you (the taskbar would turn it orange) pops up on the island
+  // With news from Windows an app wanting you is looked at straight away, and the regular look
+  // is every 15 seconds instead of every 2
   let attnTimer = null;
+  let attnBusy = false;
+  const attentionEvery = () => (helper && helper.watching && helper.watching() ? 15000 : 2000);
   async function checkAttention() {
-    attnTimer = null;
-    if (!taskbarOn()) return;
+    if (attnTimer) { clearTimer(attnTimer); attnTimer = null; }
+    if (!taskbarOn() || attnBusy) return;
+    attnBusy = true;
     try {
       for (const a of await taskbar.attention()) if (island) island.tell({ attention: { name: a.name, icon: a.icon || '' } });
-    } catch (err) { log(`attention: ${err.message}`); }
-    if (taskbarOn()) attnTimer = setTimer(checkAttention, 2000);
+    } catch (err) { log(`attention: ${err.message}`); } finally { attnBusy = false; }
+    if (taskbarOn() && !attnTimer) attnTimer = setTimer(checkAttention, attentionEvery());
   }
   function applyAttention() {
-    if (taskbarOn() && !attnTimer) attnTimer = setTimer(checkAttention, 2000);
+    if (taskbarOn() && !attnTimer) attnTimer = setTimer(checkAttention, attentionEvery());
     if (!taskbarOn() && attnTimer) { clearTimer(attnTimer); attnTimer = null; }
   }
 
@@ -832,6 +852,7 @@ function registerDesktop({
   ipcMain.handle('island:ready', async () => ({ ok: true, settings: islandSettings, live: liveState(), update: getUpdate() }));
   if (ipcMain.on) {
     // Where the pill is in the island's window, so Gel knows when the pointer is over it
+    ipcMain.on('island:pong', e => { if (island && island.pong) island.pong(e && e.sender); });
     ipcMain.on('island:hit', (e, r) => {
       if (!island || !r || typeof r !== 'object') return;
       const n = v => (Number.isFinite(Number(v)) ? Math.round(Number(v)) : null);

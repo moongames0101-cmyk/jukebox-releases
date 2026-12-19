@@ -26,7 +26,8 @@
   const UPDATE_MS = 6000;
   const SHORTCUT_MS = 5000;
   const APPLY_AFTER_MS = 1200;
-  const DOCK_MS = 1500;
+  // The dock is refreshed when Gel hears windows changed (dockChanged), and every 4 s anyway
+  const DOCK_MS = 4000;
   const CLOCK_MS = 5000;
   const NOTE_MS = 5000;
 
@@ -1046,6 +1047,7 @@
     if (u.volume) onVolume(u.volume);
     if (u.note) onNote(u.note);
     if (u.attention) onAttention(u.attention);
+    if (u.dockChanged && st.view === 'dock') loadDock();
     if (typeof u.away === 'boolean') document.body.classList.toggle('away', u.away && !!st.settings.oled);
   });
   api.onPopup(p => {

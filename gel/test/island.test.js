@@ -384,3 +384,89 @@ test('a full-screen game hides only the island on its own screen', async () => {
   assert.equal(f.made[1].visible, false);
   isl.drop();
 });
+
+// ---------- Islands that fix themselves ----------
+test('an island whose page stops answering is replaced, and the others carry on', async () => {
+  const f = fakes({ answers: stdAnswers });
+  let clock = 0;
+  const logged = [];
+  const s = Object.assign({}, ISLAND_DEFAULTS, { on: true, taskbar: true });
+  const isl = createIsland({ BrowserWindow: f.BrowserWindow, screen: f.screen, helper: f.helper, appDir: '/gel', preload: '/p.js', getSettings: () => s, setTimer: f.setTimer, clearTimer: f.clearTimer, now: () => clock, log: l => logged.push(l) });
+  await isl.start();
+  const [a, b] = f.made;
+  // Every 10 seconds each page is asked if it's there; both answer
+  for (let i = 0; i < 3; i++) {
+    clock += 10000;
+    await f.run(10000);
+    assert.ok(a.sent.some(([ch]) => ch === 'island:ping'));
+    isl.pong(a.webContents);
+    isl.pong(b.webContents);
+  }
+  assert.equal(a.destroyed || b.destroyed, false);
+  // The second screen's page stops answering
+  for (let i = 0; i < 3; i++) {
+    clock += 10000;
+    await f.run(10000);
+    isl.pong(a.webContents);
+  }
+  assert.equal(b.destroyed, true, 'replaced after about 25 seconds without an answer');
+  assert.equal(a.destroyed, false);
+  assert.ok(logged.some(l => /second|not answering|stopped answering/.test(l) && /island/.test(l)), JSON.stringify(logged));
+  await f.run(1000);
+  assert.equal(f.made.length, 3, 'a new island on that screen');
+  assert.deepEqual(f.made[2].getBounds(), f.made[1].getBounds());
+  isl.drop();
+});
+
+test('an island Windows says is not responding gets a few seconds to recover, then is replaced', async () => {
+  const f = fakes({ answers: stdAnswers });
+  const { isl } = island(f);
+  await isl.start();
+  const w = f.made[0];
+  w.emit('unresponsive');
+  w.emit('responsive');
+  await f.run(5000);
+  assert.equal(w.destroyed, false, 'it recovered');
+  w.emit('unresponsive');
+  await f.run(5000);
+  assert.equal(w.destroyed, true);
+  await f.run(1000);
+  assert.equal(f.made.length, 2);
+  isl.drop();
+});
+
+// ---------- News from Windows instead of asking all the time ----------
+test('with news from Windows, a full-screen app is noticed at once and the regular check is rarer', async () => {
+  const f = fakes({ answers: stdAnswers });
+  const EventEmitter = require('node:events');
+  const news = new EventEmitter();
+  let watching = true;
+  f.helper.on = (ev, fn) => news.on(ev, fn);
+  f.helper.watching = () => watching;
+  const { isl } = island(f);
+  await isl.start();
+  const covered = () => f.calls.filter(c => c[0] === 'covered').length;
+  await f.run(2000);
+  const first = covered();
+  assert.equal(first, 1);
+  // The next regular check is 8 s away while news works
+  assert.equal(f.due(2000).length, 0);
+  assert.equal(f.due(8000).length, 1);
+  // A full-screen app opens: checked straight away
+  news.emit('covered-maybe');
+  assert.equal(f.due(120).length, 1);
+  await f.run(120);
+  assert.equal(covered(), first + 1);
+  assert.equal(f.due(8000).length, 1, 'still one regular check, not two');
+  // Several pieces of news together: one check
+  news.emit('covered-maybe');
+  news.emit('windows-changed');
+  assert.equal(f.due(120).length, 1);
+  // News stops working: back to every 2 seconds
+  watching = false;
+  await f.run(120);
+  assert.equal(f.due(2000).length, 1);
+  isl.drop();
+  news.emit('covered-maybe');
+  assert.equal(f.due(120).length, 0, 'nothing once the island is gone');
+});
