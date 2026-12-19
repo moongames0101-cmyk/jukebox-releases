@@ -176,9 +176,10 @@ function createHelpers(opts = {}) {
   let watchAsked = null;
   function startWatching() {
     if (!watchAsked) {
+      const log = opts.log || (() => {});
       watchAsked = quick.keep('watch', {})
-        .then(r => { watching = !!(r && r.registered); return watching; })
-        .catch(() => { watching = false; watchAsked = null; return false; });
+        .then(r => { watching = !!(r && r.registered); log(`news from Windows: ${watching ? 'on' : 'off'} (${JSON.stringify(r)})`); return watching; })
+        .catch(err => { watching = false; watchAsked = null; log(`news from Windows: ${err.message}`); return false; });
     }
     return watchAsked;
   }

@@ -119,7 +119,7 @@ const isRest = v => !/\bdock\b/.test(v.cls);
   });
   let gelGone = null;
   gel.on('exit', code => { gelGone = code; });
-  const hovers = { tried: 0, slow: [], missed: 0, closeMissed: 0, previews: 0, previewTries: 0 };
+  const hovers = { tried: 0, slow: [], missed: 0, closeMissed: 0, previews: 0, previewTries: 0, moved: 0, missedOn: [] };
   try {
     // Ready: the island is up and Gel has noted where it is
     let ready = -1;
@@ -148,6 +148,12 @@ const isRest = v => !/\bdock\b/.test(v.cls);
         hovers.previewTries++;
         await glide([b.x + tile[2] + Math.round(tile[4] / 2), b.y + tile[3] + Math.round(tile[5] / 2)], 6);
         if (await waitView(x => /\bpv\b/.test(x.cls), 3000) >= 0) hovers.previews++;
+        else {
+          // The apps moved (a window opened or closed) and the mouse is on another one: not a miss
+          const now = lastView();
+          const same = now && now.tiles && now.tiles.find(t => t[1] && t[2] === tile[2] && t[3] === tile[3] && t[0] === tile[0]);
+          if (!same) { hovers.previewTries--; hovers.moved++; } else if (hovers.missedOn.length < 6) hovers.missedOn.push(tile[0]);
+        }
         await sleep(400);
       }
       // Away: it closes
@@ -183,7 +189,8 @@ const isRest = v => !/\bdock\b/.test(v.cls);
   let logged = '';
   try { logged = fs.readFileSync(gelLog, 'utf8').slice(logStart); } catch (_) { /* none */ }
   const trouble = logged.split(/\r?\n/).filter(l => /stuck|too busy|stopped answering|not responding|watchdog:|unexpected error/.test(l));
-  note(`hovers ${hovers.tried}: missed ${hovers.missed}, slow ${JSON.stringify(hovers.slow)}, didn't close ${hovers.closeMissed}; previews ${hovers.previews}/${hovers.previewTries}`);
+  note(`hovers ${hovers.tried}: missed ${hovers.missed}, slow ${JSON.stringify(hovers.slow)}, didn't close ${hovers.closeMissed}; previews ${hovers.previews}/${hovers.previewTries} (apps had moved ${hovers.moved} times; no previews on ${JSON.stringify(hovers.missedOn)})`);
+  note(`gel.log about helpers and news: ${logged.split(/\r?\n/).filter(l => /news from Windows|helper|previews/.test(l)).slice(0, 12).join(' / ') || 'none'}`);
   note(`longest Gel went without answering: ${maxLag}ms; memory ${mems[0] || '?'} -> ${mems[mems.length - 1] || '?'} MB (growth after settling ${growth} MB); helper restarts ${restarts}; news ${lastBeat.news}; islands ${lastBeat.islands}`);
   note(`problems in gel.log: ${trouble.length ? trouble.slice(-10).join(' / ') : 'none'}`);
   if (hovers.missed > Math.max(1, Math.round(hovers.tried * 0.02))) problems.push(`the dock didn't open for ${hovers.missed} of ${hovers.tried} hovers`);
