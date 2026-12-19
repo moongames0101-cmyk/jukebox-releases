@@ -27,8 +27,64 @@
   }
 
   const pic = document.getElementById('pic');
-  pic.addEventListener('load', () => pic.classList.add('ready'));
+  pic.addEventListener('load', () => { pic.classList.add('ready'); startScene(); });
   if (cfg.img) pic.src = cfg.img;
+
+  // ---------- The scene's own motion (some scenes have moving parts: water, lights, rain...) ----------
+  // Drawn over the picture with the same fit as the picture, so everything lines up.
+  const sceneCanvas = document.getElementById('scene');
+  let sceneMotion = null;
+  let sceneRaf = 0;
+  let sceneLast = 0;
+  const sceneStart = performance.now();
+  const FRAME_MS = 1000 / 30;
+  function startScene() {
+    try {
+      const S = window.Gel && window.Gel.scenes;
+      const pal = Array.isArray(cfg.palette) ? cfg.palette : null;
+      if (!S || !cfg.scene || !pal || pal.length !== 5) return;
+      const theme = { scene: cfg.scene, emblem: cfg.emblem || null, colors: { bg: pal[0], deep: pal[1], accent: pal[2], accent2: pal[3], ink: pal[4] } };
+      sceneMotion = S.motion(theme, pic.naturalWidth, pic.naturalHeight);
+      if (!sceneMotion) return;
+      sizeScene();
+      window.addEventListener('resize', sizeScene);
+      sceneCanvas.classList.add('ready');
+      if (!paused) sceneRaf = requestAnimationFrame(sceneTick);
+    } catch (e) {
+      sceneMotion = null;
+      console.warn('scene motion could not start', e);
+    }
+  }
+  function sizeScene() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    let w = Math.max(1, Math.round(window.innerWidth * dpr)), h = Math.max(1, Math.round(window.innerHeight * dpr));
+    const k = Math.min(1, Math.sqrt((2560 * 1440) / (w * h)));
+    w = Math.round(w * k); h = Math.round(h * k);
+    if (sceneCanvas.width !== w || sceneCanvas.height !== h) { sceneCanvas.width = w; sceneCanvas.height = h; }
+  }
+  function sceneTick(now) {
+    sceneRaf = 0;
+    if (!sceneMotion || paused) return;
+    sceneRaf = requestAnimationFrame(sceneTick);
+    if (now - sceneLast < FRAME_MS - 2) return;
+    sceneLast = now;
+    const ctx = sceneCanvas.getContext('2d');
+    const nw = pic.naturalWidth, nh = pic.naturalHeight;
+    const cw = sceneCanvas.width, ch = sceneCanvas.height;
+    const fit = Math.max(cw / nw, ch / nh);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, cw, ch);
+    ctx.setTransform(fit, 0, 0, fit, (cw - nw * fit) / 2, (ch - nh * fit) / 2);
+    ctx.save();
+    try { sceneMotion.frame(ctx, (now - sceneStart) * (cfg.speed || 1)); } catch (e) {
+      // a scene that can't draw stops moving; the picture stays
+      sceneMotion = null;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, cw, ch);
+      console.warn('scene motion stopped', e);
+    }
+    ctx.restore();
+  }
 
   const glow = document.getElementById('glow');
   const glows = Array.isArray(cfg.glow) ? cfg.glow : [];
@@ -161,6 +217,8 @@
       if (paused === !!on) return;
       paused = !!on;
       for (const a of document.getAnimations()) { try { if (paused) a.pause(); else a.play(); } catch (_) { /* finished */ } }
+      if (paused && sceneRaf) { cancelAnimationFrame(sceneRaf); sceneRaf = 0; }
+      if (!paused && sceneMotion && !sceneRaf) sceneRaf = requestAnimationFrame(sceneTick);
       if (cfg.clock && !paused) tick();
       clearInterval(progressTimer);
       if (!paused && song && song.state === 'playing' && song.duration > 0) { drawProgress(); progressTimer = setInterval(drawProgress, 500); }
@@ -171,6 +229,7 @@
       else showSong(m);
     },
     get paused() { return paused; },
+    get sceneMoving() { return !!sceneMotion && !paused; },
     engine,
   };
 })();

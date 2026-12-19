@@ -191,6 +191,9 @@ function validateApply(p) {
         pauseCovered: live.pauseCovered !== false,
         media: live.media === true,
         mediaScreen: /^(all|-?\d{1,20})$/.test(String(live.mediaScreen)) ? String(live.mediaScreen) : 'all',
+        scene: /^[a-z]{2,16}$/.test(String(live.scene)) ? String(live.scene) : null,
+        palette: Array.isArray(live.palette) && live.palette.length === 5 && live.palette.every(c => hex6(c)) ? live.palette.map(hex6) : null,
+        emblem: /^[a-z]{2,16}$/.test(String(live.emblem)) ? String(live.emblem) : null,
       } : null,
     };
     if (animated && !out.wallpaper.live.colors.length) out.wallpaper.live.colors = ['FFFFFF'];

@@ -822,6 +822,26 @@
   };
   const EMBLEM_IN_SCENE = ['glass', 'burst', 'hills', 'jelly'];
 
+  // ---------- Worlds: scenes that live in their own file (worlds.js) ----------
+  // A world works out where everything goes first (layout), so the animated wallpaper can move
+  // things in exactly the places the picture has them. layout(W, H, k, r, s) -> L;
+  // paint(ctx, W, H, k, L, r, s, theme, opts); motion: { start(L, W, H, k, s) -> m, frame(ctx, m, t) }
+  const WORLDS = {};
+  function world(id, w) { WORLDS[id] = w; }
+  const seedOf = theme => { const k = theme.colors; return hashStr([theme.scene, k.bg, k.deep, k.accent, k.accent2, theme.emblem].join('|')); };
+  function layoutOf(w, theme, W, H) {
+    return w.layout ? w.layout(W, H, theme.colors, rng(seedOf(theme)), H / 1080) : {};
+  }
+  // The moving part of a world's picture, for a picture painted at W x H. null if it has none.
+  function motion(theme, W, H) {
+    const w = WORLDS[theme && theme.scene];
+    if (!w || !w.motion || !(W > 0 && H > 0)) return null;
+    const k = theme.colors, s = H / 1080;
+    const m = w.motion.start(layoutOf(w, theme, W, H), W, H, k, s, rng(seedOf(theme) ^ 0x2545f491));
+    return { frame: (ctx, t) => w.motion.frame(ctx, m, t) };
+  }
+  const has = id => !!(PAINTERS[id] || WORLDS[id]);
+
   // opts: { particles, amount, words, photo (a loaded <img>), photoTint }
   function paint(canvas, theme, opts) {
     const o = opts || {};
@@ -829,20 +849,25 @@
     const ctx = canvas.getContext('2d');
     const k = theme.colors;
     const s = H / 1080;
-    const seed = hashStr([theme.scene, k.bg, k.deep, k.accent, k.accent2, theme.emblem].join('|'));
+    const seed = seedOf(theme);
     const r = rng(seed);
+    const w = WORLDS[theme.scene];
     ctx.save();
     ctx.clearRect(0, 0, W, H);
-    (PAINTERS[theme.scene] || PAINTERS.soft)(ctx, W, H, k, r, s, theme, o);
+    if (w) {
+      ctx.save();
+      w.paint(ctx, W, H, k, layoutOf(w, theme, W, H), rng(seed ^ 0x9e3779b9), s, theme, o);
+      ctx.restore();
+    } else (PAINTERS[theme.scene] || PAINTERS.soft)(ctx, W, H, k, r, s, theme, o);
     if (o.particles) scatter(ctx, W, H, theme, o.amount == null ? 0.5 : o.amount, rng(seed ^ 0x5bd1e995), s);
     const light = D.isLight(k);
     if (theme.mascot && theme.scene !== 'jelly') mascot(ctx, W * 0.8, H * 0.76, H * 0.24, k);
-    if (theme.emblem && !EMBLEM_IN_SCENE.includes(theme.scene)) {
+    if (theme.emblem && !EMBLEM_IN_SCENE.includes(theme.scene) && !(w && w.emblem)) {
       const es = H * 0.06;
       ctx.save();
       ctx.shadowColor = rgba(k.accent, 0.6);
       ctx.shadowBlur = 18 * s;
-      drawGlyph(ctx, theme.emblem, W - es - H * 0.05, (theme.mascot ? H * 0.06 : H - es - H * 0.1), es, light ? hex(k.ink) : '#ffffff', 0.8);
+      drawGlyph(ctx, theme.emblem, W - es - H * 0.05, (theme.mascot || (w && w.emblemTop) ? H * 0.06 : H - es - H * 0.1), es, light ? hex(k.ink) : '#ffffff', 0.8);
       ctx.restore();
     }
     const words = String(o.words || '').trim();
@@ -868,5 +893,10 @@
     return canvas;
   }
 
-  (root.Gel = root.Gel || {}).scenes = { paint, drawGlyph, mascot };
+  // The drawing kit, shared with worlds.js
+  const kit = {
+    TAU, rng, hashStr, rgba, hex, mix, between, makeCanvas, vgrad, glow, grain, drawGlyph, stars, hillFn, tracePath, hillPath,
+    tree, mascot, bubble, orb, sparkle, petal, flower, isLight: k => D.isLight(k),
+  };
+  (root.Gel = root.Gel || {}).scenes = { paint, drawGlyph, mascot, world, motion, has, kit };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -6,6 +6,10 @@
   const G = isNode ? require('./glyphs.js') : root.Gel.glyphs;
 
   const GROUPS = [
+    { id: 'space', name: 'Space' },
+    { id: 'scapes', name: 'Big views' },
+    { id: 'city', name: 'City nights' },
+    { id: 'water', name: 'Water' },
     { id: 'glass', name: 'Glass and glow' },
     { id: 'anime', name: 'Anime' },
     { id: 'neon', name: 'Neon and games' },
@@ -14,6 +18,19 @@
 
   // The pictures Gel can paint. Every one is drawn fresh in your colours, at your screen's size.
   const SCENES = [
+    { id: 'blackhole', name: 'Black hole', blurb: 'A glowing disk bent round a black hole' },
+    { id: 'planet', name: 'Ringed planet', blurb: 'A giant world with rings and a moon' },
+    { id: 'peaks', name: 'Mirror lake', blurb: 'Mountains mirrored in a still lake' },
+    { id: 'dunes', name: 'Desert stars', blurb: 'Dunes under the Milky Way' },
+    { id: 'islands', name: 'Sky islands', blurb: 'Floating islands above the clouds' },
+    { id: 'meadow', name: 'Meadow', blurb: 'Tall grass under big clouds' },
+    { id: 'grove', name: 'Misty forest', blurb: 'Light through tall trees in fog' },
+    { id: 'skyline', name: 'City lights', blurb: 'A skyline mirrored in the bay' },
+    { id: 'alley', name: 'Neon alley', blurb: 'Signs glowing on a wet street' },
+    { id: 'rainglass', name: 'Rainy window', blurb: 'City lights through raindrops' },
+    { id: 'lanterns', name: 'Lantern lake', blurb: 'Lanterns rising over still water' },
+    { id: 'torii', name: 'Sea gate', blurb: 'A shrine gate standing in the sea' },
+    { id: 'reef', name: 'Reef', blurb: 'Sunbeams under the sea' },
     { id: 'glass', name: 'Glass', blurb: 'Frosted panes over a glow' },
     { id: 'aurora', name: 'Aurora', blurb: 'Northern lights over hills' },
     { id: 'horizon', name: 'Neon horizon', blurb: 'A striped sun over a neon grid' },
@@ -56,13 +73,43 @@
     t('dt-ramune', 'calm', 'Ramune Soda', 'Summer sky and fizz', c('E4F5FF', 'A9DCFF', '1E9BFF', '5CF2B5', '0F2E4A'), 'waves', 'bubbles', 'bubble'),
     t('dt-snow', 'calm', 'Snow Day', 'Pale hills and falling snow', c('EAF1FA', 'B9CCE6', '4A7BD8', '9EC1FF', '1B2A44'), 'hills', 'snow', 'snowflake'),
     t('dt-peach', 'calm', 'Peach Glass', 'Warm, light and frosted', c('FFF1E8', 'FFC9B0', 'FF7A59', 'FFB3D1', '3A1F18'), 'glass', 'none', 'heart'),
+    // Space
+    t('dt-event-horizon', 'space', 'Event Horizon', 'A black hole with a golden disk', c('0B0812', '030205', 'FFB347', 'FF5A1F', 'FFF3E6'), 'blackhole', 'none', 'planet'),
+    t('dt-cold-singularity', 'space', 'Cold Singularity', 'A black hole in icy blue light', c('070B18', '02040A', '6FD3FF', 'B26BFF', 'EAF6FF'), 'blackhole', 'none', 'star'),
+    t('dt-crimson-void', 'space', 'Crimson Void', 'A black hole glowing pink and red', c('12060C', '050103', 'FF4D6D', '8A3CFF', 'FFE9EE'), 'blackhole', 'stars', 'sparkle'),
+    t('dt-ringworld', 'space', 'Ringworld', 'A giant ringed planet and its moon', c('0E0A1E', '05030C', 'FF9EC4', '8B6BFF', 'F4EEFF'), 'planet', 'stars', 'planet'),
+    t('dt-jade-giant', 'space', 'Jade Giant', 'A green gas giant by a far sun', c('071612', '020806', '5CF2B5', '3EC6FF', 'E6FFF6'), 'planet', 'none', 'moon'),
+    // Big views
+    t('dt-alpine-dusk', 'scapes', 'Alpine Dusk', 'Snowy peaks mirrored in a lake', c('2A1838', '120A1C', 'FF9A6B', '9B7BFF', 'FFF1EA'), 'peaks', 'none', 'moon'),
+    t('dt-glacier', 'scapes', 'Glacier Morning', 'Pale peaks over a still lake', c('E8F1FB', 'B5CBE6', '3E7BD6', '8FB8FF', '15243D'), 'peaks', 'snow', 'snowflake'),
+    t('dt-desert-night', 'scapes', 'Desert Night', 'Dunes under the Milky Way', c('1A1024', '0A0610', 'FFB27A', 'B48CFF', 'FFF2E6'), 'dunes', 'none', 'star'),
+    t('dt-dune-sea', 'scapes', 'Dune Sea', 'Warm sand under a bright sun', c('FFEAD6', 'F3C49A', 'E0763A', 'F2A65A', '3D1F10'), 'dunes', 'none', 'sun'),
+    t('dt-skyward', 'scapes', 'Skyward', 'Floating islands above the clouds', c('E3F3FF', 'A8D8F5', '2F9BE0', '7FD6B8', '0F2D45'), 'islands', 'none', 'sun'),
+    t('dt-dream-isles', 'scapes', 'Dream Isles', 'Sky islands at twilight', c('241433', '0F0818', 'FF8FB8', '8B7BFF', 'FBEFFF'), 'islands', 'sparkles', 'star'),
+    t('dt-golden-hour', 'scapes', 'Golden Hour', 'Tall grass glowing at sunset', c('2B1A1E', '120A0C', 'FFB35C', 'FF7A8A', 'FFF0E0'), 'meadow', 'fireflies', 'sun'),
+    t('dt-summer-field', 'scapes', 'Summer Field', 'A green meadow on a blue day', c('E6F4FF', 'A9D3F2', '3FA34D', '6FB7F0', '14301C'), 'meadow', 'petals', 'leaf'),
+    t('dt-misty-forest', 'scapes', 'Misty Forest', 'Light through tall trees in fog', c('12251F', '06100C', '9BE7B8', '6FC2A0', 'E4F6EC'), 'grove', 'fireflies', 'leaf'),
+    t('dt-frost-wood', 'scapes', 'Frost Wood', 'A pale winter forest', c('E9EFF6', 'B9C8DC', '5579B5', 'A8C4EE', '172338'), 'grove', 'snow', 'snowflake'),
+    // City nights
+    t('dt-city-lights', 'city', 'City Lights', 'A skyline glittering over the bay', c('120E2A', '06040F', 'FF5FA2', '5AC8FF', 'EEF0FF'), 'skyline', 'none', 'star'),
+    t('dt-harbour-day', 'city', 'Harbour Day', 'A bright city by the water', c('E7F2FA', 'B4D2EA', '2D7FD3', '7CC8E8', '122638'), 'skyline', 'none', 'sun'),
+    t('dt-neon-alley', 'city', 'Neon Alley', 'Signs glowing on a wet street', c('0F0B1E', '05030C', 'FF3E9A', '3EE0FF', 'F0EAFF'), 'alley', 'rain', 'bolt'),
+    t('dt-night-market', 'city', 'Night Market', 'Warm lanterns and neon down an alley', c('1C0E10', '0A0405', 'FF8A3D', 'FF4F6E', 'FFF0E6'), 'alley', 'none', 'cat'),
+    t('dt-rainy-window', 'city', 'Rainy Window', 'City lights through raindrops', c('140F24', '07050F', 'FF6FAE', '6FB7FF', 'F2EEFF'), 'rainglass', 'none', 'drop'),
+    t('dt-soft-rain', 'city', 'Soft Rain', 'A misty window on a grey day', c('E9EDF3', 'BAC5D6', '6A7FA8', 'A4B7D9', '1E2638'), 'rainglass', 'none', 'drop'),
+    // Water
+    t('dt-lantern-night', 'water', 'Lantern Night', 'Lanterns rising over a still lake', c('140C1E', '07040C', 'FFA94D', 'FF6B6B', 'FFF1E2'), 'lanterns', 'none', 'sparkle'),
+    t('dt-sea-gate', 'water', 'Sea Gate', 'A shrine gate in the sea at sunset', c('2A1426', '12080F', 'FF8A4C', 'C46BFF', 'FFF0E8'), 'torii', 'none', 'gate'),
+    t('dt-morning-gate', 'water', 'Morning Gate', 'A shrine gate on a calm pink sea', c('FFE9EC', 'F5BBC8', 'D9455B', 'FF9EAE', '3A1520'), 'torii', 'petals', 'sakura'),
+    t('dt-coral-light', 'water', 'Coral Light', 'Sunbeams under the sea', c('062538', '020E18', '3EE0D0', '4FA8FF', 'E6FBFF'), 'reef', 'bubbles', 'bubble'),
+    t('dt-lagoon', 'water', 'Lagoon', 'Clear turquoise shallows', c('DFF8F6', '9FE3DE', '1E9E9A', '4FC3F7', '0E3133'), 'reef', 'bubbles', 'drop'),
   ];
 
   function presetOf(id) { return THEMES.find(x => x.id === id) || null; }
 
   function defaultSettings() {
     return {
-      wallpaper: { on: true, motion: 'still', amount: 0.5, speed: 1, clock: true, nowPlaying: true, nowPlayingScreen: 'all', words: '', pauseCovered: true, startup: true, photoTint: 0.35 },
+      wallpaper: { on: true, motion: 'still', amount: 0.5, speed: 1, clock: true, nowPlaying: true, nowPlayingScreen: 'all', words: '', pauseCovered: true, startup: true, photoTint: 0.35, sceneMotion: true },
       taskbar: { glass: true, look: 'acrylic', tint: 'deep', strength: 0.45, maximised: 'keep', align: 'keep' },
       windows: { mode: 'theme', accent: 'theme', custom: 'FF5FA2', accentBars: false, accentTitles: false },
     };
@@ -90,6 +137,7 @@
         pauseCovered: w.pauseCovered !== false,
         startup: w.startup !== false,
         photoTint: num(w.photoTint, 0, 0.8, 0.35),
+        sceneMotion: w.sceneMotion !== false,
       },
       taskbar: {
         glass: tb.glass !== false,
@@ -223,6 +271,10 @@
       clockInk: k.ink,
       clockGlow: k.accent,
       bg: k.bg,
+      // the moving parts of the picture itself (only some scenes have them)
+      scene: w.sceneMotion === false ? null : theme.scene,
+      palette: [k.bg, k.deep, k.accent, k.accent2, k.ink],
+      emblem: theme.emblem || null,
       pauseCovered: w.pauseCovered,
       media: w.nowPlaying,
       mediaScreen: w.nowPlayingScreen,

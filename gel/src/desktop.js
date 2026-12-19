@@ -101,11 +101,32 @@
         <span class="chip-label"><span class="chip-name">${escapeHtml(th.name)}</span><small>${escapeHtml(small)}</small></span>
       </button>`;
   }
+  // Pictures are painted a few at a time, so opening a long list never stutters
+  const paintQueue = [];
+  let paintTimer = 0;
+  function queuePaint(key, job) {
+    const i = paintQueue.findIndex(q => q.key === key);
+    if (i >= 0) paintQueue.splice(i, 1);
+    paintQueue.push({ key, job });
+    if (!paintTimer) paintTimer = requestAnimationFrame(runPaints);
+  }
+  function runPaints() {
+    paintTimer = 0;
+    const until = performance.now() + 12;
+    while (paintQueue.length && performance.now() < until) {
+      const { job } = paintQueue.shift();
+      try { job(); } catch (e) { console.warn('could not paint a picture', e); }
+    }
+    if (paintQueue.length) paintTimer = requestAnimationFrame(runPaints);
+  }
   function paintCards(root, list) {
     root.querySelectorAll('.dt-card canvas').forEach((cv, i) => {
       const th = list[i];
       if (!th) return;
-      S.paint(cv, th, { particles: th.effect !== 'none', amount: 0.5, photo: photoNow(th.photo, () => paintCards(root, list)), photoTint: state.settings.wallpaper.photoTint });
+      queuePaint(cv, () => {
+        if (!cv.isConnected) return;
+        S.paint(cv, th, { particles: th.effect !== 'none', amount: 0.5, photo: photoNow(th.photo, () => paintCards(root, list)), photoTint: state.settings.wallpaper.photoTint });
+      });
     });
   }
 
@@ -155,7 +176,10 @@
           ctx.fillText('+', cv.width / 2, cv.height / 2);
           return;
         }
-        S.paint(cv, Object.assign({}, th, { scene: sc, mascot: false }), { particles: false, photo: photoNow(th.photo, paintScenes), photoTint: state.settings.wallpaper.photoTint });
+        const look = Object.assign({}, th, { scene: sc, mascot: false });
+        queuePaint(cv, () => {
+          if (cv.isConnected) S.paint(cv, look, { particles: false, photo: photoNow(th.photo, paintScenes), photoTint: state.settings.wallpaper.photoTint });
+        });
       });
     }, 60);
   }
@@ -184,6 +208,7 @@
     $('#dtEmblem').checked = !!th.emblem;
     $('#dtMascot').checked = th.mascot;
     $('#dtClock').checked = w.clock;
+    $('#dtSceneMotion').checked = w.sceneMotion;
     $('#dtNowPlaying').checked = w.nowPlaying;
     renderScreens();
     $('#dtPause').checked = w.pauseCovered;
@@ -405,6 +430,24 @@
   // ---------- The pretend desktop ----------
   let fxEngine = null;
   let fxKey = '';
+  // The scene's own moving parts, in the preview (the same code as the animated wallpaper)
+  let sceneMotion = null, sceneKey = '', sceneRaf = 0, sceneLast = 0;
+  const sceneStart = performance.now();
+  function stopScene() { if (sceneRaf) cancelAnimationFrame(sceneRaf); sceneRaf = 0; sceneMotion = null; sceneKey = ''; }
+  function sceneTick(now) {
+    sceneRaf = 0;
+    if (!sceneMotion || ui.getApp() !== 'desktop' || document.hidden) return;
+    sceneRaf = requestAnimationFrame(sceneTick);
+    if (now - sceneLast < 31) return;
+    sceneLast = now;
+    const cv = $('#dtScene');
+    const ctx = cv.getContext('2d');
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    ctx.save();
+    try { sceneMotion.frame(ctx, (now - sceneStart) * state.settings.wallpaper.speed); } catch (e) { console.warn('scene motion stopped', e); stopScene(); }
+    ctx.restore();
+  }
   let paintQueued = false;
   function schedulePaint() {
     if (paintQueued) return;
@@ -429,6 +472,19 @@
       ctx.fillRect(0, 0, canvas.width, canvas.height);
     }
     screen.classList.toggle('animated', animated);
+    const wantScene = animated && st.wallpaper.sceneMotion && th.scene !== 'photo';
+    const sk = wantScene ? JSON.stringify([th.scene, th.colors, th.emblem, canvas.width, canvas.height]) : '';
+    if (sk !== sceneKey) {
+      stopScene();
+      if (wantScene) {
+        const sc = $('#dtScene');
+        sc.width = canvas.width; sc.height = canvas.height;
+        sc.getContext('2d').clearRect(0, 0, sc.width, sc.height);
+        try { sceneMotion = S.motion(th, canvas.width, canvas.height); } catch (_) { sceneMotion = null; }
+        sceneKey = sk;
+        if (sceneMotion) sceneRaf = requestAnimationFrame(sceneTick);
+      }
+    }
     const glows = [th.colors.accent, th.colors.accent2, C.mix(th.colors.accent, th.colors.accent2, 0.5)];
     $$('#dtGlow i').forEach((el, i) => { el.style.background = `radial-gradient(closest-side, ${hex(glows[i])}, transparent)`; });
     screen.classList.toggle('light-theme', D.isLight(th.colors));
@@ -587,6 +643,7 @@
   });
   $('#dtMascot').addEventListener('change', e => { state.theme.mascot = e.target.checked; changed(); });
   $('#dtClock').addEventListener('change', e => { state.settings.wallpaper.clock = e.target.checked; changed(); });
+  $('#dtSceneMotion').addEventListener('change', e => { state.settings.wallpaper.sceneMotion = e.target.checked; changed(); });
   $('#dtNowPlaying').addEventListener('change', e => { state.settings.wallpaper.nowPlaying = e.target.checked; changed(); refreshMedia(); });
   $('#dtNpScreens').addEventListener('click', e => {
     const b = e.target.closest('[data-dt-screen]');
@@ -889,12 +946,16 @@
     renderStatus();
     refreshStatus();
   }
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && sceneMotion && !sceneRaf) sceneRaf = requestAnimationFrame(sceneTick);
+  });
   window.addEventListener('gel:app', e => {
     if (e.detail === 'desktop') open();
     else {
       clearInterval(clockTimer);
       clearInterval(mediaTimer);
       if (fxEngine) { fxEngine.destroy(); fxEngine = null; fxKey = ''; }
+      stopScene();
     }
   });
   if (ui.getApp() === 'desktop') open();

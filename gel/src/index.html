@@ -475,6 +475,7 @@
             <div class="toggles">
               <label class="switch"><input type="checkbox" id="dtEmblem"><span class="switch-track" aria-hidden="true"></span><span>The theme's emblem<small>A small symbol like a blossom, a star or a flame.</small></span></label>
               <label class="switch"><input type="checkbox" id="dtMascot"><span class="switch-track" aria-hidden="true"></span><span>Gel the jelly<small>Gel's mascot keeps you company in the corner.</small></span></label>
+              <label class="switch" data-dt-anim><input type="checkbox" id="dtSceneMotion"><span class="switch-track" aria-hidden="true"></span><span>Moving scene<small>Parts of the picture move too: water sparkles, lights flicker, the black hole's disk turns. Only some scenes have this.</small></span></label>
               <label class="switch" data-dt-anim><input type="checkbox" id="dtClock"><span class="switch-track" aria-hidden="true"></span><span>Big clock<small>The time and date, on the right of your animated wallpaper.</small></span></label>
               <label class="switch" data-dt-anim><input type="checkbox" id="dtNowPlaying"><span class="switch-track" aria-hidden="true"></span><span>Now playing<small>The song, artist and cover from Spotify, or anything else playing, with a progress bar. It fades away when nothing plays.</small></span></label>
             </div>
@@ -1024,6 +1025,7 @@
         <div class="preview dt-preview" id="dtPreview">
           <div class="d-screen" id="dtScreen">
             <canvas id="dtCanvas" aria-label="Wallpaper preview"></canvas>
+            <canvas id="dtScene" class="d-scene" aria-hidden="true"></canvas>
             <div class="d-glow" id="dtGlow" aria-hidden="true"><i></i><i></i><i></i></div>
             <div class="d-fx" id="dtFxLayer" aria-hidden="true"></div>
             <div class="d-side" aria-hidden="true">
@@ -1119,6 +1121,7 @@
   <script src="lib/desktop-apply.js"></script>
   <script src="lib/island-skins.js"></script>
   <script src="lib/scenes.js"></script>
+  <script src="lib/worlds.js"></script>
   <script src="desktop.js"></script>
 </body>
 </html>
