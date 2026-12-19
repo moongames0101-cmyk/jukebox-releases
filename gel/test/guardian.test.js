@@ -159,3 +159,19 @@ test('a broken record file is started afresh rather than stopping Gel', () => {
   assert.equal(s.g.begin([]).safe, false);
   assert.equal(journal(s.dir).running.version, '1.3.61');
 });
+
+test("after going back, the version before starts normally (the trouble was the newer version's)", () => {
+  const s = setup({ version: '1.3.61' });
+  s.g.begin([]);
+  s.g.cleanQuit();
+  const at = s.at() + 60 * MIN;
+  setup({ dir: s.dir, clock: at, version: '1.3.62' }).g.begin([]);
+  setup({ dir: s.dir, clock: at + 2 * MIN, version: '1.3.62' }).g.begin(['--gel-recovered=freeze']);
+  const bad = setup({ dir: s.dir, clock: at + 4 * MIN, version: '1.3.62', installerFor: () => 'old.exe' });
+  assert.ok(bad.g.begin(['--gel-recovered=freeze']).goBack);
+  bad.g.goingBack();
+  bad.g.cleanQuit();
+  const old = setup({ dir: s.dir, clock: at + 5 * MIN, version: '1.3.61' }).g.begin(['--updated']);
+  assert.equal(old.safe, false);
+  assert.equal(old.goBack, null);
+});

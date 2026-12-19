@@ -89,6 +89,8 @@ async function waitFor(start, ms) {
   const islandBefore = fs.existsSync(islandPath) ? fs.readFileSync(islandPath) : null;
   fs.writeFileSync(islandPath, JSON.stringify({ on: true, popups: { song: false, volume: false, gel: false } }));
   try { fs.unlinkSync(out); } catch (_) { /* first run */ }
+  // Earlier checks end Gel on purpose; that mustn't put this one in safe mode
+  try { fs.unlinkSync(path.join(dataDir, 'gel-runs.json')); } catch (_) { /* none */ }
   const song = pretendSong();
   await sleep(4000);
   const started = Date.now();

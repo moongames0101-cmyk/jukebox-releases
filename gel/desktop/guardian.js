@@ -165,7 +165,9 @@ function createGuardian({
     }
     if (runs.versions.current !== version) {
       runs.versions = { current: version, previous: runs.versions.current || null, updatedAt: t };
-      if (runs.safe && runs.safe.version !== version) { log(`a new version (${version}): leaving safe mode to try it`); runs.safe = null; }
+      if (runs.safe && runs.safe.version !== version) { log(`a different version (${version}): leaving safe mode to try it`); runs.safe = null; }
+      // Another version's trouble isn't held against this one (after an update, or after going back)
+      runs.trouble = runs.trouble.filter(x => x.version === version);
     }
     const recent = runs.trouble.filter(x => t - x.at <= SAFE_WINDOW_MS);
     let goBack = null;

@@ -539,6 +539,12 @@ function installUpdate() {
   return { ok: true };
 }
 ipcMain.handle('gel:update-install', () => installUpdate());
+// Windows restarting, shutting down or signing out ends Gel without a normal quit: that isn't
+// trouble, so the run is marked as ended properly (any of Gel's windows hears it)
+app.on('browser-window-created', (_e, w) => {
+  w.on('session-end', () => { if (guardian) { try { guardian.cleanQuit(); } catch (_) { /* ending anyway */ } } });
+});
+
 // ---------- Gel health (Desktop > Setup) ----------
 function healthNow() {
   const g = guardian ? guardian.status() : {};
@@ -623,7 +629,8 @@ function showMainWindow() {
 }
 
 // Only one Gel at a time: opening it again brings the existing window forward
-if (!app.requestSingleInstanceLock()) {
+const FIRST_GEL = app.requestSingleInstanceLock();
+if (!FIRST_GEL) {
   app.quit();
 } else {
   app.on('second-instance', () => { if (app.isReady()) showMainWindow(); });
@@ -635,6 +642,8 @@ app.whenReady().then(() => {
     require('./desktop/selftest').selftest({ app, BrowserWindow, screen, appDir: __dirname });
     return;
   }
+  // A second Gel only hands over to the first: it mustn't touch the run record or start a watchdog
+  if (!FIRST_GEL) return;
   if (guardian) startedAs = guardian.begin(process.argv);
   if (startedAs.goBack && goBack(startedAs.goBack)) return;
   const liveOn = desktop.start({ safe: startedAs.safe });
