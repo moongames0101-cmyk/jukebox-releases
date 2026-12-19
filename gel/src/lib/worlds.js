@@ -239,7 +239,7 @@
     x.globalCompositeOperation = 'source-atop';
     for (const [px, py, rad] of puffs) {
       const sg = x.createRadialGradient(px, py + rad * 0.9, rad * 0.2, px, py + rad * 0.6, rad * 1.1);
-      sg.addColorStop(0, rgba(shade, 0.4));
+      sg.addColorStop(0, rgba(shade, 0.28));
       sg.addColorStop(1, rgba(shade, 0));
       x.fillStyle = sg;
       x.fillRect(px - rad * 1.2, py - rad * 0.2, rad * 2.4, rad * 1.6);
@@ -2573,7 +2573,7 @@
       for (const cl of L.clouds) {
         const puffs = [];
         for (let i = 0; i < 3; i++) puffs.push(...cloudPuffs(cl.x + between(r, -0.2, 0.2) * cl.w, cl.y - i * cl.h * 0.35, cl.w * (1 - i * 0.25), cl.h * (1 - i * 0.15), r));
-        const lit = c.light ? 'FFFFFF' : mix(k.accent, 'FFE7C8', 0.55), shade = c.light ? mix(c.top, c.low, 0.4) : mix(c.top, k.accent2, 0.35);
+        const lit = c.light ? 'FFFFFF' : mix(k.accent, 'FFE7C8', 0.55), shade = c.light ? mix(c.top, c.low, 0.4) : mix(mix(c.low, c.top, 0.35), k.accent2, 0.2);
         cloudLayer(ctx, W, H, puffs, lit, shade, s, c.light ? 0.95 : 0.85);
       }
       rays(ctx, sun.x, sun.y, H * 1.3, Math.PI * 0.55, Math.PI * 1.5, 14, c.sun, c.light ? 0.045 : 0.06, r, 0.03);
@@ -2593,7 +2593,7 @@
           ctx.fillStyle = hex(mix(c.hill[i], c.light ? k.ink : '000000', 0.35));
           ctx.fillRect(x - th * 0.04, y - th * 0.5, th * 0.08, th * 0.55);
           for (let q = 0; q < 6; q++) { ctx.beginPath(); ctx.arc(x + between(r, -0.3, 0.3) * th, y - th * (0.55 + between(r, 0, 0.35)), th * between(r, 0.2, 0.32), 0, TAU); ctx.fill(); }
-          ctx.fillStyle = rgba(c.sun, 0.25);
+          ctx.fillStyle = rgba(c.sun, 0.1);
           ctx.beginPath(); ctx.arc(x + (sun.x > x ? 0.15 : -0.15) * th, y - th * 0.8, th * 0.2, 0, TAU); ctx.fill();
         }
       });

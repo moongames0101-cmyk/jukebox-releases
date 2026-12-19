@@ -78,6 +78,8 @@ async function selftest({ app, BrowserWindow, screen, appDir }) {
         image: img, effect: 'none', colors: ['FFFFFF'], glow: ['FF5FA2', 'FF5FA2', 'FF5FA2'], amount: 0.5, speed: 1,
         drift: true, clock: true, clockInk: 'FFFFFF', clockGlow: 'FF5FA2', bg: 'FF5FA2', pauseCovered: true,
         media: true, mediaScreen: 'all',
+        // a scene with moving parts that stay away from the pixels checked below
+        scene: 'planet', palette: ['FF5FA2', '3A0A22', 'FF5FA2', '9B6BFF', 'FFFFFF'], emblem: null,
       });
       run.live = st;
       await new Promise(res => setTimeout(res, 3500));
@@ -85,7 +87,7 @@ async function selftest({ app, BrowserWindow, screen, appDir }) {
         const buf = w.getNativeWindowHandle();
         run.attached.push(await helper.call('is-attached', { hwnd: Number(buf.readBigUInt64LE(0)) }));
         run.pages.push(await w.webContents.executeJavaScript(
-          '({ picture: document.getElementById("pic").classList.contains("ready"), animations: document.getAnimations().length, clock: document.getElementById("time").textContent, visible: document.visibilityState })'));
+          '({ picture: document.getElementById("pic").classList.contains("ready"), animations: document.getAnimations().length, clock: document.getElementById("time").textContent, visible: document.visibilityState, scene: window.gelLive.sceneMoving })'));
       }
       // The now-playing card shows a song it's given
       run.nowPlaying = await Promise.all(BrowserWindow.getAllWindows().map(async w => {
@@ -99,12 +101,12 @@ async function selftest({ app, BrowserWindow, screen, appDir }) {
       run.visible = run.pixels.filter(pinkish).length >= 2;
       live.pause(true);
       await new Promise(res => setTimeout(res, 300));
-      run.runningWhilePaused = await Promise.all(BrowserWindow.getAllWindows().map(w => w.webContents.executeJavaScript('document.getAnimations().filter(a => a.playState === "running").length')));
+      run.runningWhilePaused = await Promise.all(BrowserWindow.getAllWindows().map(w => w.webContents.executeJavaScript('document.getAnimations().filter(a => a.playState === "running").length + (window.gelLive.sceneMoving ? 1 : 0)')));
       await live.stop();
       await new Promise(res => setTimeout(res, 1200));
       run.windowsAfterStop = BrowserWindow.getAllWindows().length;
       run.pixelsAfter = samplePixels(points);
-      run.ok = !!st.running && run.attached.length > 0 && run.attached.every(Boolean) && run.pages.every(p => p.picture && p.animations > 0 && p.clock)
+      run.ok = !!st.running && run.attached.length > 0 && run.attached.every(Boolean) && run.pages.every(p => p.picture && p.animations > 0 && p.clock && p.scene)
         && run.nowPlaying.every(n => n.on && n.title === 'Gel check song' && n.app === 'Spotify')
         && run.runningWhilePaused.every(n => n === 0) && run.windowsAfterStop === 0;
       result.runs.push(run);
