@@ -146,6 +146,8 @@ function measure(label, a, b, gelPid, m) {
   ].join('\n');
   const player = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', song], { windowsHide: true, stdio: 'ignore' });
 
+  // The desktop showing, as when someone looks at their wallpaper (the build machine may have windows open)
+  try { execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', '(New-Object -ComObject Shell.Application).MinimizeAll()'], { windowsHide: true, timeout: 30000 }); } catch (_) { /* carry on */ }
   const gel = spawn(electron, [path.join(__dirname, '..', '..'), '--gel-background', '--gel-watchdog'], {
     env: Object.assign({}, process.env, { GEL_METRICS_OUT: metricsOut }), stdio: 'ignore',
   });
@@ -154,11 +156,13 @@ function measure(label, a, b, gelPid, m) {
     await sleep(WARM_S * 1000);
     const m0 = lastMetrics();
     if (!m0) throw new Error('Gel never wrote its measurements');
-    say(`Gel's windows: ${m0.wins.map(w => `${w.title || w.url} (${w.pid})`).join(', ')}`);
+    const state = m => m.wins.map(w => `${w.title || w.url} (${w.pid}${w.visible ? '' : ', hidden'}${w.live ? `, ${w.live.paused ? 'paused' : 'running'}, scene ${w.live.scene ? 'moving' : 'still'}` : ''})`).join(', ');
+    say(`Gel's windows: ${state(m0)}`);
     let a = snapshot();
     await sleep(PLAY_S * 1000);
     let b = snapshot();
     const m1 = lastMetrics();
+    say(`Gel's windows now: ${state(m1)}`);
     results.push(measure('While a song plays', a, b, gel.pid, m1));
     say(`helper requests so far: quick ${JSON.stringify(m1.helpers.quick.counts)}; slow ${JSON.stringify(m1.helpers.slow.counts)}`);
     try { player.kill(); } catch (_) { /* gone */ }

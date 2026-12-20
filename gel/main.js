@@ -734,9 +734,12 @@ function stressCheck() {
 // For measuring Gel on the build machine (test/windows/resource-check.js): every 10 s, which of
 // Gel's processes is which window, and the helpers' process ids
 if (process.env.GEL_METRICS_OUT) {
-  setInterval(() => {
+  setInterval(async () => {
     try {
-      const wins = BrowserWindow.getAllWindows().filter(w => !w.isDestroyed()).map(w => ({ pid: w.webContents.getOSProcessId(), title: w.getTitle(), url: w.webContents.getURL().split('/').slice(-2).join('/').split('#')[0] }));
+      const wins = await Promise.all(BrowserWindow.getAllWindows().filter(w => !w.isDestroyed()).map(async w => ({
+        pid: w.webContents.getOSProcessId(), title: w.getTitle(), url: w.webContents.getURL().split('/').slice(-2).join('/').split('#')[0], visible: w.isVisible(),
+        live: await w.webContents.executeJavaScript('window.gelLive ? { paused: window.gelLive.paused, scene: window.gelLive.sceneMoving } : null').catch(() => null),
+      })));
       const h = desktop.health();
       const line = JSON.stringify({ t: Date.now(), wins, helpers: h.helpers, metrics: app.getAppMetrics().map(m => ({ pid: m.pid, type: m.type, cpu: m.cpu.percentCPUUsage, ws: m.memory.workingSetSize, priv: m.memory.privateBytes })) });
       fs.appendFileSync(process.env.GEL_METRICS_OUT, `${line}\n`);
