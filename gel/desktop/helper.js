@@ -30,6 +30,8 @@ function createHelper({ script = path.join(__dirname, 'helper.ps1'), dataDir = '
   let lastTrouble = null;
   let startedAt = 0;
   let revive = null;
+  // How often each request is made (for Gel health and measuring)
+  const counts = {};
 
   function failAll(message) {
     for (const p of pending.values()) p.reject(new Error(message));
@@ -123,6 +125,7 @@ function createHelper({ script = path.join(__dirname, 'helper.ps1'), dataDir = '
 
   function call(cmd, args = {}, { timeout } = {}) {
     if (!child) start();
+    counts[cmd] = (counts[cmd] || 0) + 1;
     const id = ++seq;
     const began = Date.now();
     const limit = timeout || timeoutMs;
@@ -162,7 +165,7 @@ function createHelper({ script = path.join(__dirname, 'helper.ps1'), dataDir = '
     setTimeout(() => { try { proc.kill(); } catch (_) { /* already gone */ } }, 1500);
   }
 
-  const status = () => ({ running: !!child, restarts, lastTrouble, pending: pending.size, since: child ? startedAt : 0 });
+  const status = () => ({ running: !!child, restarts, lastTrouble, pending: pending.size, since: child ? startedAt : 0, pid: child && child.pid ? child.pid : 0, counts: Object.assign({}, counts) });
   return { call, stop, restart, keep, on, status, running: () => !!child };
 }
 

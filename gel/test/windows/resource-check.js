@@ -1,0 +1,188 @@
+// How much CPU and memory Gel uses on the Windows build machine, set up the way a person who uses
+// everything would have it: the island as the taskbar with notifications and pop-ups, and the
+// animated wallpaper with a moving scene (the black hole) and the now-playing card, while a song
+// plays (a pretend one, through Windows' media controls) and then while nothing plays.
+//
+// It reports each of Gel's processes (which window a page belongs to comes from Gel itself, see
+// GEL_METRICS_OUT in main.js), the helpers and watchers, and totals. It only reports; it never fails
+// the build. The build machine has no graphics card, so drawing costs CPU there that a real PC
+// spends on its graphics card: compare runs with each other, not with a real PC.
+const { spawn, execFileSync } = require('child_process');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const electron = require('electron');
+const { solidPng } = require('../../desktop/selftest');
+
+const tmp = process.env.RUNNER_TEMP || os.tmpdir();
+const dataDir = path.join(process.env.APPDATA, 'Gel', 'desktop');
+const metricsOut = path.join(tmp, 'gel-metrics.jsonl');
+const WARM_S = Number(process.env.GEL_MEASURE_WARM || 45);
+const PLAY_S = Number(process.env.GEL_MEASURE_PLAY || 120);
+const IDLE_S = Number(process.env.GEL_MEASURE_IDLE || 90);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const lines = [];
+const say = l => { lines.push(l); console.log(l); };
+
+function snapshot() {
+  const script = "Get-CimInstance Win32_Process | Where-Object { $_.Name -in @('electron.exe','powershell.exe','conhost.exe','csc.exe') } | ForEach-Object { [pscustomobject]@{ id = $_.ProcessId; parent = $_.ParentProcessId; name = $_.Name; cmd = [string]$_.CommandLine; k = [double]$_.KernelModeTime; u = [double]$_.UserModeTime; ws = [double]$_.WorkingSetSize; priv = [double]$_.PrivatePageCount } } | ConvertTo-Json -Compress";
+  const out = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', windowsHide: true, timeout: 60000, maxBuffer: 64 * 1024 * 1024 });
+  const list = JSON.parse(out || '[]');
+  return { t: Date.now(), list: Array.isArray(list) ? list : [list] };
+}
+
+function lastMetrics() {
+  try {
+    const ls = fs.readFileSync(metricsOut, 'utf8').trim().split(/\r?\n/);
+    return JSON.parse(ls[ls.length - 1]);
+  } catch (_) { return null; }
+}
+
+// Which of Gel's processes is what
+function roleOf(p, gelPid, m, mine) {
+  if (p.name === 'electron.exe') {
+    if (p.id === gelPid) return 'Gel (main)';
+    const type = (/--type=([a-z-]+)/.exec(p.cmd) || [])[1] || '';
+    if (type === 'renderer') {
+      const w = m && m.wins.filter(x => x.pid === p.id);
+      if (w && w.length) return `page: ${[...new Set(w.map(x => x.title || x.url))].join(' + ')}`;
+      return 'page (no window)';
+    }
+    if (type === 'gpu-process') return 'graphics';
+    if (type === 'utility') return `utility ${(/--utility-sub-type=([\w.]+)/.exec(p.cmd) || [])[1] || ''}`.trim();
+    return type || 'electron';
+  }
+  if (p.name === 'powershell.exe') {
+    if (/helper\.ps1/i.test(p.cmd)) {
+      const h = m && m.helpers;
+      if (h && h.quick && h.quick.pid === p.id) return 'helper (quick)';
+      if (h && h.slow && h.slow.pid === p.id) return 'helper (slow)';
+      return 'helper';
+    }
+    if (/gel-watchdog/i.test(p.cmd)) return 'watchdog';
+    if (/taskbar-guard/i.test(p.cmd)) return 'taskbar watcher';
+    return 'powershell (Gel)';
+  }
+  if (p.name === 'conhost.exe') return 'console host';
+  return p.name;
+}
+
+// Gel's processes: the Electron tree under Gel, and PowerShells that run Gel's scripts (and their consoles)
+function gelProcesses(snap, gelPid) {
+  const byId = new Map(snap.list.map(p => [p.id, p]));
+  const inTree = p => { for (let q = p, i = 0; q && i < 20; q = byId.get(q.parent), i++) if (q.id === gelPid) return true; return false; };
+  const ours = snap.list.filter(p => {
+    if (p.name === 'electron.exe') return inTree(p);
+    if (p.name === 'powershell.exe') return /helper\.ps1|gel-watchdog|taskbar-guard/i.test(p.cmd);
+    return false;
+  });
+  const ids = new Set(ours.map(p => p.id));
+  for (const p of snap.list) if ((p.name === 'conhost.exe' || p.name === 'csc.exe') && ids.has(p.parent)) ours.push(p);
+  return ours;
+}
+
+function measure(label, a, b, gelPid, m) {
+  const secs = (b.t - a.t) / 1000;
+  const before = new Map(gelProcesses(a, gelPid).map(p => [p.id, p]));
+  const rows = [];
+  for (const p of gelProcesses(b, gelPid)) {
+    const q = before.get(p.id);
+    const cpu = q ? ((p.k + p.u) - (q.k + q.u)) / 1e7 / secs * 100 : null; // % of one CPU core
+    rows.push({ role: roleOf(p, gelPid, m), id: p.id, cpu, ws: p.ws / 1048576, priv: p.priv / 1048576 });
+  }
+  rows.sort((x, y) => (y.cpu || 0) - (x.cpu || 0));
+  const tot = rows.reduce((t, r) => ({ cpu: t.cpu + (r.cpu || 0), ws: t.ws + r.ws, priv: t.priv + r.priv }), { cpu: 0, ws: 0, priv: 0 });
+  say(`\n${label} (${secs.toFixed(0)} s): total CPU ${tot.cpu.toFixed(1)}% of one core, memory ${tot.ws.toFixed(0)} MB in use (${tot.priv.toFixed(0)} MB private)`);
+  say('| part | CPU % of a core | memory MB | private MB |');
+  say('|---|---|---|---|');
+  for (const r of rows) say(`| ${r.role} | ${r.cpu == null ? 'new' : r.cpu.toFixed(2)} | ${r.ws.toFixed(0)} | ${r.priv.toFixed(0)} |`);
+  return { label, tot, rows };
+}
+
+(async () => {
+  fs.mkdirSync(dataDir, { recursive: true });
+  const keep = {};
+  for (const f of ['island.json', 'live.json', 'startup.json']) { const p = path.join(dataDir, f); keep[f] = fs.existsSync(p) ? fs.readFileSync(p) : null; }
+  for (const f of ['gel-runs.json', 'gel-restarts.txt']) { try { fs.unlinkSync(path.join(dataDir, f)); } catch (_) { /* none */ } }
+  try { fs.unlinkSync(metricsOut); } catch (_) { /* first run */ }
+  const pic = path.join(dataDir, 'gel-measure.png');
+  fs.writeFileSync(pic, solidPng(1920, 1080, [11, 8, 18]));
+  fs.writeFileSync(path.join(dataDir, 'island.json'), JSON.stringify({ on: true, taskbar: true, notes: { on: true, off: [] }, popups: { song: true, volume: true, gel: true }, motion: 'calm' }));
+  fs.writeFileSync(path.join(dataDir, 'live.json'), JSON.stringify({
+    on: true,
+    config: {
+      image: pic, effect: 'none', colors: ['FFB347'], glow: ['FFB347', 'FF5A1F', 'FF8733'], amount: 1, speed: 1.5, drift: true,
+      clock: true, clockInk: 'FFF3E6', clockGlow: 'FFB347', bg: '0B0812', pauseCovered: true, media: true, mediaScreen: 'all',
+      scene: 'blackhole', palette: ['0B0812', '030205', 'FFB347', 'FF5A1F', 'FFF3E6'], emblem: 'planet',
+    },
+  }));
+  fs.writeFileSync(path.join(dataDir, 'startup.json'), JSON.stringify({ live: true }));
+
+  // A pretend song, playing for as long as the measuring takes
+  const cover = path.join(tmp, 'gel-measure-cover.png');
+  fs.writeFileSync(cover, solidPng(300, 300, [255, 95, 162]));
+  const song = [
+    "$ErrorActionPreference = 'Stop'",
+    'Add-Type -AssemblyName System.Runtime.WindowsRuntime',
+    "$asTask = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' } | Select-Object -First 1",
+    '$null = [Windows.Media.Playback.MediaPlayer, Windows.Media, ContentType = WindowsRuntime]',
+    '$null = [Windows.Storage.StorageFile, Windows.Storage, ContentType = WindowsRuntime]',
+    '$null = [Windows.Storage.Streams.RandomAccessStreamReference, Windows.Storage.Streams, ContentType = WindowsRuntime]',
+    '$p = New-Object Windows.Media.Playback.MediaPlayer',
+    '$p.CommandManager.IsEnabled = $false',
+    '$smtc = $p.SystemMediaTransportControls',
+    '$smtc.IsEnabled = $true; $smtc.IsPlayEnabled = $true; $smtc.IsPauseEnabled = $true; $smtc.IsNextEnabled = $true',
+    "$smtc.PlaybackStatus = 'Playing'",
+    '$u = $smtc.DisplayUpdater',
+    "$u.Type = 'Music'",
+    "$u.MusicProperties.Title = 'Gel measure song'",
+    "$u.MusicProperties.Artist = 'Gel'",
+    `$t = $asTask.MakeGenericMethod([Windows.Storage.StorageFile]).Invoke($null, @([Windows.Storage.StorageFile]::GetFileFromPathAsync('${cover.replace(/'/g, "''")}')))`,
+    '$null = $t.Wait(5000)',
+    '$u.Thumbnail = [Windows.Storage.Streams.RandomAccessStreamReference]::CreateFromFile($t.Result)',
+    '$u.Update()',
+    "'ready'",
+    'Start-Sleep -Seconds 900',
+  ].join('\n');
+  const player = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', song], { windowsHide: true, stdio: 'ignore' });
+
+  const gel = spawn(electron, [path.join(__dirname, '..', '..'), '--gel-background', '--gel-watchdog'], {
+    env: Object.assign({}, process.env, { GEL_METRICS_OUT: metricsOut }), stdio: 'ignore',
+  });
+  const results = [];
+  try {
+    await sleep(WARM_S * 1000);
+    const m0 = lastMetrics();
+    if (!m0) throw new Error('Gel never wrote its measurements');
+    say(`Gel's windows: ${m0.wins.map(w => `${w.title || w.url} (${w.pid})`).join(', ')}`);
+    let a = snapshot();
+    await sleep(PLAY_S * 1000);
+    let b = snapshot();
+    const m1 = lastMetrics();
+    results.push(measure('While a song plays', a, b, gel.pid, m1));
+    say(`helper requests so far: quick ${JSON.stringify(m1.helpers.quick.counts)}; slow ${JSON.stringify(m1.helpers.slow.counts)}`);
+    try { player.kill(); } catch (_) { /* gone */ }
+    await sleep(10000);
+    a = snapshot();
+    await sleep(IDLE_S * 1000);
+    b = snapshot();
+    const m2 = lastMetrics();
+    results.push(measure('With nothing playing', a, b, gel.pid, m2));
+    say(`helper requests so far: quick ${JSON.stringify(m2.helpers.quick.counts)}; slow ${JSON.stringify(m2.helpers.slow.counts)}`);
+    // Electron's own view of its processes, for comparison
+    const em = m2.metrics.reduce((t, x) => ({ cpu: t.cpu + x.cpu, ws: t.ws + x.ws / 1024, priv: t.priv + x.priv / 1024 }), { cpu: 0, ws: 0, priv: 0 });
+    say(`Electron's own count: CPU ${em.cpu.toFixed(1)}%, memory ${em.ws.toFixed(0)} MB (${em.priv.toFixed(0)} MB private)`);
+  } catch (err) {
+    say(`could not measure: ${err.message}`);
+  } finally {
+    try { gel.kill(); } catch (_) { /* gone */ }
+    try { player.kill(); } catch (_) { /* gone */ }
+    await sleep(3000);
+    for (const [f, v] of Object.entries(keep)) { const p = path.join(dataDir, f); try { if (v) fs.writeFileSync(p, v); else fs.unlinkSync(p); } catch (_) { /* tidy-up only */ } }
+    for (const f of ['gel-runs.json', 'gel-restarts.txt', 'gel-watchdog.on', 'gel-measure.png']) { try { fs.unlinkSync(path.join(dataDir, f)); } catch (_) { /* none */ } }
+  }
+  for (const r of results) console.log(`::notice title=${r.label}::CPU ${r.tot.cpu.toFixed(1)}% of a core, memory ${r.tot.ws.toFixed(0)} MB (${r.tot.priv.toFixed(0)} MB private)`);
+  if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## Gel's CPU and memory\n${lines.join('\n')}\n`);
+  fs.writeFileSync(path.join(tmp, 'gel-measure.json'), JSON.stringify(results, null, 1));
+  process.exit(0);
+})();

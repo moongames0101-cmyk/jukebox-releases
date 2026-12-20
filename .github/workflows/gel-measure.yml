@@ -1,0 +1,50 @@
+# Measures how much CPU and memory Gel uses on a Windows machine (see gel/test/windows/resource-check.js).
+# Runs for gel-measure/... branches and by hand. It never builds or publishes anything.
+name: Gel (measure CPU and memory)
+
+on:
+  push:
+    branches: ['gel-measure/**']
+    paths:
+      - 'gel/**'
+      - '.github/workflows/gel-measure.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gel-measure-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: gel
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: gel/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Measure Gel's CPU and memory
+        timeout-minutes: 12
+        run: node test/windows/resource-check.js
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gel-measure
+          path: |
+            ${{ runner.temp }}/gel-measure.json
+            ${{ runner.temp }}/gel-metrics.jsonl
+          if-no-files-found: ignore
