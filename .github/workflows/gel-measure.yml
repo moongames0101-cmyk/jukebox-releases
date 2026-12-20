@@ -40,6 +40,20 @@ jobs:
         timeout-minutes: 12
         run: node test/windows/resource-check.js
 
+      # What each part of the animated wallpaper costs (a minute each, with a song playing)
+      - name: Measure the wallpaper's parts
+        if: ${{ !contains(github.ref, 'quick') }}
+        timeout-minutes: 15
+        env:
+          GEL_MEASURE_WARM: '30'
+          GEL_MEASURE_PLAY: '60'
+          GEL_MEASURE_IDLE: '0'
+        run: |
+          GEL_MEASURE_LABEL='no glow' GEL_MEASURE_LIVE='{"drift":false}' node test/windows/resource-check.js
+          GEL_MEASURE_LABEL='no moving scene' GEL_MEASURE_LIVE='{"scene":null}' node test/windows/resource-check.js
+          GEL_MEASURE_LABEL='no now-playing card' GEL_MEASURE_LIVE='{"media":false}' node test/windows/resource-check.js
+          GEL_MEASURE_LABEL='picture only' GEL_MEASURE_LIVE='{"drift":false,"scene":null,"media":false,"clock":false}' node test/windows/resource-check.js
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:

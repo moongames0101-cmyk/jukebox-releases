@@ -110,11 +110,12 @@ function measure(label, a, b, gelPid, m) {
   fs.writeFileSync(path.join(dataDir, 'island.json'), JSON.stringify({ on: true, taskbar: true, notes: { on: true, off: [] }, popups: { song: true, volume: true, gel: true }, motion: 'calm' }));
   fs.writeFileSync(path.join(dataDir, 'live.json'), JSON.stringify({
     on: true,
-    config: {
+    config: Object.assign({
       image: pic, effect: 'none', colors: ['FFB347'], glow: ['FFB347', 'FF5A1F', 'FF8733'], amount: 1, speed: 1.5, drift: true,
       clock: true, clockInk: 'FFF3E6', clockGlow: 'FFB347', bg: '0B0812', pauseCovered: true, media: true, mediaScreen: 'all',
       scene: 'blackhole', palette: ['0B0812', '030205', 'FFB347', 'FF5A1F', 'FFF3E6'], emblem: 'planet',
-    },
+      // GEL_MEASURE_LIVE changes some of it, to see what each part costs
+    }, process.env.GEL_MEASURE_LIVE ? JSON.parse(process.env.GEL_MEASURE_LIVE) : {}),
   }));
   fs.writeFileSync(path.join(dataDir, 'startup.json'), JSON.stringify({ live: true }));
 
@@ -148,6 +149,7 @@ function measure(label, a, b, gelPid, m) {
 
   // The desktop showing, as when someone looks at their wallpaper (the build machine may have windows open)
   try { execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', '(New-Object -ComObject Shell.Application).MinimizeAll()'], { windowsHide: true, timeout: 30000 }); } catch (_) { /* carry on */ }
+  const label = process.env.GEL_MEASURE_LABEL ? ` [${process.env.GEL_MEASURE_LABEL}]` : '';
   const gel = spawn(electron, [path.join(__dirname, '..', '..'), '--gel-background', '--gel-watchdog'], {
     env: Object.assign({}, process.env, { GEL_METRICS_OUT: metricsOut }), stdio: 'ignore',
   });
@@ -163,21 +165,22 @@ function measure(label, a, b, gelPid, m) {
     let b = snapshot();
     const m1 = lastMetrics();
     say(`Gel's windows now: ${state(m1)}`);
-    results.push(measure('While a song plays', a, b, gel.pid, m1));
+    results.push(measure(`While a song plays${label}`, a, b, gel.pid, m1));
     say(`helper requests so far: quick ${JSON.stringify(m1.helpers.quick.counts)}; slow ${JSON.stringify(m1.helpers.slow.counts)}`);
+    if (!IDLE_S) throw new Error('done');
     try { player.kill(); } catch (_) { /* gone */ }
     await sleep(10000);
     a = snapshot();
     await sleep(IDLE_S * 1000);
     b = snapshot();
     const m2 = lastMetrics();
-    results.push(measure('With nothing playing', a, b, gel.pid, m2));
+    results.push(measure(`With nothing playing${label}`, a, b, gel.pid, m2));
     say(`helper requests so far: quick ${JSON.stringify(m2.helpers.quick.counts)}; slow ${JSON.stringify(m2.helpers.slow.counts)}`);
     // Electron's own view of its processes, for comparison
     const em = m2.metrics.reduce((t, x) => ({ cpu: t.cpu + x.cpu, ws: t.ws + x.ws / 1024, priv: t.priv + x.priv / 1024 }), { cpu: 0, ws: 0, priv: 0 });
     say(`Electron's own count: CPU ${em.cpu.toFixed(1)}%, memory ${em.ws.toFixed(0)} MB (${em.priv.toFixed(0)} MB private)`);
   } catch (err) {
-    say(`could not measure: ${err.message}`);
+    if (err.message !== 'done') say(`could not measure: ${err.message}`);
   } finally {
     try { gel.kill(); } catch (_) { /* gone */ }
     try { player.kill(); } catch (_) { /* gone */ }
@@ -187,6 +190,6 @@ function measure(label, a, b, gelPid, m) {
   }
   for (const r of results) console.log(`::notice title=${r.label}::CPU ${r.tot.cpu.toFixed(1)}% of a core, memory ${r.tot.ws.toFixed(0)} MB (${r.tot.priv.toFixed(0)} MB private)`);
   if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## Gel's CPU and memory\n${lines.join('\n')}\n`);
-  fs.writeFileSync(path.join(tmp, 'gel-measure.json'), JSON.stringify(results, null, 1));
+  fs.appendFileSync(path.join(tmp, 'gel-measure.json'), JSON.stringify(results) + '\n');
   process.exit(0);
 })();
