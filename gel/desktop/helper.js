@@ -20,6 +20,8 @@ const QUICK_CMDS = ['ping', 'covered', 'media', 'media-control', 'volume', 'volu
 function createHelper({
   script = path.join(__dirname, 'helper.ps1'), dataDir = '', spawnImpl = spawn, timeoutMs = 30000, slowMs = 5000,
   log = () => {}, name = '', idleMs = 0, setTimer = setTimeout, clearTimer = clearTimeout,
+  // [first, every]: tidy up memory (helper.ps1 'tidy') once it has settled, then now and then
+  tidyMs = null,
 } = {}) {
   let child = null;
   let buf = '';
@@ -39,6 +41,21 @@ function createHelper({
   const counts = {};
   let idleTimer = null;
   let rests = 0;
+  let tidyTimer = null;
+  const stopTidy = () => { if (tidyTimer) { clearTimer(tidyTimer); tidyTimer = null; } };
+  function tidyLater(proc, ms) {
+    stopTidy();
+    if (!tidyMs) return;
+    tidyTimer = setTimer(async () => {
+      tidyTimer = null;
+      if (child !== proc) return;
+      try {
+        const r = await call('tidy', {}, { timeout: 20000 });
+        if (r && Number.isFinite(r.before)) log(`${label} tidied up: ${r.before} MB -> ${r.after} MB`);
+      } catch (_) { /* next time */ }
+      if (child === proc) tidyLater(proc, tidyMs[1]);
+    }, ms);
+  }
   function restSoon() {
     if (idleTimer) { clearTimer(idleTimer); idleTimer = null; }
     if (!idleMs || !child || pending.size || sticky.size) return;
@@ -50,6 +67,7 @@ function createHelper({
     const proc = child;
     child = null;
     rests++;
+    stopTidy();
     try { proc.stdin.end(); } catch (_) { /* already closed */ }
     setTimeout(() => { try { if (proc.exitCode == null) proc.kill(); } catch (_) { /* already gone */ } }, 5000);
   }
@@ -85,6 +103,7 @@ function createHelper({
     });
     child = proc;
     startedAt = Date.now();
+    if (tidyMs) tidyLater(proc, tidyMs[0]);
     for (const [cmd, args] of sticky) setImmediate(() => { if (child === proc) call(cmd, args).catch(err => log(`${label}: ${cmd}: ${err.message}`)); });
     proc.stdout.setEncoding('utf8');
     proc.stdout.on('data', chunk => {
@@ -181,6 +200,7 @@ function createHelper({
     const proc = child;
     child = null;
     sticky.clear();
+    stopTidy();
     if (idleTimer) { clearTimer(idleTimer); idleTimer = null; }
     if (revive) { clearTimeout(revive); revive = null; }
     failAll('Gel closed its Windows helper.');
@@ -195,10 +215,13 @@ function createHelper({
 
 // The two helpers behind one door: each request goes to the right one
 function createHelpers(opts = {}) {
-  const quick = createHelper(Object.assign({}, opts, { name: 'quick' }));
+  // Each tidies up the memory its start left behind (compiling Gel's Windows code) once it has
+  // settled, and every 10 minutes after
+  const TIDY = [45_000, 600_000];
+  const quick = createHelper(Object.assign({}, opts, { name: 'quick', tidyMs: TIDY }));
   // The slow helper's jobs (wallpaper, colours, pins, app icons, replies) come now and then, so
   // it closes after 2 minutes with nothing to do and starts again when it's next needed
-  const slow = createHelper(Object.assign({}, opts, { name: 'slow', idleMs: 120_000 }));
+  const slow = createHelper(Object.assign({}, opts, { name: 'slow', idleMs: 120_000, tidyMs: TIDY }));
   const pick = cmd => (QUICK_CMDS.includes(cmd) ? quick : slow);
   // News from Windows (see 'watch' in helper.ps1): while it works, Gel asks less often
   let watching = false;

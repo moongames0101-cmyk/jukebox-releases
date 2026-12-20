@@ -182,6 +182,12 @@ function measure(label, a, b, gelPid, m) {
   } catch (err) {
     if (err.message !== 'done') say(`could not measure: ${err.message}`);
   } finally {
+    // What Gel said about its helpers and watchers while it ran
+    try {
+      const said = fs.readFileSync(path.join(dataDir, 'gel.log'), 'utf8').split(/\r?\n/).slice(-400)
+        .filter(l => /tidied|watchdog gives|taskbar watcher|helper \(|news from Windows|watching the volume/.test(l)).slice(-12);
+      if (said.length) say(`Gel said: ${said.map(l => l.slice(20, 200)).join(' / ')}`);
+    } catch (_) { /* no log */ }
     try { gel.kill(); } catch (_) { /* gone */ }
     try { player.kill(); } catch (_) { /* gone */ }
     await sleep(3000);

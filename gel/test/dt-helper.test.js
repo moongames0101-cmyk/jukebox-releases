@@ -222,6 +222,34 @@ test('a helper with nothing to do for a while closes, and starts again the next 
   assert.equal(spawned.length, 2, 'a fresh one when needed');
 });
 
+test('a helper tidies its memory once it has settled, then every 10 minutes', async () => {
+  const spawned = [];
+  const timers = [];
+  const logged = [];
+  const h = createHelper({
+    dataDir: 'C:\\Gel', name: 'quick', tidyMs: [45000, 600000], log: l => logged.push(l),
+    setTimer: (fn, ms) => { const t = { fn, ms, live: true }; timers.push(t); return t; },
+    clearTimer: t => { if (t) t.live = false; },
+    spawnImpl: fakeSpawn(req => ({ ok: true, result: req.cmd === 'tidy' ? { before: 110, after: 80 } : req.cmd }), spawned),
+  });
+  await h.call('ping');
+  const due = ms => timers.filter(t => t.live && t.ms === ms);
+  assert.equal(due(45000).length, 1);
+  await due(45000)[0].fn();
+  await new Promise(r => setImmediate(r));
+  assert.match(logged.join('\n'), /helper \(quick\) tidied up: 110 MB -> 80 MB/);
+  assert.equal(due(600000).length, 1, 'again in 10 minutes');
+  h.stop();
+  assert.equal(due(600000).length, 0, 'not once it has gone');
+  const quiet = createHelper({ dataDir: 'C:\\Gel', setTimer: (fn, ms) => { const t = { fn, ms, live: true }; timers.push(t); return t; }, clearTimer: () => {}, spawnImpl: fakeSpawn(() => ({ ok: true, result: 1 }), []) });
+  const n = timers.length;
+  await quiet.call('ping');
+  assert.equal(timers.slice(n).filter(t => t.ms === 45000).length, 0, 'only when asked to');
+  const src = fs.readFileSync(path.join(__dirname, '..', 'desktop', 'helper.ps1'), 'utf8');
+  assert.match(src, /'tidy' \{/);
+  assert.match(src, /\[GC\]::Collect\(\)/);
+});
+
 test("a helper doesn't rest while a request is waiting, or while something is kept on", async () => {
   const spawned = [];
   const timers = [];

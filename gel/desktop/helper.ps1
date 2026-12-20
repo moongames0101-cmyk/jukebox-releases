@@ -939,6 +939,16 @@ function Assert-GelTtb([string]$exe) {
 function Invoke-Gel([string]$cmd, $a) {
   switch ($cmd) {
     'ping' { return @{ pong = $true; dataDir = $DataDir; bits = [IntPtr]::Size * 8 } }
+    # Lets go of what getting ready left behind (compiling Gel's Windows code, loading Windows' music and sound parts)
+    'tidy' {
+      $me = [Diagnostics.Process]::GetCurrentProcess()
+      $before = $me.PrivateMemorySize64
+      [GC]::Collect()
+      [GC]::WaitForPendingFinalizers()
+      [GC]::Collect()
+      $me.Refresh()
+      return @{ before = [long]($before / 1MB); after = [long]($me.PrivateMemorySize64 / 1MB) }
+    }
     'reg-get' { return ,(Get-RegValues $a.items) }
     'reg-set' { return (Set-RegValues $a.items) }
     'broadcast' {

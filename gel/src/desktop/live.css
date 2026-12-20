@@ -79,7 +79,7 @@ body.light .np { background: color-mix(in srgb, var(--bg, #ffffff) 62%, transpar
 .np-artist { font-size: 1.9vmin; opacity: .82; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .np-bar { margin-top: .6vmin; height: .55vmin; border-radius: .4vmin; background: rgba(255, 255, 255, .16); overflow: hidden; }
 body.light .np-bar { background: rgba(0, 0, 0, .1); }
-.np-bar i { display: block; height: 100%; width: 0; border-radius: inherit; background: linear-gradient(90deg, var(--a1, #ff5fa2), var(--a2, #9b6bff)); transition: width .5s linear; }
+.np-bar i { display: block; height: 100%; width: 0; border-radius: inherit; background: linear-gradient(90deg, var(--a1, #ff5fa2), var(--a2, #9b6bff)); }
 .np-times { display: flex; justify-content: space-between; font-size: 1.3vmin; font-variant-numeric: tabular-nums; opacity: .7; }
 .np.no-time .np-bar, .np.no-time .np-times { display: none; }
 

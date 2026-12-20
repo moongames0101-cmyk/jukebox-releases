@@ -82,9 +82,12 @@
   window.addEventListener('resize', () => { sizeGlow(); });
 
   // ---------- The slow glow behind everything ----------
-  // How the page draws what moves (the defaults are what Gel uses; others are for measuring):
-  // glow 'canvas' (one small picture, scaled up), 'js' or 'css'; eq 'js' or 'css'; card 'backdrop' or 'still'
-  const perf = Object.assign({ glow: 'canvas', eq: 'js', card: 'backdrop', oled: 'js' }, cfg.perf || {});
+  // How the page draws what moves. Gel's own way: everything that moves goes on one clock (30
+  // frames a second at most, whatever the screen's refresh rate), the glow is one small picture
+  // scaled up instead of three big layers the browser blends, and the card's frost is drawn by
+  // Gel about once a second instead of the browser blurring behind it on every frame. The
+  // browser's way ('css' / 'backdrop', and progress 'css') is kept for measuring the difference.
+  const perf = Object.assign({ glow: 'canvas', eq: 'js', card: 'still', oled: 'js' }, cfg.perf || {});
   const glow = document.getElementById('glow');
   const glows = Array.isArray(cfg.glow) ? cfg.glow : [];
   const glowOn = !(cfg.drift === false || !glows.length);
@@ -159,7 +162,8 @@
   let clockTimer2 = null;
   const eqBars = Array.from(document.querySelectorAll('.np-eq b'));
   const EQ = [[1, 0], [0.8, -0.35], [1.15, -0.6], [0.9, -0.15]];
-  if (perf.eq === 'js') eqBars.forEach(b => { b.style.animation = 'none'; b.style.transform = 'scaleY(.3)'; });
+  // Each bar on its own layer, so moving it is only a move for the browser, never a repaint of the card
+  if (perf.eq === 'js') eqBars.forEach(b => { b.style.animation = 'none'; b.style.willChange = 'transform'; b.style.transform = 'scaleY(.3)'; });
   let eqOn = false;
   function drawEq(t) {
     eqBars.forEach((b, i) => {
@@ -181,7 +185,7 @@
     sceneCanvas.style.transform = tr;
   }
   const oledMoves = () => !!cfg.oled && perf.oled === 'js';
-  if (oledMoves()) { pic.style.animation = 'none'; sceneCanvas.style.animation = 'none'; }
+  if (oledMoves()) { pic.style.animation = 'none'; sceneCanvas.style.animation = 'none'; pic.style.willChange = 'transform'; sceneCanvas.style.willChange = 'transform'; }
   function wants() { return !paused && (!!sceneMotion || glowMoves() || (perf.eq === 'js' && eqOn) || oledMoves()); }
   function frame() {
     clockTimer2 = null;
@@ -194,6 +198,7 @@
     if (glowMoves()) drawGlow(t);
     if (perf.eq === 'js' && eqOn) drawEq(t);
     if (oledMoves()) drawOled(t);
+    if (frostMoves() && now - frostAt >= 1000) drawFrost();
   }
   function wake() { if (!clockTimer2 && wants()) clockTimer2 = setTimeout(frame, 0); }
 
@@ -249,12 +254,26 @@
     if (song.state === 'playing' && song.updated) p += Math.max(0, (Date.now() - song.updated) / 1000);
     return Math.min(song.duration || p, p);
   }
+  // The bar grows in steps of under a pixel (not a CSS transition, which has the browser lay out and
+  // repaint the card on every frame while a song plays)
+  let lastPos = '';
   function drawProgress() {
     if (!song || !(song.duration > 0)) return;
     const p = position();
-    $id('npFill').style.width = `${Math.min(100, (p / song.duration) * 100).toFixed(2)}%`;
-    $id('npPos').textContent = fmt(p);
-    $id('npDur').textContent = fmt(song.duration);
+    $id('npFill').style.width = `${Math.min(100, (p / song.duration) * 100).toFixed(3)}%`;
+    const pos = fmt(p);
+    if (pos !== lastPos) { lastPos = pos; $id('npPos').textContent = pos; $id('npDur').textContent = fmt(song.duration); }
+  }
+  if (perf.progress === 'css') $id('npFill').style.transition = 'width .5s linear';
+  function progressEvery() {
+    if (perf.progress === 'css') return 500;
+    const bar = $id('npFill').parentElement;
+    const px = Math.max(60, (bar && bar.clientWidth) || 300);
+    return Math.round(Math.max(100, Math.min(1000, (song.duration * 1000 * 0.75) / px)));
+  }
+  function startProgress() {
+    clearInterval(progressTimer);
+    if (song && song.state === 'playing' && song.duration > 0 && !paused) progressTimer = setInterval(drawProgress, progressEvery());
   }
   function coverGlow(img) {
     try {
@@ -309,31 +328,55 @@
     requestAnimationFrame(() => np.classList.add('on'));
     if (!wasOn) frostSoon();
     drawProgress();
-    clearInterval(progressTimer);
-    if (m.state === 'playing' && m.duration > 0 && !paused) progressTimer = setInterval(drawProgress, 500);
+    startProgress();
   }
-  // The card's frosted glass, made once from the picture behind it, instead of the browser blurring
-  // whatever is behind the card on every frame (card 'still')
+  // The card's frosted glass, drawn by Gel from what's behind it (the picture, the moving scene and
+  // the glow) about once a second, instead of the browser blurring whatever is behind the card on
+  // every frame (card 'still'). Behind 22px of blur, a second's change can't be seen.
   let frost = null;
+  let under = null;
   let frostTimer = null;
+  let frostAt = -Infinity;
   function drawFrost() {
     if (perf.card !== 'still' || np.hidden || !pic.naturalWidth) return;
-    if (!frost) { frost = document.createElement('canvas'); frost.className = 'np-frost'; np.prepend(frost); np.classList.add('still'); }
+    frostAt = performance.now();
+    if (!frost) { frost = document.createElement('canvas'); frost.className = 'np-frost'; np.prepend(frost); np.classList.add('still'); under = document.createElement('canvas'); }
     const r = np.getBoundingClientRect();
     const k = 0.5;
-    const cw = Math.max(1, Math.round(r.width * k)), ch = Math.max(1, Math.round(r.height * k));
-    frost.width = cw; frost.height = ch;
-    const ctx = frost.getContext('2d');
-    const W = window.innerWidth, H = window.innerHeight, nw = pic.naturalWidth, nh = pic.naturalHeight;
-    const fit = Math.max(W / nw, H / nh), ox = (W - nw * fit) / 2, oy = (H - nh * fit) / 2;
     const pad = 44;
+    const cw = Math.max(1, Math.round(r.width * k)), ch = Math.max(1, Math.round(r.height * k));
+    const uw = cw + Math.round(pad * 2 * k), uh = ch + Math.round(pad * 2 * k);
+    if (frost.width !== cw || frost.height !== ch) { frost.width = cw; frost.height = ch; }
+    if (under.width !== uw || under.height !== uh) { under.width = uw; under.height = uh; }
+    // What's behind the card (and a little around it, so the blur's edges are right), not yet blurred
+    const u = under.getContext('2d');
+    const W = window.innerWidth, H = window.innerHeight, nw = pic.naturalWidth, nh = pic.naturalHeight;
+    const x0 = r.left - pad, y0 = r.top - pad, w0 = r.width + pad * 2, h0 = r.height + pad * 2;
+    const fit = Math.max(W / nw, H / nh), ox = (W - nw * fit) / 2, oy = (H - nh * fit) / 2;
+    u.globalCompositeOperation = 'source-over';
+    u.globalAlpha = 1;
+    u.clearRect(0, 0, uw, uh);
+    u.drawImage(pic, (x0 - ox) / fit, (y0 - oy) / fit, w0 / fit, h0 / fit, 0, 0, uw, uh);
+    if (sceneMotion && sceneCanvas.width) {
+      const sx = sceneCanvas.width / W, sy = sceneCanvas.height / H;
+      u.drawImage(sceneCanvas, x0 * sx, y0 * sy, w0 * sx, h0 * sy, 0, 0, uw, uh);
+    }
+    if (glowCanvas && glowCanvas.width) {
+      const gx = glowCanvas.width / W, gy = glowCanvas.height / H;
+      u.globalCompositeOperation = light ? 'source-over' : 'screen';
+      u.drawImage(glowCanvas, x0 * gx, y0 * gy, w0 * gx, h0 * gy, 0, 0, uw, uh);
+      u.globalCompositeOperation = 'source-over';
+    }
+    const ctx = frost.getContext('2d');
+    ctx.clearRect(0, 0, cw, ch);
     ctx.filter = `blur(${22 * k}px) saturate(1.4)`;
-    ctx.drawImage(pic, (r.left - pad - ox) / fit, (r.top - pad - oy) / fit, (r.width + pad * 2) / fit, (r.height + pad * 2) / fit, -pad * k, -pad * k, cw + pad * 2 * k, ch + pad * 2 * k);
+    ctx.drawImage(under, -pad * k, -pad * k, uw, uh);
     ctx.filter = 'none';
     const bg = C.hexToRgb(cfg.bg || '140F2B');
     ctx.fillStyle = `rgba(${bg.r},${bg.g},${bg.b},${light ? 0.62 : 0.58})`;
     ctx.fillRect(0, 0, cw, ch);
   }
+  const frostMoves = () => perf.card === 'still' && !!frost && !np.hidden && (!!sceneMotion || glowMoves());
   function frostSoon() { clearTimeout(frostTimer); frostTimer = setTimeout(drawFrost, 900); }
   window.addEventListener('resize', frostSoon);
 
@@ -355,7 +398,7 @@
       wake();
       if (cfg.clock && !paused) tick();
       clearInterval(progressTimer);
-      if (!paused && song && song.state === 'playing' && song.duration > 0) { drawProgress(); progressTimer = setInterval(drawProgress, 500); }
+      if (!paused && song && song.state === 'playing' && song.duration > 0) { drawProgress(); startProgress(); }
     },
     media(m) {
       if (!cfg.showMedia) return;
