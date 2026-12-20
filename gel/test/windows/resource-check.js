@@ -158,7 +158,7 @@ function measure(label, a, b, gelPid, m) {
     await sleep(WARM_S * 1000);
     const m0 = lastMetrics();
     if (!m0) throw new Error('Gel never wrote its measurements');
-    const state = m => m.wins.map(w => `${w.title || w.url} (${w.pid}${w.visible ? '' : ', hidden'}${w.live ? `, ${w.live.paused ? 'paused' : 'running'}, scene ${w.live.scene ? 'moving' : 'still'}` : ''})`).join(', ');
+    const state = m => m.wins.map(w => `${w.title || w.url} (${w.pid}${w.visible ? '' : ', hidden'}${w.live ? `, ${w.live.paused ? 'paused' : 'running'}, scene ${w.live.scene ? 'moving' : 'still'}${w.live.frames ? `, frames ${JSON.stringify(w.live.frames)}` : ''}` : ''})`).join(', ');
     say(`Gel's windows: ${state(m0)}`);
     let a = snapshot();
     await sleep(PLAY_S * 1000);

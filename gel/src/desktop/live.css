@@ -45,6 +45,10 @@ body.light #glow i { mix-blend-mode: normal; opacity: .22; }
   opacity: 0; transform: translateY(1.6vmin) scale(.98);
   transition: opacity .6s ease, transform .7s cubic-bezier(.2, 1.3, .4, 1);
 }
+.np.still { position: relative; isolation: isolate; background: transparent; backdrop-filter: none; overflow: hidden; }
+.np-frost { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; border-radius: inherit; }
+.glow-canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 1; mix-blend-mode: screen; }
+body.light .glow-canvas { mix-blend-mode: normal; }
 body.light .np { background: color-mix(in srgb, var(--bg, #ffffff) 62%, transparent); border-color: rgba(255, 255, 255, .75); box-shadow: 0 2vmin 6vmin -2vmin rgba(0, 0, 0, .2); }
 .np.on { opacity: 1; transform: none; }
 .np.on.paused { opacity: .66; }

@@ -34,10 +34,8 @@
   // Drawn over the picture with the same fit as the picture, so everything lines up.
   const sceneCanvas = document.getElementById('scene');
   let sceneMotion = null;
-  let sceneRaf = 0;
-  let sceneLast = 0;
   const sceneStart = performance.now();
-  const FRAME_MS = 1000 / 30;
+  let sceneFrames = 0;
   function startScene() {
     try {
       const S = window.Gel && window.Gel.scenes;
@@ -49,7 +47,7 @@
       sizeScene();
       window.addEventListener('resize', sizeScene);
       sceneCanvas.classList.add('ready');
-      if (!paused) sceneRaf = requestAnimationFrame(sceneTick);
+      wake();
     } catch (e) {
       sceneMotion = null;
       console.warn('scene motion could not start', e);
@@ -62,12 +60,8 @@
     w = Math.round(w * k); h = Math.round(h * k);
     if (sceneCanvas.width !== w || sceneCanvas.height !== h) { sceneCanvas.width = w; sceneCanvas.height = h; }
   }
-  function sceneTick(now) {
-    sceneRaf = 0;
-    if (!sceneMotion || paused) return;
-    sceneRaf = requestAnimationFrame(sceneTick);
-    if (now - sceneLast < FRAME_MS - 2) return;
-    sceneLast = now;
+  function drawScene(now) {
+    sceneFrames++;
     const ctx = sceneCanvas.getContext('2d');
     const nw = pic.naturalWidth, nh = pic.naturalHeight;
     const cw = sceneCanvas.width, ch = sceneCanvas.height;
@@ -85,13 +79,123 @@
     }
     ctx.restore();
   }
+  window.addEventListener('resize', () => { sizeGlow(); });
 
+  // ---------- The slow glow behind everything ----------
+  // How the page draws what moves (the defaults are what Gel uses; others are for measuring):
+  // glow 'canvas' (one small picture, scaled up), 'js' or 'css'; eq 'js' or 'css'; card 'backdrop' or 'still'
+  const perf = Object.assign({ glow: 'canvas', eq: 'js', card: 'backdrop', oled: 'js' }, cfg.perf || {});
   const glow = document.getElementById('glow');
   const glows = Array.isArray(cfg.glow) ? cfg.glow : [];
-  if (cfg.drift === false || !glows.length) glow.hidden = true;
-  Array.from(glow.children).forEach((el, i) => {
+  const glowOn = !(cfg.drift === false || !glows.length);
+  if (!glowOn) glow.hidden = true;
+  const blobEls = Array.from(glow.querySelectorAll('i'));
+  blobEls.forEach((el, i) => {
     el.style.background = `radial-gradient(closest-side, ${hex(glows[i % Math.max(1, glows.length)])}, transparent)`;
   });
+  // The three lights drift back and forth (see live.css for the same thing done by the browser):
+  // size and place in vw/vh, how far they move, how much they grow, seconds each way
+  const BLOBS = [
+    { size: 60, x: v => -12 * v.w, y: v => -22 * v.w, dx: 10, dy: 8, s: 1.15, p: 38 },
+    { size: 46, x: v => 100 * v.w + 12 * v.w - 46 * v.w, y: v => 20 * v.h, dx: -8, dy: 12, s: 0.88, p: 44 },
+    { size: 40, x: v => 30 * v.w, y: v => 100 * v.h + 24 * v.w - 40 * v.w, dx: -12, dy: -8, s: 1.18, p: 33 },
+  ];
+  const ease = u => 0.5 - 0.5 * Math.cos(Math.PI * u);
+  const swing = (t, p) => { const k = (t / 1000 / p) % 2; return ease(k < 1 ? k : 2 - k); };
+  let glowCanvas = null;
+  let glowFrames = 0;
+  if (glowOn && perf.glow !== 'css') {
+    blobEls.forEach(el => { el.style.animation = 'none'; });
+    if (perf.glow === 'canvas') {
+      blobEls.forEach(el => { el.style.display = 'none'; });
+      glowCanvas = document.createElement('canvas');
+      glowCanvas.className = 'glow-canvas';
+      glow.appendChild(glowCanvas);
+    }
+  }
+  function sizeGlow() {
+    if (!glowCanvas) return;
+    // The lights are soft all over, so a sixth of the screen's size looks the same scaled up
+    const w = Math.max(16, Math.ceil(window.innerWidth / 6)), h = Math.max(16, Math.ceil(window.innerHeight / 6));
+    if (glowCanvas.width !== w || glowCanvas.height !== h) { glowCanvas.width = w; glowCanvas.height = h; }
+  }
+  sizeGlow();
+  window.addEventListener('resize', sizeGlow);
+  const glowRgb = i => { const c = C.hexToRgb(glows[i % Math.max(1, glows.length)] || 'FF5FA2'); return `${c.r},${c.g},${c.b}`; };
+  function drawGlow(t) {
+    glowFrames++;
+    if (perf.glow === 'js') {
+      BLOBS.forEach((b, i) => {
+        const e = swing(t, b.p);
+        if (blobEls[i]) blobEls[i].style.transform = `translate(${(b.dx * e).toFixed(3)}vw, ${(b.dy * e).toFixed(3)}vh) scale(${(1 + (b.s - 1) * e).toFixed(4)})`;
+      });
+      return;
+    }
+    const ctx = glowCanvas.getContext('2d');
+    const cw = glowCanvas.width, ch = glowCanvas.height;
+    const v = { w: cw / 100, h: ch / 100 };
+    ctx.clearRect(0, 0, cw, ch);
+    // Each light is laid over the others the way the page lays them over the picture
+    ctx.globalCompositeOperation = light ? 'source-over' : 'screen';
+    BLOBS.forEach((b, i) => {
+      const e = swing(t, b.p);
+      const size = b.size * v.w;
+      const r = (size / 2) * (1 + (b.s - 1) * e);
+      const cx = b.x(v) + size / 2 + b.dx * e * v.w, cy = b.y(v) + size / 2 + b.dy * e * v.h;
+      const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+      g.addColorStop(0, `rgba(${glowRgb(i)},1)`);
+      g.addColorStop(1, `rgba(${glowRgb(i)},0)`);
+      ctx.globalAlpha = light ? 0.22 : 0.32;
+      ctx.fillStyle = g;
+      ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+    });
+    ctx.globalAlpha = 1;
+  }
+  const glowMoves = () => glowOn && perf.glow !== 'css';
+
+  // ---------- One clock for everything that moves ----------
+  // The scene at 30 frames a second, the glow and the music bars at 15 when nothing else moves.
+  // Nothing runs while the wallpaper is paused, and the browser has nothing to redraw in between.
+  let clockTimer2 = null;
+  const eqBars = Array.from(document.querySelectorAll('.np-eq b'));
+  const EQ = [[1, 0], [0.8, -0.35], [1.15, -0.6], [0.9, -0.15]];
+  if (perf.eq === 'js') eqBars.forEach(b => { b.style.animation = 'none'; b.style.transform = 'scaleY(.3)'; });
+  let eqOn = false;
+  function drawEq(t) {
+    eqBars.forEach((b, i) => {
+      const [dur, delay] = EQ[i];
+      const u = (((t / 1000 - delay) % dur) + dur) % dur / dur;
+      b.style.transform = `scaleY(${(0.3 + 0.7 * (0.5 - 0.5 * Math.cos(2 * Math.PI * u))).toFixed(3)})`;
+    });
+  }
+  // OLED care: the picture drifts a few pixels over 20 minutes; a step every 2 seconds is too small to see
+  const OLED = [[0, 0], [-0.5, 0.35], [0.3, 0.6], [0.5, -0.3], [0, 0]];
+  let oledAt = 0;
+  function drawOled(t) {
+    if (t - oledAt < 2000) return;
+    oledAt = t;
+    const k = (t / 1000 / 1200) % 1 * 4, i = Math.floor(k), f = k - i;
+    const x = OLED[i][0] + (OLED[i + 1][0] - OLED[i][0]) * f, y = OLED[i][1] + (OLED[i + 1][1] - OLED[i][1]) * f;
+    const tr = `scale(1.025) translate(${x.toFixed(3)}%, ${y.toFixed(3)}%)`;
+    pic.style.transform = tr;
+    sceneCanvas.style.transform = tr;
+  }
+  const oledMoves = () => !!cfg.oled && perf.oled === 'js';
+  if (oledMoves()) { pic.style.animation = 'none'; sceneCanvas.style.animation = 'none'; }
+  function wants() { return !paused && (!!sceneMotion || glowMoves() || (perf.eq === 'js' && eqOn) || oledMoves()); }
+  function frame() {
+    clockTimer2 = null;
+    if (!wants()) return;
+    const now = performance.now();
+    const every = sceneMotion ? 1000 / 30 : (glowMoves() || eqOn) ? 1000 / 15 : 2000;
+    clockTimer2 = setTimeout(frame, every);
+    const t = now - sceneStart;
+    if (sceneMotion) drawScene(now);
+    if (glowMoves()) drawGlow(t);
+    if (perf.eq === 'js' && eqOn) drawEq(t);
+    if (oledMoves()) drawOled(t);
+  }
+  function wake() { if (!clockTimer2 && wants()) clockTimer2 = setTimeout(frame, 0); }
 
   let engine = null;
   if (cfg.effect && cfg.effect !== 'none') {
@@ -190,6 +294,9 @@
     song = m;
     np.hidden = false;
     np.classList.toggle('paused', m.state !== 'playing');
+    eqOn = m.state === 'playing';
+    if (!eqOn && perf.eq === 'js') eqBars.forEach(b => { b.style.transform = 'scaleY(.3)'; });
+    wake();
     np.classList.toggle('no-time', !(m.duration > 0));
     $id('npApp').textContent = m.state === 'playing' ? appName(m.app) : `Paused \u00b7 ${appName(m.app)}`;
     if (changed && wasOn) {
@@ -200,11 +307,38 @@
       fill(m);
     }
     requestAnimationFrame(() => np.classList.add('on'));
+    if (!wasOn) frostSoon();
     drawProgress();
     clearInterval(progressTimer);
     if (m.state === 'playing' && m.duration > 0 && !paused) progressTimer = setInterval(drawProgress, 500);
   }
+  // The card's frosted glass, made once from the picture behind it, instead of the browser blurring
+  // whatever is behind the card on every frame (card 'still')
+  let frost = null;
+  let frostTimer = null;
+  function drawFrost() {
+    if (perf.card !== 'still' || np.hidden || !pic.naturalWidth) return;
+    if (!frost) { frost = document.createElement('canvas'); frost.className = 'np-frost'; np.prepend(frost); np.classList.add('still'); }
+    const r = np.getBoundingClientRect();
+    const k = 0.5;
+    const cw = Math.max(1, Math.round(r.width * k)), ch = Math.max(1, Math.round(r.height * k));
+    frost.width = cw; frost.height = ch;
+    const ctx = frost.getContext('2d');
+    const W = window.innerWidth, H = window.innerHeight, nw = pic.naturalWidth, nh = pic.naturalHeight;
+    const fit = Math.max(W / nw, H / nh), ox = (W - nw * fit) / 2, oy = (H - nh * fit) / 2;
+    const pad = 44;
+    ctx.filter = `blur(${22 * k}px) saturate(1.4)`;
+    ctx.drawImage(pic, (r.left - pad - ox) / fit, (r.top - pad - oy) / fit, (r.width + pad * 2) / fit, (r.height + pad * 2) / fit, -pad * k, -pad * k, cw + pad * 2 * k, ch + pad * 2 * k);
+    ctx.filter = 'none';
+    const bg = C.hexToRgb(cfg.bg || '140F2B');
+    ctx.fillStyle = `rgba(${bg.r},${bg.g},${bg.b},${light ? 0.62 : 0.58})`;
+    ctx.fillRect(0, 0, cw, ch);
+  }
+  function frostSoon() { clearTimeout(frostTimer); frostTimer = setTimeout(drawFrost, 900); }
+  window.addEventListener('resize', frostSoon);
+
   function hideSong() {
+    eqOn = false;
     clearInterval(progressTimer);
     clearTimeout(goneTimer);
     // A short wait, so the card doesn't blink between songs
@@ -217,8 +351,8 @@
       if (paused === !!on) return;
       paused = !!on;
       for (const a of document.getAnimations()) { try { if (paused) a.pause(); else a.play(); } catch (_) { /* finished */ } }
-      if (paused && sceneRaf) { cancelAnimationFrame(sceneRaf); sceneRaf = 0; }
-      if (!paused && sceneMotion && !sceneRaf) sceneRaf = requestAnimationFrame(sceneTick);
+      if (paused && clockTimer2) { clearTimeout(clockTimer2); clockTimer2 = null; }
+      wake();
       if (cfg.clock && !paused) tick();
       clearInterval(progressTimer);
       if (!paused && song && song.state === 'playing' && song.duration > 0) { drawProgress(); progressTimer = setInterval(drawProgress, 500); }
@@ -230,6 +364,7 @@
     },
     get paused() { return paused; },
     get sceneMoving() { return !!sceneMotion && !paused; },
+    get frames() { return { scene: sceneFrames, glow: glowFrames }; },
     engine,
   };
 })();
