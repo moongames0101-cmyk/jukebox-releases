@@ -412,6 +412,8 @@ const desktop = registerDesktop({
   getUpdate: () => Object.assign({ current: app.getVersion() }, updateState),
   onIslandSettings: s => syncIslandShortcut(s),
   onIslandEvent: (name, data) => quitNote(`${name} ${JSON.stringify(data)}`),
+  // The watchdog gives the taskbar back too, so there's one watcher instead of two
+  keeper: () => { try { return guardian ? guardian.keeper() : 'none'; } catch (_) { return 'none'; } },
 });
 desktop.log(`Gel ${app.getVersion()} started${process.argv.includes(BACKGROUND_ARG) ? ' (in the background)' : ''}`);
 // A note in Gel's log whenever its main process was too busy to do anything for a while (the
@@ -738,7 +740,14 @@ if (process.env.GEL_METRICS_OUT) {
     try {
       const wins = await Promise.all(BrowserWindow.getAllWindows().filter(w => !w.isDestroyed()).map(async w => ({
         pid: w.webContents.getOSProcessId(), title: w.getTitle(), url: w.webContents.getURL().split('/').slice(-2).join('/').split('#')[0], visible: w.isVisible(),
-        live: await w.webContents.executeJavaScript('window.gelLive ? { paused: window.gelLive.paused, scene: window.gelLive.sceneMoving, frames: window.gelLive.frames || null } : null').catch(() => null),
+        // raf: how many frames the page got in one second (the browser drawing it at all, and how often)
+        live: await w.webContents.executeJavaScript(`window.gelLive ? new Promise(done => {
+          const base = { paused: window.gelLive.paused, scene: window.gelLive.sceneMoving, frames: window.gelLive.frames || null, seen: document.visibilityState };
+          let n = 0; const t0 = performance.now();
+          const tick = () => { n++; if (performance.now() - t0 < 1000) requestAnimationFrame(tick); else done(Object.assign(base, { raf: n })); };
+          requestAnimationFrame(tick);
+          setTimeout(() => done(Object.assign(base, { raf: n, rafCut: true })), 1600);
+        }) : null`).catch(() => null),
       })));
       const h = desktop.health();
       const line = JSON.stringify({ t: Date.now(), wins, helpers: h.helpers, metrics: app.getAppMetrics().map(m => ({ pid: m.pid, type: m.type, cpu: m.cpu.percentCPUUsage, ws: m.memory.workingSetSize, priv: m.memory.privateBytes })) });

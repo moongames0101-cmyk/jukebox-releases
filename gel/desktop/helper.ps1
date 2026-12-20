@@ -47,6 +47,9 @@ public static class GelDesk {
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr hwnd, StringBuilder sb, int max);
   [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
   [DllImport("shell32.dll")] static extern int SHQueryUserNotificationState(out int state);
+  [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out int value, int size);
+  [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hwnd);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int InternalGetWindowText(IntPtr h, StringBuilder s, int n);
 
   const uint SPI_SETDESKWALLPAPER = 0x14;
   const uint SPIF_UPDATEINIFILE = 1, SPIF_SENDCHANGE = 2;
@@ -179,7 +182,48 @@ public static class GelDesk {
         }
       }
     }
-    return (full ? "1" : "0") + "|" + rect + "|" + whole + "|" + screen + "|" + (fg != IntPtr.Zero && IsZoomed(fg) ? "1" : "0");
+    return (full ? "1" : "0") + "|" + rect + "|" + whole + "|" + screen + "|" + (fg != IntPtr.Zero && IsZoomed(fg) ? "1" : "0") + "|" + CoveredScreens();
+  }
+
+  // Every screen a window covers, whether it's in front or not ("l,t,r,b;l,t,r,b"): the wallpaper
+  // on that screen can't be seen. Not counted: minimised windows, windows on another desktop
+  // (cloaked), see-through ones like Gel's island (layered), tool windows, the desktop itself.
+  const int WS_EX_TOOLWINDOW = 0x80;
+  static string CoveredScreens() {
+    var found = new System.Collections.Generic.List<string>();
+    try {
+      EnumWindows(delegate (IntPtr h, IntPtr p) {
+        try {
+          if (!IsWindowVisible(h) || IsIconic(h)) return true;
+          long ex = GetLong(h, GWL_EXSTYLE);
+          if ((ex & WS_EX_LAYERED) != 0 || (ex & WS_EX_TOOLWINDOW) != 0) return true;
+          int cloaked = 0;
+          if (DwmGetWindowAttribute(h, 14, out cloaked, 4) == 0 && cloaked != 0) return true;
+          string cls = ClassOf(h);
+          if (cls == "Progman" || cls == "WorkerW" || cls == "Shell_TrayWnd" || cls == "Shell_SecondaryTrayWnd") return true;
+          StringBuilder t = new StringBuilder(64);
+          InternalGetWindowText(h, t, 64);
+          if (t.ToString() == "Gel animated wallpaper") return true;
+          RECT wr;
+          if (!GetWindowRect(h, out wr)) return true;
+          MONITORINFO mi = new MONITORINFO();
+          mi.cbSize = Marshal.SizeOf(typeof(MONITORINFO));
+          if (!GetMonitorInfo(MonitorFromWindow(h, 2), ref mi)) return true;
+          RECT m = mi.rcMonitor;
+          int w = Math.Min(wr.Right, m.Right) - Math.Max(wr.Left, m.Left);
+          int hh = Math.Min(wr.Bottom, m.Bottom) - Math.Max(wr.Top, m.Top);
+          int mw = m.Right - m.Left, mh = m.Bottom - m.Top;
+          // Most of the screen; a maximised window leaves room for a taskbar
+          int need = IsZoomed(h) ? 75 : 90;
+          if (w * 100 >= mw * need && hh * 100 >= mh * need) {
+            string s = m.Left + "," + m.Top + "," + m.Right + "," + m.Bottom;
+            if (!found.Contains(s)) found.Add(s);
+          }
+        } catch (Exception) { }
+        return true;
+      }, IntPtr.Zero);
+    } catch (Exception) { }
+    return string.Join(";", found.ToArray());
   }
 }
 '@
@@ -428,12 +472,60 @@ interface IGelMMDeviceEnumerator { int NotImpl1(); int GetDefaultAudioEndpoint(i
 public static class GelAudio {
   static IGelEndpointVolume Endpoint() {
     var en = (IGelMMDeviceEnumerator)(new GelMMDeviceEnumerator());
-    IGelMMDevice dev;
-    if (en.GetDefaultAudioEndpoint(0, 1, out dev) != 0 || dev == null) return null;
-    Guid iid = typeof(IGelEndpointVolume).GUID;
-    object o;
-    if (dev.Activate(ref iid, 23, IntPtr.Zero, out o) != 0) return null;
-    return (IGelEndpointVolume)o;
+    IGelMMDevice dev = null;
+    try {
+      if (en.GetDefaultAudioEndpoint(0, 1, out dev) != 0 || dev == null) return null;
+      Guid iid = typeof(IGelEndpointVolume).GUID;
+      object o;
+      if (dev.Activate(ref iid, 23, IntPtr.Zero, out o) != 0) return null;
+      return (IGelEndpointVolume)o;
+    } finally {
+      try { if (dev != null) Marshal.ReleaseComObject(dev); Marshal.ReleaseComObject(en); } catch (Exception) { }
+    }
+  }
+  static string Fmt(float level, bool muted) { return level.ToString(System.Globalization.CultureInfo.InvariantCulture) + "|" + (muted ? "1" : "0"); }
+  // Watching the volume for the island's pop-up: a look 5 times a second inside this helper
+  // (the sound device is found again every 2 seconds, in case it changed), and a line to Gel
+  // only when something changed, instead of Gel asking every half a second
+  static System.Threading.Timer watch;
+  static IGelEndpointVolume cached;
+  static int cachedAt;
+  static string seen;
+  static int busy;
+  public static bool Watch(bool on) {
+    lock (typeof(GelAudio)) {
+      if (watch != null) { watch.Dispose(); watch = null; }
+      seen = null;
+      if (on) watch = new System.Threading.Timer(_ => Tick(), null, 0, 200);
+    }
+    return on;
+  }
+  static void Tick() {
+    if (System.Threading.Interlocked.Exchange(ref busy, 1) == 1) return;
+    try {
+      string now = "";
+      float level = 0; bool muted = false;
+      try {
+        int t = Environment.TickCount;
+        if (cached == null || unchecked(t - cachedAt) > 2000 || unchecked(t - cachedAt) < 0) {
+          var old = cached;
+          cached = Endpoint();
+          cachedAt = t;
+          if (old != null) { try { Marshal.ReleaseComObject(old); } catch (Exception) { } }
+        }
+        if (cached != null) {
+          cached.GetMasterVolumeLevelScalar(out level);
+          cached.GetMute(out muted);
+          now = Fmt(level, muted);
+        }
+      } catch (Exception) { cached = null; now = ""; }
+      if (now == seen) return;
+      seen = now;
+      string data = now == "" ? "{\"ok\":false,\"reason\":\"no-device\"}"
+        : "{\"ok\":true,\"level\":" + level.ToString("R", System.Globalization.CultureInfo.InvariantCulture) + ",\"muted\":" + (muted ? "true" : "false") + "}";
+      if (watch == null) return;
+      try { Console.Out.WriteLine("{\"event\":\"volume\",\"data\":" + data + "}"); Console.Out.Flush(); } catch (Exception) { }
+    } finally { System.Threading.Interlocked.Exchange(ref busy, 0); }
   }
   // "level|muted", or "" when there's no sound device
   public static string Get() {
@@ -441,7 +533,7 @@ public static class GelAudio {
     if (v == null) return "";
     float level; bool muted;
     v.GetMasterVolumeLevelScalar(out level); v.GetMute(out muted);
-    return level.ToString(System.Globalization.CultureInfo.InvariantCulture) + "|" + (muted ? "1" : "0");
+    return Fmt(level, muted);
   }
   public static string Set(float level, int mute) {
     var v = Endpoint();
@@ -783,7 +875,8 @@ public static class GelHook {
       if (code == 1 || code == 2 || code == 4 || code == 0x8004 || code == 13 || code == 14 || code == 16) {
         if (windowsSoon != null) windowsSoon.Change(150, System.Threading.Timeout.Infinite);
       }
-      if (code == 2 || code == 4 || code == 0x8004 || code == 16) {
+      // 5 (HSHELL_GETMINRECT): a window being maximised, minimised or restored
+      if (code == 5 || code == 2 || code == 4 || code == 0x8004 || code == 16) {
         if (coveredSoon != null) coveredSoon.Change(100, System.Threading.Timeout.Infinite);
       }
     }
@@ -879,12 +972,15 @@ function Invoke-Gel([string]$cmd, $a) {
       # whole = the window in front fills its entire screen (a full-screen game or video),
       # not just the space above the taskbar like a maximised window
       $whole = ($parts[2] -eq '1')
-      return @{ full = ($parts[0] -eq '1'); rect = (& $box $parts[1]); whole = $whole; screen = (& $box $parts[3]); zoomed = ($parts[4] -eq '1') }
+      # screens = every screen some window covers, in front or not (the wallpaper there can rest)
+      $screens = @(if ($parts.Count -gt 5 -and $parts[5]) { foreach ($t in $parts[5].Split(';')) { & $box $t } })
+      return @{ full = ($parts[0] -eq '1'); rect = (& $box $parts[1]); whole = $whole; screen = (& $box $parts[3]); zoomed = ($parts[4] -eq '1'); screens = $screens }
     }
     'ttb' { return (Get-TranslucentTB) }
     'media' { return (Get-NowPlaying ([string]$a.known)) }
     'media-control' { return (Invoke-MediaControl ([string]$a.action) $a.position) }
     'volume' { return (Invoke-Volume $a) }
+    'volume-watch' { Initialize-Audio; return [GelAudio]::Watch([bool]$a.on) }
     'taskbar-state' { return (Get-BarState) }
     'taskbar-hide' {
       Initialize-Bar

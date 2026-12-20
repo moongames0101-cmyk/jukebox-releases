@@ -216,6 +216,69 @@ test('volume changes are passed on, and a PC with no sound device stops being as
   isl.drop();
 });
 
+// A helper that tells Gel about volume changes itself (helper.ps1's volume-watch)
+function watchingHelper(f, { fail = false } = {}) {
+  const listeners = {};
+  const kept = [];
+  Object.assign(f.helper, {
+    keep: async (cmd, args) => { kept.push([cmd, args]); if (fail) throw new Error('Unknown request volume-watch'); return !!args.on; },
+    on: (ev, fn) => { (listeners[ev] = listeners[ev] || []).push(fn); },
+  });
+  return { kept, emit: (ev, data) => (listeners[ev] || []).forEach(fn => fn(data)) };
+}
+
+test('volume: Windows says when it changes, so Gel never has to keep asking', async () => {
+  const f = fakes({ answers: { media: { state: 'none' }, covered: { full: false, whole: false } } });
+  const h = watchingHelper(f);
+  const { isl, s } = island(f);
+  await isl.start();
+  await new Promise(r => setImmediate(r));
+  assert.deepEqual(h.kept.at(-1), ['volume-watch', { on: true }]);
+  assert.equal(f.due(500).length, 0, 'no volume questions');
+  assert.equal(f.calls.filter(c => c[0] === 'volume').length, 0);
+  h.emit('volume', { ok: true, level: 0.4, muted: false });
+  const w = f.made[0];
+  assert.deepEqual(w.sent.filter(([ch, d]) => ch === 'island:update' && d.volume).at(-1)[1].volume, { level: 0.4, muted: false });
+  h.emit('volume', { ok: false, reason: 'no-device' });
+  h.emit('volume', { ok: true, level: 0.6, muted: true });
+  assert.deepEqual(w.sent.filter(([ch, d]) => ch === 'island:update' && d.volume).at(-1)[1].volume, { level: 0.6, muted: true }, 'headphones plugged back in: it carries on');
+  // Volume pop-ups turned off: Windows is told to stop saying
+  s.popups = { song: true, volume: false, gel: true };
+  isl.refresh();
+  await new Promise(r => setImmediate(r));
+  assert.deepEqual(h.kept.at(-1), ['volume-watch', { on: false }]);
+  const n = w.sent.length;
+  h.emit('volume', { ok: true, level: 0.2, muted: false });
+  assert.equal(w.sent.length, n, 'and nothing is passed on');
+  isl.drop();
+});
+
+test('volume: a new island page gets the volume as it is now', async () => {
+  const f = fakes({ answers: { media: { state: 'none' }, covered: { full: false, whole: false } } });
+  const h = watchingHelper(f);
+  const { isl } = island(f);
+  await isl.start();
+  h.emit('volume', { ok: true, level: 0.3, muted: false });
+  f.made[0].destroy();
+  await isl.start().catch(() => {});
+  isl.refresh();
+  await new Promise(r => setImmediate(r));
+  const w = f.made.at(-1);
+  assert.notEqual(w, f.made[0]);
+  assert.deepEqual(w.sent.filter(([ch, d]) => ch === 'island:update' && d.volume).at(-1)[1].volume, { level: 0.3, muted: false });
+  isl.drop();
+});
+
+test("volume: a helper that can't say asks every half a second as before", async () => {
+  const f = fakes({ answers: { media: { state: 'none' }, covered: { full: false, whole: false }, volume: { ok: true, level: 0.5, muted: false } } });
+  watchingHelper(f, { fail: true });
+  const { isl } = island(f);
+  await isl.start();
+  await new Promise(r => setImmediate(r));
+  assert.equal(f.due(500).length, 1);
+  isl.drop();
+});
+
 test('no volume questions when volume pop-ups are off', async () => {
   const f = fakes({ answers: { media: { state: 'none' }, covered: { full: false, whole: false } } });
   const { isl } = island(f, { popups: { song: true, volume: false, gel: true } });

@@ -10,31 +10,15 @@ const path = require('path');
 const GUARD_FILE = 'taskbar-guard.ps1';
 const GUARD_TOKEN = 'taskbar-guard.on';
 const CHECK_MS = 5000;
+const KEEPER_WAIT_MS = 10000;
 const PINS_MS = 30000;
 const KEYS = ['start', 'quick', 'notifications', 'desktop', 'search', 'taskview'];
 const PINS_FILE = 'dock.json';
 const APP_ID = /^([A-Za-z0-9][A-Za-z0-9.-]*_[a-z0-9]{13})![A-Za-z0-9._-]+$/;
 
-// Runs on its own after Gel starts it: waits for Gel to end, then shows the taskbar and puts
-// auto-hide back the way it was. It lives in Gel's data folder so an update can't remove it.
-// Gel starts it with -Hop: that copy starts the real watcher by itself and ends, so the watcher
-// has its own hidden console (a detached PowerShell never runs its script) and isn't part of
-// Gel's process group, which Windows closes when Gel is killed. Gel tells it to stand down by
-// removing or replacing the token file.
-const GUARD_SCRIPT = `param([int]$GelPid = 0, [int]$AutoHide = 0, [string]$Token = '', [switch]$Hop)
-$ErrorActionPreference = 'SilentlyContinue'
-$log = Join-Path $PSScriptRoot 'taskbar-guard.log'
-$tokenFile = Join-Path $PSScriptRoot '${GUARD_TOKEN}'
-function Note([string]$t) { Add-Content -LiteralPath $log -Value ('{0:HH:mm:ss.fff} {1}' -f (Get-Date), $t) }
-function Wanted { $now = Get-Content -LiteralPath $tokenFile -Raw -ErrorAction SilentlyContinue; return ($Token -ne '' -and $now -ne $null -and $now.Trim() -eq $Token) }
-if ($Hop) {
-  Set-Content -LiteralPath $log -Value ('{0:HH:mm:ss.fff} starting the watcher for Gel {1}' -f (Get-Date), $GelPid)
-  $args2 = @('-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', ('"' + $PSCommandPath + '"'), '-GelPid', $GelPid, '-AutoHide', $AutoHide, '-Token', $Token)
-  try { Start-Process -FilePath 'powershell.exe' -ArgumentList $args2 -WindowStyle Hidden -ErrorAction Stop } catch { Note ('could not start the watcher: ' + $_.Exception.Message) }
-  exit
-}
-Note ('watching Gel {0}' -f $GelPid)
-try {
+// Putting Windows' taskbar back, for whichever watcher outlives Gel: this one, or Gel's watchdog
+// (guardian.js), which does this job too when it's running so there's one PowerShell, not two.
+const RESTORE_TYPE_PS = `try {
 Add-Type -ErrorAction Stop -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
@@ -57,7 +41,28 @@ public static class GelGuard {
   }
 }
 '@
-} catch { Note ('could not get ready: ' + $_.Exception.Message) }
+} catch { Note ('could not get ready: ' + $_.Exception.Message) }`;
+
+// Runs on its own after Gel starts it: waits for Gel to end, then shows the taskbar and puts
+// auto-hide back the way it was. It lives in Gel's data folder so an update can't remove it.
+// Gel starts it with -Hop: that copy starts the real watcher by itself and ends, so the watcher
+// has its own hidden console (a detached PowerShell never runs its script) and isn't part of
+// Gel's process group, which Windows closes when Gel is killed. Gel tells it to stand down by
+// removing or replacing the token file.
+const GUARD_SCRIPT = `param([int]$GelPid = 0, [int]$AutoHide = 0, [string]$Token = '', [switch]$Hop)
+$ErrorActionPreference = 'SilentlyContinue'
+$log = Join-Path $PSScriptRoot 'taskbar-guard.log'
+$tokenFile = Join-Path $PSScriptRoot '${GUARD_TOKEN}'
+function Note([string]$t) { Add-Content -LiteralPath $log -Value ('{0:HH:mm:ss.fff} {1}' -f (Get-Date), $t) }
+function Wanted { $now = ([string](Get-Content -LiteralPath $tokenFile -Raw -ErrorAction SilentlyContinue)).Trim() -split ' '; return ($Token -ne '' -and $now[0] -eq $Token) }
+if ($Hop) {
+  Set-Content -LiteralPath $log -Value ('{0:HH:mm:ss.fff} starting the watcher for Gel {1}' -f (Get-Date), $GelPid)
+  $args2 = @('-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', ('"' + $PSCommandPath + '"'), '-GelPid', $GelPid, '-AutoHide', $AutoHide, '-Token', $Token)
+  try { Start-Process -FilePath 'powershell.exe' -ArgumentList $args2 -WindowStyle Hidden -ErrorAction Stop } catch { Note ('could not start the watcher: ' + $_.Exception.Message) }
+  exit
+}
+Note ('watching Gel {0}' -f $GelPid)
+${RESTORE_TYPE_PS}
 Note 'ready'
 $gel = $null
 if ($GelPid -gt 0) { $gel = Get-Process -Id $GelPid }
@@ -202,9 +207,14 @@ function createTaskbar({
   getFileIcon = async () => null, loadOriginal, saveOriginal,
   setTimer = setTimeout, clearTimer = clearTimeout, env = process.env,
   pointerNearBottom = () => false, exists = p => { try { return fs.existsSync(p); } catch (_) { return false; } },
+  // Gel's watchdog: 'ready' (it gives the taskbar back too), 'starting', 'gone' or 'none'
+  keeper = () => 'none',
 }) {
   let on = false;
   let guard = null;
+  // Who gives the taskbar back if Gel goes: 'watchdog', 'own' (taskbar-guard.ps1), or not yet known
+  let guardBy = null;
+  let guardWait = null;
   let checkTimer = null;
   let peekTimer = null;
   let peeking = false;
@@ -225,27 +235,56 @@ function createTaskbar({
   const hide = () => helper.call('taskbar-hide', { hide: true, autohide: 1 });
   const show = () => helper.call('taskbar-hide', { hide: false, autohide: savedAutoHide() || 0 });
 
+  const keeperNow = () => { try { return keeper() || 'none'; } catch (_) { return 'none'; } };
+  // The note says which Gel hid the taskbar and how auto-hide was: "<token> <Gel's pid> <0|1>"
   function startGuard(autohide) {
-    const file = path.join(dataDir, GUARD_FILE);
     const token = crypto.randomBytes(8).toString('hex');
     fs.mkdirSync(dataDir, { recursive: true });
+    fs.writeFileSync(path.join(dataDir, GUARD_TOKEN), `${token} ${gelPid} ${autohide === 1 ? 1 : 0}`);
+    guardBy = null;
+    armGuard(token, autohide, 0);
+    return token;
+  }
+  // Gel's watchdog, once it's there, does this job too; if it isn't coming, Gel starts its own
+  function armGuard(token, autohide, waited) {
+    guardWait = null;
+    if (guard !== token && waited > 0) return;
+    const k = keeperNow();
+    if (k === 'ready') {
+      guardBy = 'watchdog';
+      log("taskbar: Gel's watchdog gives it back if Gel goes");
+      return;
+    }
+    if (k === 'starting' && waited < KEEPER_WAIT_MS) {
+      guardWait = setTimer(() => armGuard(token, autohide, waited + 250), 250);
+      return;
+    }
+    spawnGuard(token, autohide);
+  }
+  function spawnGuard(token, autohide) {
+    guardBy = 'own';
+    const file = path.join(dataDir, GUARD_FILE);
     fs.writeFileSync(file, GUARD_SCRIPT);
-    fs.writeFileSync(path.join(dataDir, GUARD_TOKEN), token);
     const child = spawn('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
       '-File', file, '-GelPid', String(gelPid), '-AutoHide', String(autohide), '-Token', token, '-Hop'], { windowsHide: true, stdio: 'ignore' });
     if (child && child.on) child.on('error', err => log(`taskbar watcher could not start: ${err.message}`));
     log(`taskbar watcher starting (watching Gel ${gelPid})`);
-    return token;
   }
   // The watcher stands down once its token is gone (or replaced by a newer one)
   function stopGuard(token) {
+    if (guardWait) { clearTimer(guardWait); guardWait = null; }
+    guardBy = null;
     const f = path.join(dataDir, GUARD_TOKEN);
-    try { if (fs.readFileSync(f, 'utf8').trim() === token) fs.unlinkSync(f); } catch (_) { /* already gone */ }
+    try { if (fs.readFileSync(f, 'utf8').trim().split(' ')[0] === token) fs.unlinkSync(f); } catch (_) { /* already gone */ }
   }
 
   async function check() {
     checkTimer = null;
     if (!on) return;
+    if (guard && guardBy === 'watchdog' && keeperNow() !== 'ready') {
+      log("taskbar: Gel's watchdog has gone, so Gel starts its own watcher");
+      try { spawnGuard(guard, savedAutoHide() || 0); } catch (err) { log(`taskbar watcher: ${err.message}`); }
+    }
     try {
       if (!peeking) {
         const s = await helper.call('taskbar-state');
@@ -561,4 +600,4 @@ function createTaskbar({
   };
 }
 
-module.exports = { createTaskbar, parsePins, parseWindows, buildDock, GUARD_FILE, GUARD_TOKEN, GUARD_SCRIPT, KEYS, PINS_FILE };
+module.exports = { createTaskbar, parsePins, parseWindows, buildDock, GUARD_FILE, GUARD_TOKEN, GUARD_SCRIPT, RESTORE_TYPE_PS, KEYS, PINS_FILE };

@@ -15,7 +15,7 @@ const overlaps = (a, r) => !!r && a.x < r.right && a.x + a.width > r.left && a.y
   && Math.min(a.x + a.width, r.right) - Math.max(a.x, r.left) >= a.width * 0.9
   && Math.min(a.y + a.height, r.bottom) - Math.max(a.y, r.top) >= a.height * 0.9;
 
-function createLive({ BrowserWindow, screen, helper, appDir, attachHow = '', onChange = () => {}, log = () => {}, setTimer = setTimeout, clearTimer = clearTimeout, exists = fs.existsSync }) {
+function createLive({ BrowserWindow, screen, helper, appDir, attachHow = '', onChange = () => {}, log = () => {}, setTimer = setTimeout, clearTimer = clearTimeout, exists = fs.existsSync, now = Date.now }) {
   const page = path.join(appDir, 'src', 'desktop', 'live.html');
   let wins = [];
   let config = null;
@@ -182,8 +182,9 @@ function createLive({ BrowserWindow, screen, helper, appDir, attachHow = '', onC
     try {
       let hidden = { full: false, rect: null };
       if (!manualPause && config && config.pauseCovered) hidden = await helper.call('covered', {}, { timeout: 8000 });
-      for (const w of wins) setPaused(w, manualPause || !!hidden.full || overlaps(w.rect, hidden.rect));
-      if (config && config.media && wins.some(w => w.showMedia && !w.covered && w.sentKey === null)) pollMedia();
+      const screens = Array.isArray(hidden.screens) ? hidden.screens : [];
+      for (const w of wins) setPaused(w, manualPause || !!hidden.full || overlaps(w.rect, hidden.rect) || screens.some(r => overlaps(w.rect, r)));
+      if (config && config.media && wins.some(w => w.showMedia && !w.covered && w.sentKey === null)) pollMedia(true);
     } catch (_) { /* try again next time */ }
     polling = false;
   }
@@ -225,18 +226,33 @@ function createLive({ BrowserWindow, screen, helper, appDir, attachHow = '', onC
     entry.win.webContents.executeJavaScript(`window.gelLive && window.gelLive.media(${JSON.stringify(payload)})`).catch(() => {});
   }
 
-  async function pollMedia() {
+  // A look at what's playing, from the card's own question or from the island's (the helpers
+  // pass on each look, see helper.js onMedia): the card shows it
+  let lookedAt = -Infinity;
+  function takeMedia(m) {
+    if (!wanted || !config || !config.media) return;
+    lookedAt = now();
+    const next = m && m.state && m.state !== 'none' ? Object.assign({}, m) : { state: 'none' };
+    if (next.key && (!media || media.key !== next.key)) cover = next.cover ? `data:${next.cover.mime};base64,${next.cover.data}` : null;
+    delete next.cover;
+    media = next;
+    const targets = wins.filter(w => w.showMedia && !w.win.isDestroyed());
+    if (!targets.length || targets.every(w => w.covered)) return;
+    for (const w of targets) pushMedia(w);
+  }
+  if (helper && helper.onMedia) helper.onMedia(takeMedia);
+  async function pollMedia(force = false) {
     if (mediaBusy || !config || !config.media) return;
+    // The island looked a moment ago: that's already on the card
+    if (!force && now() - lookedAt < 1800) return;
     const targets = wins.filter(w => w.showMedia && !w.win.isDestroyed());
     if (!targets.length || targets.every(w => w.covered)) return;
     mediaBusy = true;
+    const asked = now();
     try {
       const m = await helper.call('media', { known: media && media.key ? media.key : '' }, { timeout: 10000 });
-      const next = m && m.state && m.state !== 'none' ? m : { state: 'none' };
-      if (next.key && (!media || media.key !== next.key)) cover = next.cover ? `data:${next.cover.mime};base64,${next.cover.data}` : null;
-      delete next.cover;
-      media = next;
-      for (const w of targets) pushMedia(w);
+      // (a new look reaches takeMedia by itself; an answer the helpers already had doesn't)
+      if (!(helper.onMedia && lookedAt >= asked)) takeMedia(m);
     } catch (err) {
       log(`now playing: ${err.message}`);
     }
@@ -246,11 +262,12 @@ function createLive({ BrowserWindow, screen, helper, appDir, attachHow = '', onC
     stopMedia();
     if (!config || !config.media) return;
     for (const w of wins) w.sentKey = null;
-    pollMedia();
-    mediaTimer = setInterval(pollMedia, 2000);
+    pollMedia(true);
+    const tick = () => { mediaTimer = setTimer(tick, 2000); return pollMedia(); };
+    mediaTimer = setTimer(tick, 2000);
   }
   function stopMedia() {
-    if (mediaTimer) clearInterval(mediaTimer);
+    if (mediaTimer) clearTimer(mediaTimer);
     mediaTimer = null;
   }
 

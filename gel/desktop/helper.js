@@ -12,10 +12,15 @@ const asciiJson = obj => JSON.stringify(obj).replace(/[\u007f-￿]/g, c => '\\u'
 // music, volume and full-screen checks. Everything else (wallpaper, colours, TranslucentTB, the
 // pinned apps, app icons, Discord replies) goes to a second helper, so a slow job there never
 // holds up a click.
-const QUICK_CMDS = ['ping', 'covered', 'media', 'media-control', 'volume', 'taskbar-state', 'taskbar-hide', 'windows', 'focus',
+const QUICK_CMDS = ['ping', 'covered', 'media', 'media-control', 'volume', 'volume-watch', 'taskbar-state', 'taskbar-hide', 'windows', 'focus',
   'close-window', 'minimize', 'hook-state', 'keys', 'foreground', 'launch', 'launch-app', 'watch'];
 
-function createHelper({ script = path.join(__dirname, 'helper.ps1'), dataDir = '', spawnImpl = spawn, timeoutMs = 30000, slowMs = 5000, log = () => {}, name = '' } = {}) {
+// idleMs: with nothing asked of it for that long (and nothing kept on), the helper closes and
+// the next request starts a fresh one, so an idle PowerShell isn't holding memory.
+function createHelper({
+  script = path.join(__dirname, 'helper.ps1'), dataDir = '', spawnImpl = spawn, timeoutMs = 30000, slowMs = 5000,
+  log = () => {}, name = '', idleMs = 0, setTimer = setTimeout, clearTimer = clearTimeout,
+} = {}) {
   let child = null;
   let buf = '';
   let errTail = '';
@@ -32,6 +37,22 @@ function createHelper({ script = path.join(__dirname, 'helper.ps1'), dataDir = '
   let revive = null;
   // How often each request is made (for Gel health and measuring)
   const counts = {};
+  let idleTimer = null;
+  let rests = 0;
+  function restSoon() {
+    if (idleTimer) { clearTimer(idleTimer); idleTimer = null; }
+    if (!idleMs || !child || pending.size || sticky.size) return;
+    idleTimer = setTimer(rest, idleMs);
+  }
+  function rest() {
+    idleTimer = null;
+    if (!child || pending.size || sticky.size) return;
+    const proc = child;
+    child = null;
+    rests++;
+    try { proc.stdin.end(); } catch (_) { /* already closed */ }
+    setTimeout(() => { try { if (proc.exitCode == null) proc.kill(); } catch (_) { /* already gone */ } }, 5000);
+  }
 
   function failAll(message) {
     for (const p of pending.values()) p.reject(new Error(message));
@@ -52,6 +73,7 @@ function createHelper({ script = path.join(__dirname, 'helper.ps1'), dataDir = '
     pending.delete(msg.id);
     if (msg.ok) p.resolve(msg.result);
     else p.reject(new Error(msg.error || 'Windows said no.'));
+    if (!pending.size) restSoon();
   }
 
   function start() {
@@ -124,6 +146,7 @@ function createHelper({ script = path.join(__dirname, 'helper.ps1'), dataDir = '
   }
 
   function call(cmd, args = {}, { timeout } = {}) {
+    if (idleTimer) { clearTimer(idleTimer); idleTimer = null; }
     if (!child) start();
     counts[cmd] = (counts[cmd] || 0) + 1;
     const id = ++seq;
@@ -158,6 +181,7 @@ function createHelper({ script = path.join(__dirname, 'helper.ps1'), dataDir = '
     const proc = child;
     child = null;
     sticky.clear();
+    if (idleTimer) { clearTimer(idleTimer); idleTimer = null; }
     if (revive) { clearTimeout(revive); revive = null; }
     failAll('Gel closed its Windows helper.');
     if (!proc) return;
@@ -165,14 +189,16 @@ function createHelper({ script = path.join(__dirname, 'helper.ps1'), dataDir = '
     setTimeout(() => { try { proc.kill(); } catch (_) { /* already gone */ } }, 1500);
   }
 
-  const status = () => ({ running: !!child, restarts, lastTrouble, pending: pending.size, since: child ? startedAt : 0, pid: child && child.pid ? child.pid : 0, counts: Object.assign({}, counts) });
+  const status = () => ({ running: !!child, restarts, lastTrouble, pending: pending.size, since: child ? startedAt : 0, pid: child && child.pid ? child.pid : 0, counts: Object.assign({}, counts), rests });
   return { call, stop, restart, keep, on, status, running: () => !!child };
 }
 
 // The two helpers behind one door: each request goes to the right one
 function createHelpers(opts = {}) {
   const quick = createHelper(Object.assign({}, opts, { name: 'quick' }));
-  const slow = createHelper(Object.assign({}, opts, { name: 'slow' }));
+  // The slow helper's jobs (wallpaper, colours, pins, app icons, replies) come now and then, so
+  // it closes after 2 minutes with nothing to do and starts again when it's next needed
+  const slow = createHelper(Object.assign({}, opts, { name: 'slow', idleMs: 120_000 }));
   const pick = cmd => (QUICK_CMDS.includes(cmd) ? quick : slow);
   // News from Windows (see 'watch' in helper.ps1): while it works, Gel asks less often
   let watching = false;
@@ -186,10 +212,68 @@ function createHelpers(opts = {}) {
     }
     return watchAsked;
   }
+  // The island and the animated wallpaper both want to know what's playing and whether a
+  // window covers the screen. Asked within moments of each other, one look answers both.
+  const now = opts.now || Date.now;
+  const empty = a => !a || (typeof a === 'object' && !Object.keys(a).length);
+  const covered = { at: 0, value: null, asking: null };
+  const COVERED_SHARE_MS = 1000;
+  // News that windows changed: an answer from before it isn't used again
+  const fresh = () => { covered.at = 0; };
+  quick.on('covered-maybe', fresh);
+  quick.on('windows-changed', fresh);
+  function shareCovered(args, o) {
+    if (covered.asking) return covered.asking;
+    if (covered.at && now() - covered.at < COVERED_SHARE_MS) return Promise.resolve(covered.value);
+    const asking = quick.call('covered', args, o)
+      .then(v => { if (covered.asking === asking) { covered.at = now(); covered.value = v; } return v; })
+      .finally(() => { if (covered.asking === asking) covered.asking = null; });
+    covered.asking = asking;
+    return asking;
+  }
+  // What's playing: Windows sends a song's cover only the first time it's asked about that song,
+  // so the cover is kept here and given to each caller that doesn't have it yet
+  const MEDIA_SHARE_MS = 1200;
+  const media = { at: 0, value: null, asking: null, key: '', cover: null };
+  const mediaListeners = [];
+  const withCover = (m, known) => {
+    if (!m || typeof m !== 'object') return m;
+    const out = Object.assign({}, m);
+    if (out.key && out.key !== known && media.key === out.key && media.cover) out.cover = media.cover;
+    return out;
+  };
+  function shareMedia(args, o) {
+    const known = args && typeof args.known === 'string' ? args.known : '';
+    if (!media.asking && media.at && now() - media.at < MEDIA_SHARE_MS) return Promise.resolve(withCover(media.value, known));
+    if (!media.asking) {
+      const asking = quick.call('media', { known: media.key }, o).then(r => {
+        const m = r && typeof r === 'object' ? Object.assign({}, r) : r;
+        if (m && typeof m === 'object') {
+          const key = m.state !== 'none' && m.key ? m.key : '';
+          if (key !== media.key) { media.key = key; media.cover = null; }
+          if (m.cover) media.cover = m.cover;
+          delete m.cover;
+        }
+        media.at = now();
+        media.value = m;
+        for (const fn of mediaListeners) { try { fn(withCover(m, '')); } catch (_) { /* a listener's own trouble */ } }
+        return m;
+      }).finally(() => { if (media.asking === asking) media.asking = null; });
+      media.asking = asking;
+    }
+    return media.asking.then(m => withCover(m, known));
+  }
+  function call(cmd, args, o) {
+    if (cmd === 'covered' && empty(args)) return shareCovered(args, o);
+    if (cmd === 'media' && (empty(args) || Object.keys(args).every(k => k === 'known'))) return shareMedia(args, o);
+    return pick(cmd).call(cmd, args, o);
+  }
   return {
     startWatching,
     watching: () => watching && quick.running(),
-    call: (cmd, args, o) => pick(cmd).call(cmd, args, o),
+    call,
+    // Each new look at what's playing (whoever asked), with the song's cover
+    onMedia: fn => { mediaListeners.push(fn); },
     keep: (cmd, args) => pick(cmd).keep(cmd, args),
     on: (event, fn) => quick.on(event, fn),
     stop() { watching = false; watchAsked = null; quick.stop(); slow.stop(); },

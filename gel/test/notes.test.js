@@ -39,12 +39,13 @@ test('an app Windows has no name for still gets a readable one', () => {
 // A stand-in for Windows' notification database
 function fakeDb(rows) {
   const db = {
-    rows, opened: 0, closed: 0, fail: false,
+    rows, opened: 0, closed: 0, fail: false, prepared: 0,
     open() {
       if (db.fail) throw new Error('database is locked');
       db.opened++;
       return {
         prepare(sql) {
+          db.prepared++;
           return {
             setReadBigInts() {},
             get() { return { last: db.rows.length ? String(Math.max(...db.rows.map(r => r.id))) : null }; },
@@ -93,6 +94,22 @@ test('only notifications that arrive after Gel starts pop up, one each, oldest f
   await s.tick();
   assert.equal(s.got.length, 2, 'and never twice');
   assert.equal(s.timers.filter(t => t.live)[0].ms, 1500);
+});
+
+test('the look for new notifications is worked out once, not every 1.5 seconds', async () => {
+  const s = setup([row(1, DISCORD, 'a')]);
+  s.notes.start();
+  await s.tick();
+  const after = s.db.prepared;
+  for (let i = 0; i < 5; i++) await s.tick();
+  assert.equal(s.db.prepared, after + 1, 'once for all five looks');
+  s.db.fail = true;
+  s.notes.stop();
+  s.db.fail = false;
+  s.notes.start();
+  await s.tick();
+  await s.tick();
+  assert.equal(s.db.opened, 2, 'opened afresh after stopping');
 });
 
 test('apps switched off never pop up, and the recent list leaves them out too', async () => {

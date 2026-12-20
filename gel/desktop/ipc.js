@@ -49,6 +49,7 @@ function registerDesktop({
   openMain = () => {}, quit = () => {}, setTimer = setTimeout, clearTimer = clearTimeout,
   onRestartUpdate = () => {}, getUpdate = () => null, onIslandSettings = () => {}, onIslandEvent = () => {},
   createNotes = createNotesDefault, idleSeconds = () => 0, desktopCapturer = null, now = Date.now,
+  keeper = () => 'none',
 }) {
   const isWin = platform === 'win32';
   const build = Number(String(osRelease).split('.')[2]) || 0;
@@ -159,7 +160,7 @@ function registerDesktop({
       taskbar = createTaskbar({
         helper: getHelper(), shell, nativeImage, spawn: require('child_process').spawn, dataDir, log,
         getFileIcon: (file, opts) => app.getFileIcon(file, opts),
-        loadOriginal: () => loadOriginal(), saveOriginal: o => saveOriginal(o), setTimer, clearTimer,
+        loadOriginal: () => loadOriginal(), saveOriginal: o => saveOriginal(o), setTimer, clearTimer, keeper,
         // Over the bottom of a screen, where Windows' taskbar comes up
         pointerNearBottom: () => {
           if (!screen || !screen.getCursorScreenPoint) return false;

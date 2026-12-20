@@ -134,6 +134,128 @@ test('two helpers: opening apps, keys and the window list never wait behind a sl
   h.stop();
 });
 
+test("the island and the wallpaper asking what's playing moments apart: Windows is asked once", async () => {
+  const { createHelpers } = require('../desktop/helper');
+  const asked = [];
+  let clock = 1000;
+  const song = key => ({ state: 'playing', key, title: key });
+  let playing = 'A';
+  const h = createHelpers({ now: () => clock, spawnImpl: fakeSpawn(req => {
+    if (req.cmd !== 'media') return { ok: true, result: null };
+    asked.push(req.args.known);
+    const r = song(playing);
+    if (req.args.known !== playing) r.cover = { mime: 'image/png', data: `cover-${playing}` };
+    return { ok: true, result: r };
+  }, []) });
+  const seen = [];
+  h.onMedia(m => seen.push(m));
+  const [a, b] = await Promise.all([h.call('media', { known: '' }), h.call('media', { known: '' })]);
+  assert.equal(asked.length, 1, 'one look for both');
+  assert.equal(a.cover.data, 'cover-A');
+  assert.equal(b.cover.data, 'cover-A');
+  clock += 500;
+  const c = await h.call('media', { known: 'A' });
+  assert.equal(asked.length, 1, 'half a second later: the same answer');
+  assert.equal(c.cover, undefined, 'already has the cover');
+  const d = await h.call('media', { known: 'old' });
+  assert.equal(d.cover.data, 'cover-A', "a caller that hasn't got it yet gets the cover from the one look");
+  clock += 1500;
+  playing = 'B';
+  const e = await h.call('media', { known: 'A' });
+  assert.equal(asked.length, 2);
+  assert.equal(asked[1], 'A', 'Windows sends a cover only for a new song');
+  assert.equal(e.cover.data, 'cover-B');
+  clock += 1500;
+  await h.call('media', { known: 'B' });
+  assert.equal(asked[2], 'B');
+  assert.equal(seen.length, 3, 'each new look is passed on to whoever listens');
+  assert.equal(seen[2].cover.data, 'cover-B', "with the song's cover");
+  h.stop();
+});
+
+test('covered: asked by both at once, one look; news of a change means a new look', async () => {
+  const { createHelpers } = require('../desktop/helper');
+  let asked = 0;
+  let clock = 1000;
+  let proc = null;
+  const h = createHelpers({ now: () => clock, spawnImpl: fakeSpawn((req, line, p) => {
+    proc = p;
+    if (req.cmd === 'covered') { asked++; return { ok: true, result: { full: false, n: asked } }; }
+    return { ok: true, result: true };
+  }, []) });
+  await Promise.all([h.call('covered', {}), h.call('covered', {})]);
+  assert.equal(asked, 1);
+  clock += 300;
+  await h.call('covered', {});
+  assert.equal(asked, 1);
+  proc.stdout.write('{"event":"covered-maybe","data":{}}\n');
+  await new Promise(r => setImmediate(r));
+  assert.equal((await h.call('covered', {})).n, 2, "an answer from before the change isn't used");
+  clock += 1500;
+  await h.call('covered', {});
+  assert.equal(asked, 3, 'and not for long');
+  h.stop();
+});
+
+test('a helper with nothing to do for a while closes, and starts again the next time it is needed', async () => {
+  const spawned = [];
+  const timers = [];
+  const h = createHelper({
+    dataDir: 'C:\\Gel', idleMs: 120000,
+    setTimer: (fn, ms) => { const t = { fn, ms, live: true }; timers.push(t); return t; },
+    clearTimer: t => { if (t) t.live = false; },
+    spawnImpl: fakeSpawn(req => ({ ok: true, result: req.cmd }), spawned),
+  });
+  assert.equal(await h.call('pins-raw'), 'pins-raw');
+  const idle = () => timers.filter(t => t.live && t.ms === 120000);
+  assert.equal(idle().length, 1);
+  assert.equal(await h.call('app-logo'), 'app-logo');
+  assert.equal(idle().length, 1, 'each request starts the wait again');
+  idle()[0].fn();
+  assert.equal(h.running(), false);
+  assert.equal(spawned[0].proc.stdin.writableEnded, true, 'told to finish, like quitting');
+  await new Promise(r => setImmediate(r));
+  assert.equal(h.status().restarts, 0, "resting isn't trouble");
+  assert.equal(h.status().lastTrouble, null);
+  assert.equal(h.status().rests, 1);
+  assert.equal(await h.call('pins-raw'), 'pins-raw');
+  assert.equal(spawned.length, 2, 'a fresh one when needed');
+});
+
+test("a helper doesn't rest while a request is waiting, or while something is kept on", async () => {
+  const spawned = [];
+  const timers = [];
+  let hold = null;
+  const h = createHelper({
+    dataDir: 'C:\\Gel', idleMs: 120000,
+    setTimer: (fn, ms) => { const t = { fn, ms, live: true }; timers.push(t); return t; },
+    clearTimer: t => { if (t) t.live = false; },
+    spawnImpl: fakeSpawn((req, line, proc) => {
+      if (req.cmd === 'slow') { hold = () => proc.stdout.write(JSON.stringify({ id: req.id, ok: true, result: 1 }) + '\n'); return undefined; }
+      return { ok: true, result: req.cmd };
+    }, spawned),
+  });
+  const waiting = h.call('slow');
+  await h.call('ping');
+  assert.equal(timers.filter(t => t.live && t.ms === 120000).length, 0, 'one still waiting');
+  hold();
+  await waiting;
+  assert.equal(timers.filter(t => t.live && t.ms === 120000).length, 1);
+  await h.keep('watch');
+  assert.equal(timers.filter(t => t.live && t.ms === 120000).length, 0, 'kept on: it stays');
+  // No idleMs: never rests (the quick helper)
+  const q = createHelper({ dataDir: 'C:\\Gel', setTimer: (fn, ms) => { const t = { fn, ms, live: true }; timers.push(t); return t; }, clearTimer: () => {}, spawnImpl: fakeSpawn(() => ({ ok: true, result: 1 }), []) });
+  const before = timers.length;
+  await q.call('ping');
+  assert.equal(timers.slice(before).filter(t => t.ms >= 60000).length, 0);
+});
+
+test('Gel gives only the slow helper a rest', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'desktop', 'helper.js'), 'utf8');
+  assert.match(src, /name: 'slow', idleMs: [0-9_]+/);
+  assert.doesNotMatch(src, /name: 'quick', idleMs/);
+});
+
 test('news from the helper (a window opened, an app wants attention) reaches Gel without being asked for', async () => {
   const spawned = [];
   const h = createHelper({ spawnImpl: fakeSpawn(req => ({ ok: true, result: req.cmd }), spawned) });
@@ -307,6 +429,36 @@ test('pausing reaches every screen, and a window filling a screen counts as cove
   assert.equal(overlaps(a, null), false);
 });
 
+test("a window covering another screen (not the one in front) pauses that screen's wallpaper too", async () => {
+  const { BrowserWindow, screen, made } = fakeElectron();
+  let covered = { full: false, rect: null, screens: [{ left: 1920, top: 0, right: 3840, bottom: 1080 }] };
+  const helper = { call: async cmd => (cmd === 'attach' ? 'raised' : cmd === 'covered' ? covered : true) };
+  const live = createLive({ BrowserWindow, screen, helper, appDir: '/gel' });
+  await live.start({ image: '/x.png', bg: '000000', pauseCovered: true });
+  live.pause(false);
+  await new Promise(r => setTimeout(r, 10));
+  const last = w => w.scripts.filter(s => s.includes('.pause(')).at(-1) || '';
+  assert.doesNotMatch(last(made[0]), /pause\(true\)/, 'screen 1 is in view');
+  assert.match(last(made[1]), /pause\(true\)/, 'screen 2 is covered');
+  covered = { full: false, rect: null, screens: [] };
+  live.pause(false);
+  await new Promise(r => setTimeout(r, 10));
+  assert.match(last(made[1]), /pause\(false\)/, 'and moves again once the window has gone');
+  await live.stop();
+});
+
+test('the helper says which screens a window covers, and looks again when a window is maximised or minimised', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'desktop', 'helper.ps1'), 'utf8');
+  const desk = src.slice(src.indexOf('public static class GelDesk'), src.indexOf("'@", src.indexOf('public static class GelDesk')));
+  assert.match(desk, /static string CoveredScreens\(\)/);
+  assert.match(desk, /DwmGetWindowAttribute\(h, 14,/, 'windows on other desktops (cloaked) are not in the way');
+  assert.match(desk, /WS_EX_LAYERED/, "see-through windows (Gel's island) are not in the way");
+  assert.match(desk, /IsIconic/, 'nor minimised ones');
+  assert.match(desk, /"\|" \+ CoveredScreens\(\)/);
+  assert.match(src, /screens = @\(/);
+  assert.match(src, /code == 5 \|\| code == 2 \|\| code == 4/, 'HSHELL_GETMINRECT: a window being maximised or minimised');
+});
+
 test('the now-playing card goes on every screen, or only the one you picked', async () => {
   const cfgOf = w => JSON.parse(decodeURIComponent(w.hash));
   const helper = { call: async cmd => (cmd === 'attach' ? 'raised' : cmd === 'media' ? { state: 'none' } : true) };
@@ -352,6 +504,47 @@ test("what's playing reaches the chosen screen, with the cover sent once per son
   const fresh = made.slice(2);
   assert.equal(payloads(fresh[1]).pop().cover, 'data:image/jpeg;base64,QUJD', 'a rebuilt wallpaper gets the cover again');
   await live.stop();
+});
+
+test("the wallpaper's card takes each look the island makes, and asks for itself only when nobody else does", async () => {
+  const { BrowserWindow, screen, made } = fakeElectron();
+  const asked = [];
+  const listeners = [];
+  const timers = [];
+  let clock = 0;
+  const helper = {
+    call: async (cmd, args) => {
+      if (cmd === 'attach') return 'raised';
+      if (cmd === 'media') { asked.push(args.known); return { state: 'playing', key: 'A', title: 'Song A' }; }
+      return true;
+    },
+    onMedia: fn => listeners.push(fn),
+  };
+  const live = createLive({
+    BrowserWindow, screen, helper, appDir: '/gel', now: () => clock,
+    setTimer: (fn, ms) => { const t = { fn, ms, live: true }; timers.push(t); return t; },
+    clearTimer: t => { if (t) t.live = false; },
+  });
+  await live.start({ image: '/x.png', bg: '000000', media: true, mediaScreen: '2' });
+  await new Promise(r => setTimeout(r, 20));
+  assert.equal(asked.length, 1, 'a first look of its own');
+  const payloads = w => w.scripts.filter(js => js.includes('gelLive.media(')).map(js => JSON.parse(js.slice(js.indexOf('media(') + 6, -1)));
+  assert.equal(payloads(made[1]).length, 1, 'shown once');
+  // The island looked: the card shows it
+  listeners.forEach(fn => fn({ state: 'playing', key: 'B', title: 'Song B', cover: { mime: 'image/png', data: 'Qg==' } }));
+  assert.equal(payloads(made[1]).at(-1).title, 'Song B');
+  assert.equal(payloads(made[1]).at(-1).cover, 'data:image/png;base64,Qg==');
+  const tick = async () => { const t = timers.filter(x => x.live && x.ms === 2000).at(-1); t.live = false; await t.fn(); await new Promise(r => setTimeout(r, 5)); };
+  clock += 1000;
+  await tick();
+  assert.equal(asked.length, 1, 'the island is looking, so the wallpaper needn\'t');
+  clock += 3000;
+  await tick();
+  assert.equal(asked.length, 2, 'nobody has looked for a while: it asks itself');
+  assert.equal(payloads(made[0]).length, 0, 'screen 1 was not picked');
+  await live.stop();
+  listeners.forEach(fn => fn({ state: 'playing', key: 'C', title: 'Song C' }));
+  assert.equal(payloads(made[1]).at(-1).title, 'Song A', 'off: nothing more is shown');
 });
 
 test("nobody asks Windows what's playing while the screen with the card is covered", async () => {
@@ -425,6 +618,18 @@ test("the helper knows the island's commands", () => {
   for (const cmd of ['media-control', 'volume']) assert.match(src, new RegExp(`'${cmd}' \\{`), `helper.ps1 has no '${cmd}' command`);
   assert.match(src, /IsPlaybackPositionEnabled/, 'media says which buttons the app supports');
   assert.match(src, /whole = /, 'covered says when a window fills the whole screen');
+});
+
+test('the helper watches the volume itself and says only when it changes', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'desktop', 'helper.ps1'), 'utf8');
+  assert.match(src, /'volume-watch' \{/);
+  assert.ok(require('../desktop/helper').QUICK_CMDS.includes('volume-watch'));
+  const audio = src.slice(src.indexOf('public static class GelAudio'), src.indexOf("'@", src.indexOf('public static class GelAudio')));
+  assert.match(audio, /public static bool Watch\(bool on\)/);
+  assert.match(audio, /new System\.Threading\.Timer/);
+  assert.match(audio, /if \(now == seen\) return;/, 'only changes');
+  assert.match(audio, /\\"event\\":\\"volume\\"/);
+  assert.match(audio, /Interlocked\.Exchange\(ref busy, 1\)/, 'one look at a time');
 });
 
 test("the helper knows the island taskbar's commands", () => {

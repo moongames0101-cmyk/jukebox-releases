@@ -19,6 +19,7 @@ function setup(extra = {}) {
     setTimer: (fn, ms) => { const t = { fn, ms, live: true }; timers.push(t); return t; },
     clearTimer: t => { if (t) t.live = false; },
     installerFor: extra.installerFor || (() => null),
+    alive: extra.alive || (() => true),
   });
   return { g, dir, spawned, timers, logged, tick: ms => { clock += ms; }, at: () => clock };
 }
@@ -71,6 +72,41 @@ test("the watchdog's rules: a frozen Gel is closed and started again; Gel closed
   assert.match(w, /RecentRestarts\) -ge 3/, 'at most 3 restarts in 10 minutes');
   assert.match(w, /asleep/, 'time asleep is not a freeze');
   assert.match(w, /gel\.log/, "what it does goes in Gel's own log too");
+});
+
+test('the watchdog also gives the taskbar back if Gel goes while it is hidden, so one PowerShell does both jobs', () => {
+  const w = G.WATCHDOG_SCRIPT;
+  assert.match(w, /taskbar-guard\.on/);
+  assert.match(w, /class GelGuard/);
+  assert.ok((w.match(/GiveTaskbarBack/g) || []).length >= 6, 'on every way Gel can go: quit, End task, crash, freeze, already gone');
+  assert.match(w, /LastWriteTime -lt \$started/, "a taskbar note left by an earlier Gel isn't acted on");
+  assert.match(w, /still keeping an eye on the taskbar/, 'told to stand down while the taskbar is still hidden: it stays for that');
+  // Restarting a frozen or crashed Gel comes after the taskbar is back
+  const freeze = w.slice(w.indexOf('stopped responding'));
+  assert.ok(freeze.indexOf('GiveTaskbarBack') < freeze.indexOf("StartGel 'freeze'"));
+  const crash = w.slice(w.indexOf('stopped unexpectedly'));
+  assert.ok(crash.indexOf('GiveTaskbarBack') < crash.indexOf("StartGel 'crash'"));
+  // The copy that only starts the real one compiles nothing
+  assert.ok(w.indexOf('Add-Type') > w.indexOf('if ($Hop)'));
+});
+
+test('Gel can tell whether its watchdog is there yet', () => {
+  let up = true;
+  const s = setup({ alive: () => up });
+  s.g.begin([]);
+  assert.equal(s.g.keeper(), 'none');
+  s.g.startWatching();
+  assert.equal(s.g.keeper(), 'starting');
+  const token = fs.readFileSync(path.join(s.dir, G.WATCHDOG_TOKEN), 'utf8');
+  fs.writeFileSync(path.join(s.dir, G.KEEPER_FILE), `777 9999 ${token}`);
+  assert.equal(s.g.keeper(), 'starting', "another Gel's watchdog doesn't count");
+  fs.writeFileSync(path.join(s.dir, G.KEEPER_FILE), `777 4242 ${token}\r\n`);
+  assert.equal(s.g.keeper(), 'ready');
+  up = false;
+  assert.equal(s.g.keeper(), 'gone');
+  s.g.stopWatching();
+  assert.equal(s.g.keeper(), 'none');
+  assert.match(G.WATCHDOG_SCRIPT, new RegExp(`Join-Path \\$PSScriptRoot '${G.KEEPER_FILE}'`));
 });
 
 test('a run that ended without quitting properly is counted, and two in 10 minutes means safe mode', () => {

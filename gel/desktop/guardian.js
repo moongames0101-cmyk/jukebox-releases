@@ -20,11 +20,14 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { GUARD_TOKEN, RESTORE_TYPE_PS } = require('./taskbar');
 
 const WATCHDOG_FILE = 'gel-watchdog.ps1';
 const WATCHDOG_TOKEN = 'gel-watchdog.on';
 const HEARTBEAT_FILE = 'gel-alive';
 const RUNS_FILE = 'gel-runs.json';
+// Written by the watchdog once it's watching: "<its pid> <Gel's pid> <token>"
+const KEEPER_FILE = 'gel-keeper';
 const HEARTBEAT_MS = 2000;
 const SAFE_WINDOW_MS = 10 * 60 * 1000;
 const GO_BACK_WINDOW_MS = 30 * 60 * 1000;
@@ -50,11 +53,43 @@ if ($Hop) {
   try { Start-Process -FilePath 'powershell.exe' -ArgumentList $args2 -WindowStyle Hidden -ErrorAction Stop } catch { Note ('could not start the watchdog: ' + $_.Exception.Message) }
   exit
 }
+# The taskbar's watcher's job too (taskbar.js): if Gel goes while it has Windows' taskbar hidden,
+# give it back. Gel's note says which Gel hid it and how auto-hide was.
+$taskbarNote = Join-Path $PSScriptRoot '${GUARD_TOKEN}'
+${RESTORE_TYPE_PS}
+$started = $null
+function TaskbarNote { return ([string](Get-Content -LiteralPath $taskbarNote -Raw -ErrorAction SilentlyContinue)).Trim() }
+function TaskbarHidden {
+  $f = Get-Item -LiteralPath $taskbarNote -ErrorAction SilentlyContinue
+  if (-not $f) { return $null }
+  # A note left by an earlier Gel (that happened to have the same pid) isn't this Gel's
+  if ($started -and $f.LastWriteTime -lt $started) { return $null }
+  if (-not $started -and ((Get-Date) - $f.LastWriteTime).TotalMinutes -gt 2) { return $null }
+  $p = (TaskbarNote) -split ' '
+  if ($p.Count -lt 3 -or $p[1] -ne [string]$GelPid) { return $null }
+  return [int]$p[2]
+}
+function GiveTaskbarBack {
+  $autoHide = TaskbarHidden
+  if ($autoHide -eq $null) { return }
+  $mine = TaskbarNote
+  Tell 'Gel has gone with the taskbar hidden; giving the taskbar back'
+  for ($i = 0; $i -lt 6; $i++) {
+    # A new Gel has it now
+    if ((TaskbarNote) -ne $mine) { break }
+    try { [GelGuard]::Restore($autoHide) } catch { Note ('restore failed: ' + $_.Exception.Message) }
+    Start-Sleep -Milliseconds 500
+  }
+  if ((TaskbarNote) -eq $mine) { Remove-Item -LiteralPath $taskbarNote -Force }
+}
+
 $gel = Get-Process -Id $GelPid
-if (-not $gel) { Note ('Gel {0} is not running' -f $GelPid); exit }
+if (-not $gel) { Note ('Gel {0} is not running' -f $GelPid); GiveTaskbarBack; exit }
 # Holding Gel's handle from now on lets its exit code be read once it has gone
 $null = $gel.Handle
+try { $started = $gel.StartTime } catch { $started = $null }
 Note ('watching Gel {0}' -f $GelPid)
+Set-Content -LiteralPath (Join-Path $PSScriptRoot '${KEEPER_FILE}') -Value ('{0} {1} {2}' -f $PID, $GelPid, $Token)
 
 # Gel's installer (or uninstaller) is replacing it: starting Gel now would get in its way
 function Updating {
@@ -86,8 +121,13 @@ function StartGel([string]$why) {
 
 $since = Get-Date
 $last = Get-Date
+$taskbarOnly = $false
 while (-not $gel.WaitForExit(2000)) {
-  if (-not (Wanted)) { Note 'Gel is closing normally'; exit }
+  if (-not (Wanted)) {
+    if ((TaskbarHidden) -eq $null) { Note 'Gel is closing normally'; exit }
+    if (-not $taskbarOnly) { Note 'Gel is closing normally; still keeping an eye on the taskbar'; $taskbarOnly = $true }
+    continue
+  }
   $now = Get-Date
   $gap = ($now - $last).TotalSeconds
   $last = $now
@@ -101,21 +141,24 @@ while (-not $gel.WaitForExit(2000)) {
     Tell ('Gel stopped responding for {0:N0}s; closing it and starting it again' -f $quiet)
     Stop-Process -Id $GelPid -Force
     $null = $gel.WaitForExit(5000)
+    GiveTaskbarBack
     Start-Sleep -Seconds 2
     StartGel 'freeze'
     exit
   }
 }
-if (-not (Wanted)) { Note 'Gel closed normally'; exit }
+if (-not (Wanted)) { Note 'Gel closed normally'; GiveTaskbarBack; exit }
 $code = $null
 try { $code = $gel.ExitCode } catch { $code = $null }
-if ($code -eq $null) { Note 'Gel has gone (could not tell how), so it is left closed'; exit }
+if ($code -eq $null) { Note 'Gel has gone (could not tell how), so it is left closed'; GiveTaskbarBack; exit }
 if ($code -eq 0 -or $code -eq 1) {
   Note ('Gel was closed (exit code {0}), so it is left closed' -f $code)
+  GiveTaskbarBack
   if (Wanted) { Remove-Item -LiteralPath $tokenFile -Force }
   exit
 }
 Tell ('Gel stopped unexpectedly (exit code 0x{0:X8}); starting it again' -f $code)
+GiveTaskbarBack
 Start-Sleep -Seconds 3
 StartGel 'crash'
 `;
@@ -132,6 +175,7 @@ function createGuardian({
   dataDir, pid = process.pid, exe = process.execPath, appArg = '', version = '0.0.0',
   spawn, log = () => {}, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout,
   installerFor = () => null,
+  alive = p => { try { process.kill(p, 0); return true; } catch (err) { return err.code === 'EPERM'; } },
 }) {
   const runsPath = path.join(dataDir, RUNS_FILE);
   let runs = null;
@@ -235,6 +279,15 @@ function createGuardian({
     log('safe mode: left');
   }
 
+  // Is the watchdog there yet? It does the taskbar's watcher's job too once it is (taskbar.js)
+  function keeper() {
+    if (!token) return 'none';
+    let p;
+    try { p = fs.readFileSync(path.join(dataDir, KEEPER_FILE), 'utf8').trim().split(/\s+/); } catch (_) { return 'starting'; }
+    if (p[1] !== String(pid) || p[2] !== token) return 'starting';
+    return alive(Number(p[0])) ? 'ready' : 'gone';
+  }
+
   // Leaving the record as it is (going back to the version before, which quits Gel)
   const goingBack = () => { stopWatching(); };
 
@@ -251,10 +304,10 @@ function createGuardian({
     };
   }
 
-  return { begin, startWatching, stopWatching, cleanQuit, leaveSafeMode, goingBack, status };
+  return { begin, startWatching, stopWatching, cleanQuit, leaveSafeMode, goingBack, status, keeper };
 }
 
 module.exports = {
-  createGuardian, recoveredFrom, WATCHDOG_SCRIPT, WATCHDOG_FILE, WATCHDOG_TOKEN, HEARTBEAT_FILE, RUNS_FILE,
+  createGuardian, recoveredFrom, WATCHDOG_SCRIPT, WATCHDOG_FILE, WATCHDOG_TOKEN, HEARTBEAT_FILE, RUNS_FILE, KEEPER_FILE,
   RECOVERED_ARG, HEARTBEAT_MS,
 };

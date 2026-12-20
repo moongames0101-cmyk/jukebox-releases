@@ -110,6 +110,7 @@ function setup(extra = {}) {
     clearTimer: t => { if (t) t.live = false; },
     env: extra.env || {},
     pointerNearBottom: extra.near,
+    keeper: extra.keeper,
   });
   return {
     tb, calls, spawned, killed, timers, opened, iconAsks, imageAsks, dir, original: () => original, bar: () => bar,
@@ -130,8 +131,11 @@ test('turning it on saves auto-hide as it was, hides every taskbar and starts a 
   assert.notEqual(g.opts.detached, true);
   assert.equal(g.opts.windowsHide, true);
   assert.ok(g.args.includes(path.join(s.dir, GUARD_FILE)), 'it runs from Gel\'s data folder, not the app folder an update replaces');
-  const token = fs.readFileSync(path.join(s.dir, GUARD_TOKEN), 'utf8');
+  // Which Gel hid it and how auto-hide was, so whichever watcher is there can put it back
+  const [token, pid, autohide] = fs.readFileSync(path.join(s.dir, GUARD_TOKEN), 'utf8').split(' ');
   assert.match(token, /^[0-9a-f]{16}$/);
+  assert.equal(pid, '4242');
+  assert.equal(autohide, '0');
   assert.deepEqual(g.args.slice(-7), ['-GelPid', '4242', '-AutoHide', '0', '-Token', token, '-Hop']);
   assert.ok(fs.existsSync(path.join(s.dir, GUARD_FILE)));
   await s.tb.enable();
@@ -325,6 +329,53 @@ test('a new watcher each time the mode goes on, and the old one is told it is no
   const second = fs.readFileSync(path.join(s.dir, GUARD_TOKEN), 'utf8');
   assert.notEqual(first, second);
   assert.equal(s.spawned.length, 2);
+});
+
+test("with Gel's watchdog already watching, it keeps an eye on the taskbar too: no second PowerShell", async () => {
+  const s = setup({ keeper: () => 'ready' });
+  await s.tb.enable();
+  assert.equal(s.spawned.length, 0);
+  assert.match(fs.readFileSync(path.join(s.dir, GUARD_TOKEN), 'utf8'), /^[0-9a-f]{16} 4242 0$/);
+  await s.tb.disable();
+  assert.equal(fs.existsSync(path.join(s.dir, GUARD_TOKEN)), false, 'and it is told the taskbar is back');
+});
+
+test('the watchdog still starting: Gel waits for it a little, then starts its own watcher if it never comes', async () => {
+  let k = 'starting';
+  const s = setup({ keeper: () => k });
+  await s.tb.enable();
+  assert.equal(s.spawned.length, 0);
+  const run = () => { const t = s.timers.find(x => x.live && x.ms === 250); if (t) { t.live = false; t.fn(); } return !!t; };
+  for (let i = 0; i < 8; i++) run();
+  k = 'ready';
+  run();
+  assert.equal(s.spawned.length, 0, 'the watchdog came');
+  assert.equal(run(), false, 'and Gel stops waiting');
+  const t = setup({ keeper: () => 'starting' });
+  await t.tb.enable();
+  let n = 0;
+  while ((() => { const x = t.timers.find(y => y.live && y.ms === 250); if (x) { x.live = false; x.fn(); } return !!x; })()) n++;
+  assert.ok(n >= 30 && n <= 50, `about 10 seconds (${n} checks)`);
+  assert.equal(t.spawned.length, 1, 'no watchdog: its own watcher as before');
+});
+
+test('if the watchdog goes away while the taskbar is hidden, Gel starts its own watcher at the next check', async () => {
+  let k = 'ready';
+  const s = setup({ keeper: () => k });
+  await s.tb.enable();
+  k = 'gone';
+  await s.timers.find(t => t.live && t.ms === 5000).fn();
+  assert.equal(s.spawned.length, 1);
+  await s.timers.filter(t => t.live && t.ms === 5000).at(-1).fn();
+  assert.equal(s.spawned.length, 1, 'once');
+});
+
+test('turned off while waiting for the watchdog: nothing is started later', async () => {
+  const s = setup({ keeper: () => 'starting' });
+  await s.tb.enable();
+  await s.tb.disable();
+  assert.equal(s.timers.filter(t => t.live).length, 0);
+  assert.equal(s.spawned.length, 0);
 });
 
 test("the watcher's script stands down when its token goes and starts itself again on its own", () => {

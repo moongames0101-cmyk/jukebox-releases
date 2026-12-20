@@ -105,7 +105,10 @@ function createNotes({
   let on = false;
   let complained = false;
 
+  // Each look's SQL is worked out once per open database
+  const statements = new Map();
   function close() {
+    statements.clear();
     if (db) { try { db.close(); } catch (_) { /* already closed */ } }
     db = null;
   }
@@ -115,9 +118,14 @@ function createNotes({
     complained = false;
     return db;
   }
-  function query(sql, ...args) {
-    const st = ready().prepare(sql);
-    if (st.setReadBigInts) st.setReadBigInts(true);
+  function query(sql) {
+    const d = ready();
+    let st = statements.get(sql);
+    if (!st) {
+      st = d.prepare(sql);
+      if (st.setReadBigInts) st.setReadBigInts(true);
+      statements.set(sql, st);
+    }
     return st;
   }
 

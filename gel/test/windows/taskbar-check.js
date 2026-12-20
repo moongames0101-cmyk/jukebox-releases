@@ -20,6 +20,7 @@ const BACK_WITHIN = 5000;
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const gelSaid = [];
+const watchdogLog = () => { try { return fs.readFileSync(path.join(dataDir, 'gel-watchdog.log'), 'utf8').trim().replace(/\r?\n/g, ' / '); } catch (err) { return `none (${err.code})`; } };
 const guardLog = () => { try { return fs.readFileSync(path.join(dataDir, 'taskbar-guard.log'), 'utf8').trim().replace(/\r?\n/g, ' / '); } catch (err) { return `none (${err.code})`; } };
 const ps = cmd => { try { return execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', cmd], { encoding: 'utf8', windowsHide: true, timeout: 60000 }).trim(); } catch (err) { return `couldn't tell (${err.message.split('\n')[0]})`; } };
 // Every watcher that's running: who started it, when, how much it has run and what its threads are doing
@@ -40,9 +41,9 @@ async function waitFor(h, test, ms) {
 }
 
 // --gel-quit-check quits by itself after 12 s; --gel-island-check stays up for a minute
-function startGel(flag) {
+function startGel(flag, more = []) {
   try { fs.unlinkSync(out); } catch (_) { /* first run */ }
-  const child = spawn(electron, [path.join(__dirname, '..', '..'), flag], {
+  const child = spawn(electron, [path.join(__dirname, '..', '..'), flag].concat(more), {
     env: Object.assign({}, process.env, { GEL_QUIT_CHECK_OUT: out }),
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -127,12 +128,42 @@ const savedOriginal = () => { try { return JSON.parse(fs.readFileSync(originalPa
       if (!/Gel has gone/.test(guardLog())) problems.push("the watcher didn't notice Gel had gone");
       note(`kill run: watchers after the kill: ${watchers()}`);
     }
+
+    // 3. With Gel's watchdog running, it's the only watcher, and it brings the taskbar back too
+    try { fs.unlinkSync(path.join(dataDir, 'taskbar-guard.log')); } catch (_) { /* none */ }
+    const said = gelSaid.length;
+    gel = startGel('--gel-island-check', ['--gel-watchdog']);
+    r = await waitFor(h, gone, HIDE_WITHIN);
+    note(`watchdog run: hidden ${r.ok} after ${r.after}ms`);
+    let taken = false;
+    for (let i = 0; i < 60 && !taken; i++) { taken = gelSaid.slice(said).some(l => /watchdog gives it back/.test(l)); if (!taken) await sleep(250); }
+    note(`watchdog run: Gel is pid ${gel.child.pid}; the watchdog has the taskbar job: ${taken}; watchdog log: ${watchdogLog()}`);
+    if (!r.ok) problems.push(`with the watchdog, Gel didn't hide the taskbar within ${HIDE_WITHIN / 1000}s`);
+    else if (!taken) problems.push("Gel's watchdog never took on the taskbar's watcher's job");
+    else {
+      execFileSync('taskkill.exe', ['/F', '/PID', String(gel.child.pid)], { windowsHide: true });
+      note(`watchdog run: killed Gel (pid ${gel.child.pid})`);
+      await Promise.race([gel.exited, sleep(10000)]);
+      r = await waitFor(h, back, BACK_WITHIN);
+      note(`watchdog run: back ${r.ok} after ${r.after}ms ${JSON.stringify(r.state)}`);
+      if (!r.ok) {
+        problems.push(`with the watchdog, after Gel was killed, the taskbar wasn't back as it was within ${BACK_WITHIN / 1000}s`);
+        const late = await waitFor(h, back, 20000);
+        note(`watchdog run: back ${late.ok} after another ${late.after}ms`);
+      }
+      await sleep(3500);
+      note(`watchdog run: watchdog log after the kill: ${watchdogLog()}`);
+      if (!/giving the taskbar back/.test(watchdogLog())) problems.push("the watchdog didn't say it gave the taskbar back");
+      if (!/none/.test(guardLog())) problems.push(`a second watcher was started as well (${guardLog()})`);
+    }
   } catch (err) {
     problems.push(`the check itself failed: ${err.message}`);
   } finally {
     try { if (islandBefore) fs.writeFileSync(islandPath, islandBefore); else fs.unlinkSync(islandPath); } catch (_) { /* tidy-up only */ }
     const o = savedOriginal();
     if (o.taskbarHide) { delete o.taskbarHide; try { fs.writeFileSync(originalPath, JSON.stringify(o, null, 2)); } catch (_) { /* tidy-up only */ } }
+    // The kill was on purpose: the next Gel shouldn't count it as trouble
+    for (const f of ['gel-runs.json', 'gel-restarts.txt', 'gel-watchdog.on', 'gel-keeper']) { try { fs.unlinkSync(path.join(dataDir, f)); } catch (_) { /* none */ } }
     // Whatever happened, leave the build machine with its taskbar
     if (before && before.bars) { try { await h.call('taskbar-hide', { hide: false, autohide: before.autohide }, { timeout: 60000 }); } catch (_) { /* nothing more to do */ } }
     h.stop();

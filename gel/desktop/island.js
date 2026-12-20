@@ -92,6 +92,7 @@ function createIsland({ BrowserWindow, screen, helper, appDir, preload, getSetti
     p.ready = true;
     p.lastPong = now();
     sendTo(p, 'island:update', { settings: getSettings() });
+    if (main() === p) sendVolume(p);
     known = ''; // so the next look at what's playing sends the cover to this one too
   }
   function closePane(p) {
@@ -141,7 +142,19 @@ function createIsland({ BrowserWindow, screen, helper, appDir, preload, getSetti
   }
 
   // ---------- Volume (for its pop-up, on the main island) ----------
+  // The helper watches the volume itself and says when it changes ('volume' news); a helper that
+  // can't is asked every half a second instead
   const wantVolume = () => getSettings().popups.volume && !noVolume;
+  let volumeWatch = 'off'; // 'off' | 'on' | 'failed'
+  let lastVolume = null;
+  const sendVolume = p => { if (lastVolume && lastVolume.ok) sendTo(p, 'island:update', { volume: { level: lastVolume.level, muted: !!lastVolume.muted } }); };
+  if (helper.on) {
+    helper.on('volume', v => {
+      if (!running || volumeWatch !== 'on' || !getSettings().popups.volume || !v || typeof v !== 'object') return;
+      lastVolume = v.ok && typeof v.level === 'number' ? v : null;
+      sendVolume(main());
+    });
+  }
   async function pollVolume() {
     timers.volume = null;
     if (!running || !wantVolume()) return;
@@ -153,7 +166,22 @@ function createIsland({ BrowserWindow, screen, helper, appDir, preload, getSetti
   }
   function startVolume() {
     clear('volume');
-    if (wantVolume()) timers.volume = setTimer(pollVolume, VOLUME_MS);
+    const want = running && getSettings().popups.volume;
+    if (helper.keep && helper.on && volumeWatch !== 'failed') {
+      if (want === (volumeWatch === 'on')) return;
+      volumeWatch = want ? 'on' : 'off';
+      if (!want) lastVolume = null;
+      helper.keep('volume-watch', { on: want }).catch(err => {
+        log(`island: watching the volume: ${err.message}`);
+        // A helper starting afresh is asked again by itself (it's kept on); one that doesn't
+        // know how means asking every half a second instead
+        if (!/Unknown request/.test(err.message)) return;
+        volumeWatch = 'failed';
+        startVolume();
+      });
+      return;
+    }
+    if (wantVolume() && running) timers.volume = setTimer(pollVolume, VOLUME_MS);
   }
 
   // ---------- Out of the way of full-screen games and videos (on their own screen) ----------
@@ -285,6 +313,7 @@ function createIsland({ BrowserWindow, screen, helper, appDir, preload, getSetti
   function drop() {
     running = false;
     for (const name of Object.keys(timers)) clear(name);
+    startVolume();
     for (const ev of SCREEN_EVENTS) screen.removeListener(ev, onDisplays);
     for (const p of [...panes.values()]) closePane(p);
     panes.clear();
