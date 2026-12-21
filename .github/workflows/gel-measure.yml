@@ -50,7 +50,7 @@ jobs:
           GEL_MEASURE_PLAY: '45'
           GEL_MEASURE_IDLE: '0'
         run: |
-          for n in 1 2; do
+          for n in 1; do
             GEL_MEASURE_LABEL="as before $n" GEL_MEASURE_LIVE='{"perf":{"glow":"css","eq":"css","card":"backdrop","oled":"css","progress":"css"}}' node test/windows/resource-check.js
             GEL_MEASURE_LABEL="new $n" GEL_MEASURE_LIVE='{}' node test/windows/resource-check.js
             GEL_MEASURE_LABEL="new, bars by the browser $n" GEL_MEASURE_LIVE='{"perf":{"eq":"css"}}' node test/windows/resource-check.js

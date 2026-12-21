@@ -42,6 +42,17 @@ using System; using System.Drawing; using System.Drawing.Imaging; using System.R
 public static class GelLook {
   [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
   [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr h, IntPtr dc);
+  [StructLayout(LayoutKind.Sequential)] public struct PT { public int x, y; }
+  [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(PT p);
+  [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint f);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, System.Text.StringBuilder s, int n);
+  // Which window is there (something of the build machine's own may be in the way)
+  public static string Who(int x, int y) {
+    IntPtr h = GetAncestor(WindowFromPoint(new PT { x = x, y = y }), 2);
+    var c = new System.Text.StringBuilder(128); var t = new System.Text.StringBuilder(128); GetClassName(h, c, 128); GetWindowText(h, t, 128);
+    return c + " '" + t + "'";
+  }
   [DllImport("gdi32.dll")] static extern bool BitBlt(IntPtr d, int x, int y, int w, int h, IntPtr s, int sx, int sy, int op);
   // Looks at a small part of the screen as often as Windows allows, and counts the times it had changed
   public static string Count(int x, int y, int w, int h, int ms) {
@@ -69,9 +80,12 @@ $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
 $g = [System.Drawing.Graphics]::FromImage($bmp)
 $g.CopyFromScreen(0, 0, 0, 0, $bmp.Size)
 $bmp.Save('${photo.replace(/'/g, "''")}')
-$mid = [GelLook]::Count([int]($b.Width * 0.42), [int]($b.Height * 0.42), 120, 90, 4000)
+$x = [int]($b.Width * 0.3); $y = [int]($b.Height * 0.4)
+$who = [GelLook]::Who($x + 100, $y + 80) + ' in the middle, ' + [GelLook]::Who($b.Width - 200, [int]($b.Height * 0.5)) + ' at the right'
+$colours = (0..4 | ForEach-Object { $bmp.GetPixel($x + 50 * $_, $y + 75).Name }) -join ' '
 $right = [GelLook]::Count([int]($b.Width - 330), [int]($b.Height * 0.45), 300, 160, 4000)
-"new pictures of the scene: $mid; of the card: $right"`;
+$mid = [GelLook]::Count($x, $y, 300, 160, 4000)
+"new pictures of the scene: $mid; of the card: $right; there: $who; colours $colours"`;
   try { return execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', windowsHide: true, timeout: 60000 }).trim(); } catch (err) { return `could not look (${err.message.split('\n')[0]})`; }
 }
 
