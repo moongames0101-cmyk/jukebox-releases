@@ -1027,6 +1027,10 @@ test("Gel's health: how its parts are doing, the latest problems from its log, a
     '2026-12-19 10:00:00.000 Gel 1.3.61 started',
     '2026-12-19 10:01:00.000 helper (quick) stuck on windows for 30s; starting a new one',
     '2026-12-19 10:02:00.000 pins: read 9 pins',
+    // Everyday lines that mention the watchdog aren't trouble
+    '2026-12-19 10:02:01.000 watchdog starting (watching Gel 4242)',
+    "2026-12-19 10:02:02.000 taskbar: Gel's watchdog gives it back if Gel goes",
+    '2026-12-19 10:02:03.000 helper (quick) tidied up: 118 MB -> 98 MB',
     '2026-12-19 10:03:00.000 watchdog: Gel stopped responding for 22s; closing it and starting it again',
     '2026-12-19 10:04:00.000 Gel was too busy to respond for 4.1s',
     '',

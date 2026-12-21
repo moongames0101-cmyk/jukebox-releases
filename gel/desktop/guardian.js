@@ -73,7 +73,7 @@ function GiveTaskbarBack {
   $autoHide = TaskbarHidden
   if ($autoHide -eq $null) { return }
   $mine = TaskbarNote
-  Tell 'Gel has gone with the taskbar hidden; giving the taskbar back'
+  Note 'Gel has gone with the taskbar hidden; giving the taskbar back'
   for ($i = 0; $i -lt 6; $i++) {
     # A new Gel has it now
     if ((TaskbarNote) -ne $mine) { break }

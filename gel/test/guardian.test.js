@@ -81,6 +81,7 @@ test('the watchdog also gives the taskbar back if Gel goes while it is hidden, s
   assert.ok((w.match(/GiveTaskbarBack/g) || []).length >= 6, 'on every way Gel can go: quit, End task, crash, freeze, already gone');
   assert.match(w, /LastWriteTime -lt \$started/, "a taskbar note left by an earlier Gel isn't acted on");
   assert.match(w, /still keeping an eye on the taskbar/, 'told to stand down while the taskbar is still hidden: it stays for that');
+  assert.match(w, /\n  Note 'Gel has gone with the taskbar hidden; giving the taskbar back'/, "only in the watchdog's log: it isn't trouble for Gel's health to show");
   // Restarting a frozen or crashed Gel comes after the taskbar is back
   const freeze = w.slice(w.indexOf('stopped responding'));
   assert.ok(freeze.indexOf('GiveTaskbarBack') < freeze.indexOf("StartGel 'freeze'"));

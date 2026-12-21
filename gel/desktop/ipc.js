@@ -1167,7 +1167,7 @@ function registerDesktop({
 
   // ---------- Gel's health (Desktop > Setup) ----------
   // How Gel's parts are doing, and the latest problems from its log
-  const PROBLEM = /stuck|stopped|too busy|unexpected|watchdog|not responding|stopped answering|didn't|couldn't|could not|failed|safe mode|going back|gave up/i;
+  const PROBLEM = /stuck|stopped|too busy|unexpected|watchdog:|watchdog started it again|watchdog has gone|not responding|stopped answering|didn't|couldn't|could not|failed|safe mode|going back|gave up/i;
   function recentProblems(max = 8) {
     const out = [];
     for (const f of ['gel.log', 'gel.log.old']) {
