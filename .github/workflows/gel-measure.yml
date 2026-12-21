@@ -63,4 +63,5 @@ jobs:
           path: |
             ${{ runner.temp }}/gel-measure.json
             ${{ runner.temp }}/gel-metrics.jsonl
+            ${{ runner.temp }}/gel-screen-*.png
           if-no-files-found: ignore

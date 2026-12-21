@@ -25,10 +25,39 @@ const lines = [];
 const say = l => { lines.push(l); console.log(l); };
 
 function snapshot() {
-  const script = "Get-CimInstance Win32_Process | Where-Object { $_.Name -in @('electron.exe','powershell.exe','conhost.exe','csc.exe') } | ForEach-Object { [pscustomobject]@{ id = $_.ProcessId; parent = $_.ParentProcessId; name = $_.Name; cmd = [string]$_.CommandLine; k = [double]$_.KernelModeTime; u = [double]$_.UserModeTime; ws = [double]$_.WorkingSetSize; priv = [double]$_.PrivatePageCount } } | ConvertTo-Json -Compress";
+  const script = "Get-CimInstance Win32_Process | Where-Object { $_.Name -in @('electron.exe','powershell.exe','conhost.exe','csc.exe','dwm.exe') } | ForEach-Object { [pscustomobject]@{ id = $_.ProcessId; parent = $_.ParentProcessId; name = $_.Name; cmd = [string]$_.CommandLine; k = [double]$_.KernelModeTime; u = [double]$_.UserModeTime; ws = [double]$_.WorkingSetSize; priv = [double]$_.PrivatePageCount } } | ConvertTo-Json -Compress";
   const out = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', windowsHide: true, timeout: 60000, maxBuffer: 64 * 1024 * 1024 });
   const list = JSON.parse(out || '[]');
   return { t: Date.now(), list: Array.isArray(list) ? list : [list] };
+}
+
+// What's really on the screen: how many different pictures it shows in 3 seconds, around the middle
+// (the moving scene) and at the right (the card), and one photo of it all. A page can draw frames
+// that never reach the screen, and then its measurements mean nothing.
+function watchScreen(photo) {
+  const script = `
+Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+$b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+$bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+$g = [System.Drawing.Graphics]::FromImage($bmp)
+$g.CopyFromScreen(0, 0, 0, 0, $bmp.Size)
+$bmp.Save('${photo.replace(/'/g, "''")}')
+$small = New-Object System.Drawing.Bitmap 160, 120
+$sg = [System.Drawing.Graphics]::FromImage($small)
+function Look($x, $y) {
+  $sg.CopyFromScreen([int]$x, [int]$y, 0, 0, $small.Size)
+  $d = $small.LockBits((New-Object System.Drawing.Rectangle 0, 0, 160, 120), 'ReadOnly', 'Format32bppArgb')
+  $bytes = New-Object byte[] (160 * 120 * 4)
+  [System.Runtime.InteropServices.Marshal]::Copy($d.Scan0, $bytes, 0, $bytes.Length)
+  $small.UnlockBits($d)
+  return [BitConverter]::ToString($md5.ComputeHash($bytes))
+}
+$md5 = [System.Security.Cryptography.MD5]::Create()
+$mid = @{}; $right = @{}; $n = 0
+$w = [Diagnostics.Stopwatch]::StartNew()
+while ($w.ElapsedMilliseconds -lt 3000) { $mid[(Look ($b.Width * 0.42) ($b.Height * 0.42))] = 1; $right[(Look ($b.Width - 330) ($b.Height * 0.45))] = 1; $n++ }
+"$n looks, middle $($mid.Count) different, right $($right.Count) different"`;
+  try { return execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', windowsHide: true, timeout: 60000 }).trim(); } catch (err) { return `could not look (${err.message.split('\n')[0]})`; }
 }
 
 function lastMetrics() {
@@ -96,6 +125,9 @@ function measure(label, a, b, gelPid, m) {
   say('| part | CPU % of a core | memory MB | private MB |');
   say('|---|---|---|---|');
   for (const r of rows) say(`| ${r.role} | ${r.cpu == null ? 'new' : r.cpu.toFixed(2)} | ${r.ws.toFixed(0)} | ${r.priv.toFixed(0)} |`);
+  // Windows' own drawing of the desktop, which Gel's frames cause some of (not in the total)
+  const dwm = sum => sum.list.filter(p => p.name === 'dwm.exe').reduce((t, p) => t + p.k + p.u, 0);
+  say(`Windows' own drawing (dwm): ${((dwm(b) - dwm(a)) / 1e7 / secs * 100).toFixed(2)}% of a core`);
   return { label, tot, rows };
 }
 
@@ -167,6 +199,7 @@ function measure(label, a, b, gelPid, m) {
     say(`Gel's windows now: ${state(m1)}`);
     results.push(measure(`While a song plays${label}`, a, b, gel.pid, m1));
     say(`helper requests so far: quick ${JSON.stringify(m1.helpers.quick.counts)}; slow ${JSON.stringify(m1.helpers.slow.counts)}`);
+    say(`On the screen in 3 s${label}: ${watchScreen(path.join(tmp, `gel-screen-${(process.env.GEL_MEASURE_LABEL || 'main').replace(/[^a-z0-9]+/gi, '-')}.png`))}`);
     if (!IDLE_S) throw new Error('done');
     try { player.kill(); } catch (_) { /* gone */ }
     await sleep(10000);
