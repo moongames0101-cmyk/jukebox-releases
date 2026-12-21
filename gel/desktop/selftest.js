@@ -87,7 +87,7 @@ async function selftest({ app, BrowserWindow, screen, appDir }) {
         const buf = w.getNativeWindowHandle();
         run.attached.push(await helper.call('is-attached', { hwnd: Number(buf.readBigUInt64LE(0)) }));
         run.pages.push(await w.webContents.executeJavaScript(
-          '({ picture: document.getElementById("pic").classList.contains("ready"), animations: document.getAnimations().length, clock: document.getElementById("time").textContent, visible: document.visibilityState, scene: window.gelLive.sceneMoving })'));
+          '({ picture: document.getElementById("pic").classList.contains("ready"), animations: document.getAnimations().length, clock: document.getElementById("time").textContent, visible: document.visibilityState, scene: window.gelLive.sceneMoving, frames: window.gelLive.frames })'));
       }
       // The now-playing card shows a song it's given
       run.nowPlaying = await Promise.all(BrowserWindow.getAllWindows().map(async w => {
@@ -101,12 +101,17 @@ async function selftest({ app, BrowserWindow, screen, appDir }) {
       run.visible = run.pixels.filter(pinkish).length >= 2;
       live.pause(true);
       await new Promise(res => setTimeout(res, 300));
-      run.runningWhilePaused = await Promise.all(BrowserWindow.getAllWindows().map(w => w.webContents.executeJavaScript('document.getAnimations().filter(a => a.playState === "running").length + (window.gelLive.sceneMoving ? 1 : 0)')));
+      // Nothing may move while it's covered: no animations, and no frames drawn by the page's own clock
+      run.runningWhilePaused = await Promise.all(BrowserWindow.getAllWindows().map(w => w.webContents.executeJavaScript(`new Promise(done => {
+        const count = () => Object.values(window.gelLive.frames).reduce((a, b) => a + b, 0);
+        const before = count();
+        setTimeout(() => done(document.getAnimations().filter(a => a.playState === 'running').length + (window.gelLive.sceneMoving ? 1 : 0) + (count() - before)), 500);
+      })`)));
       await live.stop();
       await new Promise(res => setTimeout(res, 1200));
       run.windowsAfterStop = BrowserWindow.getAllWindows().length;
       run.pixelsAfter = samplePixels(points);
-      run.ok = !!st.running && run.attached.length > 0 && run.attached.every(Boolean) && run.pages.every(p => p.picture && p.animations > 0 && p.clock && p.scene)
+      run.ok = !!st.running && run.attached.length > 0 && run.attached.every(Boolean) && run.pages.every(p => p.picture && p.frames.scene > 0 && p.frames.glow > 0 && p.clock && p.scene)
         && run.nowPlaying.every(n => n.on && n.title === 'Gel check song' && n.app === 'Spotify')
         && run.runningWhilePaused.every(n => n === 0) && run.windowsAfterStop === 0;
       result.runs.push(run);

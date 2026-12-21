@@ -188,7 +188,10 @@ public static class GelDesk {
   // Every screen a window covers, whether it's in front or not ("l,t,r,b;l,t,r,b"): the wallpaper
   // on that screen can't be seen. Not counted: minimised windows, windows on another desktop
   // (cloaked), see-through ones like Gel's island (layered), tool windows, the desktop itself.
-  const int WS_EX_TOOLWINDOW = 0x80;
+  // Overlays that fill a screen but can be seen through (recorders, desktop widgets) say so by
+  // being click-through, never taking focus or drawing without a background; a maximised window
+  // is an app even if it draws that way.
+  const long WS_EX_TOOLWINDOW = 0x80L, WS_EX_TRANSPARENT = 0x20L, WS_EX_NOACTIVATE = 0x08000000L;
   static string CoveredScreens() {
     var found = new System.Collections.Generic.List<string>();
     try {
@@ -197,6 +200,7 @@ public static class GelDesk {
           if (!IsWindowVisible(h) || IsIconic(h)) return true;
           long ex = GetLong(h, GWL_EXSTYLE);
           if ((ex & WS_EX_LAYERED) != 0 || (ex & WS_EX_TOOLWINDOW) != 0) return true;
+          if (!IsZoomed(h) && (ex & (WS_EX_NOREDIRECTIONBITMAP | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE)) != 0) return true;
           int cloaked = 0;
           if (DwmGetWindowAttribute(h, 14, out cloaked, 4) == 0 && cloaked != 0) return true;
           string cls = ClassOf(h);

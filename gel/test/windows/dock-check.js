@@ -28,6 +28,10 @@ public static class GelFlash {
   [DllImport("user32.dll")] static extern bool FlashWindowEx(ref FLASHWINFO f);
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
   public static long Front() { return GetForegroundWindow().ToInt64(); }
+  [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
+  [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h, int i, int v);
+  // Click-through and never taking focus, the way overlays are
+  public static void Overlay(IntPtr h) { SetWindowLong(h, -20, GetWindowLong(h, -20) | 0x20 | 0x08000000); }
   public static bool Go(IntPtr h) { var f = new FLASHWINFO(); f.cbSize = (uint)Marshal.SizeOf(f); f.hwnd = h; f.dwFlags = 15; f.uCount = 0; f.dwTimeout = 0; return FlashWindowEx(ref f); }
 }
 '@
@@ -39,6 +43,22 @@ $flog = '${path.join(tmp, 'forms.log').replace(/'/g, "''")}'
 $retitle = '${(signal + '-title').replace(/'/g, "''")}'
 $t.Add_Tick({ if (Test-Path $retitle) { Remove-Item $retitle; $a.Text = 'Gel dock check A, renamed'; Add-Content $flog 'renamed' } })
 $t.Add_Tick({ if (Test-Path $signal) { Remove-Item $signal; $ok = [GelFlash]::Go($a.Handle); Add-Content $flog ("flashed " + $a.Handle.ToInt64() + " " + $ok + " front " + [GelFlash]::Front()) } })
+# What the covered check asks for, one word at a time
+$ask = '${(signal + '-ask').replace(/'/g, "''")}'
+$c = $null
+$t.Add_Tick({ if (Test-Path $ask) {
+  $word = ([string](Get-Content $ask -Raw)).Trim(); Remove-Item $ask
+  if ($word -eq 'max') { $a.WindowState = 'Maximized' }
+  if ($word -eq 'min') { $a.WindowState = 'Minimized' }
+  if ($word -eq 'normal') { $a.WindowState = 'Normal' }
+  if ($word -eq 'fill' -or $word -eq 'overlay') {
+    $script:c = New-Object System.Windows.Forms.Form; $c.Text = 'Gel dock check C'; $c.FormBorderStyle = 'None'; $c.StartPosition = 'Manual'; $c.ShowInTaskbar = $false
+    $c.Bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $c.Show()
+    if ($word -eq 'overlay') { [GelFlash]::Overlay($c.Handle) }
+  }
+  if ($word -eq 'gone' -and $c) { $c.Close(); $script:c = $null }
+  Add-Content $flog $word
+} })
 $b.Add_Shown({ $a.Show(); $t.Start() })
 $q = New-Object System.Windows.Forms.Timer; $q.Interval = 120000; $q.Add_Tick({ $b.Close() }); $q.Start()
 [System.Windows.Forms.Application]::Run($b)
@@ -68,6 +88,9 @@ async function until(fn, ms) {
     const watch = await h.call('watch');
     note(`watch: ${JSON.stringify(watch)}`);
     if (!watch || !watch.registered) problems.push("the helper couldn't listen for news from Windows");
+    await sleep(1000);
+    // Whatever the build machine has open goes out of the way first
+    try { execFileSync('powershell.exe', ['-NoProfile', '-Command', '(New-Object -ComObject Shell.Application).MinimizeAll()'], { windowsHide: true, timeout: 30000 }); } catch (err) { note(`could not minimise the other windows: ${err.message}`); }
     await sleep(1000);
     const formsFile = path.join(tmp, 'forms.ps1');
     fs.writeFileSync(formsFile, FORMS);
@@ -119,6 +142,29 @@ async function until(fn, ms) {
     const tb = createTaskbar({ helper: h, shell: {}, nativeImage: {}, spawn: () => ({ on() {} }), dataDir: tmp, loadOriginal: () => ({}), saveOriginal: () => {} });
     const seen = await tb.attention();
     note(`attention() now: ${JSON.stringify(seen)}`);
+
+    // 1b. Which screens are covered, by a window in front or not (the wallpaper there rests)
+    const ask = async word => {
+      fs.writeFileSync(`${signal}-ask`, word);
+      await until(async () => !fs.existsSync(`${signal}-ask`), 5000);
+      await sleep(900);
+      await h.call('focus', { hwnd: B });
+      await sleep(500);
+      const c = await h.call('covered');
+      note(`covered, ${word}: ${JSON.stringify(c)}`);
+      return Array.isArray(c.screens) ? c.screens.length : -1;
+    };
+    const clear = await ask('normal');
+    if (clear !== 0) problems.push(`with two small windows, ${clear} screens were called covered`);
+    const newsBefore = news['covered-maybe'];
+    if (await ask('max') !== 1) problems.push("a maximised window behind another one wasn't seen covering its screen");
+    if (news['covered-maybe'] === newsBefore) problems.push('no news when a window was maximised');
+    if (await ask('min') !== 0) problems.push('a minimised window was seen covering its screen');
+    if (await ask('normal') !== 0) problems.push('a window put back to normal size was still seen covering its screen');
+    if (await ask('fill') !== 1) problems.push("a borderless window filling the screen wasn't seen covering it");
+    if (await ask('gone') !== 0) problems.push('a closed window was still seen covering its screen');
+    if (await ask('overlay') !== 0) problems.push('a click-through overlay was seen covering the screen');
+    await ask('gone');
 
     // 2. Closing: never something that isn't one of the dock's windows
     const tray = Number(execFileSync('powershell.exe', ['-NoProfile', '-Command',

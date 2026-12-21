@@ -242,7 +242,7 @@ function createHelpers(opts = {}) {
   const covered = { at: 0, value: null, asking: null };
   const COVERED_SHARE_MS = 1000;
   // News that windows changed: an answer from before it isn't used again
-  const fresh = () => { covered.at = 0; };
+  const fresh = () => { covered.at = 0; covered.asking = null; };
   quick.on('covered-maybe', fresh);
   quick.on('windows-changed', fresh);
   function shareCovered(args, o) {
@@ -269,7 +269,8 @@ function createHelpers(opts = {}) {
     const known = args && typeof args.known === 'string' ? args.known : '';
     if (!media.asking && media.at && now() - media.at < MEDIA_SHARE_MS) return Promise.resolve(withCover(media.value, known));
     if (!media.asking) {
-      const asking = quick.call('media', { known: media.key }, o).then(r => {
+      // (a page starting afresh, for a song whose cover wasn't ready before, asks for it again)
+      const asking = quick.call('media', { known: !known && !media.cover ? '' : media.key }, o).then(r => {
         const m = r && typeof r === 'object' ? Object.assign({}, r) : r;
         if (m && typeof m === 'object') {
           const key = m.state !== 'none' && m.key ? m.key : '';
@@ -295,6 +296,8 @@ function createHelpers(opts = {}) {
     startWatching,
     watching: () => watching && quick.running(),
     call,
+    // The slow helper may be resting: have it ready for something about to be asked of it
+    warm: () => slow.call('ping').then(() => true, () => false),
     // Each new look at what's playing (whoever asked), with the song's cover
     onMedia: fn => { mediaListeners.push(fn); },
     keep: (cmd, args) => pick(cmd).keep(cmd, args),

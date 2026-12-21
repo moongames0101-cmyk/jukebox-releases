@@ -210,6 +210,22 @@ async function checkTaskbar(h) {
       check('says when there is no sound device', vol.reason === 'no-device', JSON.stringify(vol));
       notes.push('note: this build machine has no sound device');
     }
+    // Watching it: the helper says how it is now, then only when it changes
+    const said = [];
+    h.on('volume', v => said.push(v));
+    await h.keep('volume-watch', { on: true });
+    await new Promise(r => setTimeout(r, 2500));
+    check('says the volume once when it starts watching', said.length === 1 && said[0].ok === vol.ok, JSON.stringify(said));
+    if (vol.ok) {
+      const other = vol.level > 0.5 ? vol.level - 0.2 : vol.level + 0.2;
+      await h.call('volume', { level: other });
+      await new Promise(r => setTimeout(r, 1000));
+      check('says when the volume changes', said.length === 2 && Math.abs(said[1].level - other) < 0.03, JSON.stringify(said));
+      await h.call('volume', { level: vol.level });
+    }
+    await h.keep('volume-watch', { on: false });
+    const tidy = await h.call('tidy', {}, { timeout: 30000 });
+    check('tidies up its memory', tidy.before > 0 && tidy.after > 0, JSON.stringify(tidy));
     await rejects('the volume only goes from 0 to 1', h.call('volume', { level: 2 }), /0 to 1/);
     await rejects('odd music buttons are refused', h.call('media-control', { action: 'dance' }), /Unknown music action/);
     const ttb = await h.call('ttb', {}, { timeout: 60000 });

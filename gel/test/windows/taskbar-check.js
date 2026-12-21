@@ -154,7 +154,8 @@ const savedOriginal = () => { try { return JSON.parse(fs.readFileSync(originalPa
       await sleep(3500);
       note(`watchdog run: watchdog log after the kill: ${watchdogLog()}`);
       if (!/giving the taskbar back/.test(watchdogLog())) problems.push("the watchdog didn't say it gave the taskbar back");
-      if (!/none/.test(guardLog())) problems.push(`a second watcher was started as well (${guardLog()})`);
+      // (the watcher from the kill run above may still be writing its last line)
+      if (guardLog().includes(`for Gel ${gel.child.pid}`)) problems.push(`a second watcher was started as well (${guardLog()})`);
     }
   } catch (err) {
     problems.push(`the check itself failed: ${err.message}`);

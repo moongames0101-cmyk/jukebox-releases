@@ -107,6 +107,7 @@
   const swing = (t, p) => { const k = (t / 1000 / p) % 2; return ease(k < 1 ? k : 2 - k); };
   let glowCanvas = null;
   let glowFrames = 0;
+  let glowAt = -Infinity;
   if (glowOn && perf.glow !== 'css') {
     blobEls.forEach(el => { el.style.animation = 'none'; });
     if (perf.glow === 'canvas') {
@@ -165,7 +166,9 @@
   // Each bar on its own layer, so moving it is only a move for the browser, never a repaint of the card
   if (perf.eq === 'js') eqBars.forEach(b => { b.style.animation = 'none'; b.style.willChange = 'transform'; b.style.transform = 'scaleY(.3)'; });
   let eqOn = false;
+  let eqFrames = 0;
   function drawEq(t) {
+    eqFrames++;
     eqBars.forEach((b, i) => {
       const [dur, delay] = EQ[i];
       const u = (((t / 1000 - delay) % dur) + dur) % dur / dur;
@@ -191,14 +194,15 @@
     clockTimer2 = null;
     if (!wants()) return;
     const now = performance.now();
-    const every = sceneMotion ? 1000 / 30 : (glowMoves() || eqOn) ? 1000 / 15 : 2000;
+    // The glow alone drifts a few pixels a second: 15 is plenty. The music bars get 30.
+    const every = sceneMotion || (perf.eq === 'js' && eqOn) ? 1000 / 30 : glowMoves() ? 1000 / 15 : 2000;
     clockTimer2 = setTimeout(frame, every);
     const t = now - sceneStart;
     if (sceneMotion) drawScene(now);
-    if (glowMoves()) drawGlow(t);
+    if (glowMoves() && (sceneMotion || now - glowAt >= 60)) { glowAt = now; drawGlow(t); }
     if (perf.eq === 'js' && eqOn) drawEq(t);
     if (oledMoves()) drawOled(t);
-    if (frostMoves() && now - frostAt >= 1000) drawFrost();
+    if (frostMoves() && now - frostAt >= frostEvery) drawFrost();
   }
   function wake() { if (!clockTimer2 && wants()) clockTimer2 = setTimeout(frame, 0); }
 
@@ -376,6 +380,9 @@
     ctx.fillStyle = `rgba(${bg.r},${bg.g},${bg.b},${light ? 0.62 : 0.58})`;
     ctx.fillRect(0, 0, cw, ch);
   }
+  // Lanterns are bright and drift right behind the card, so a second's change would show
+  const FROST_MS = { lanterns: 200 };
+  const frostEvery = FROST_MS[cfg.scene] || 1000;
   const frostMoves = () => perf.card === 'still' && !!frost && !np.hidden && (!!sceneMotion || glowMoves());
   function frostSoon() { clearTimeout(frostTimer); frostTimer = setTimeout(drawFrost, 900); }
   window.addEventListener('resize', frostSoon);
@@ -407,7 +414,9 @@
     },
     get paused() { return paused; },
     get sceneMoving() { return !!sceneMotion && !paused; },
-    get frames() { return { scene: sceneFrames, glow: glowFrames }; },
+    get frames() { return { scene: sceneFrames, glow: glowFrames, eq: eqFrames }; },
     engine,
   };
+  // The glow (and OLED care) move whether or not there's a scene or music
+  wake();
 })();

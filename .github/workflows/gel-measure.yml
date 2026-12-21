@@ -50,10 +50,11 @@ jobs:
           GEL_MEASURE_IDLE: '0'
         run: |
           GEL_MEASURE_LABEL='as before' GEL_MEASURE_LIVE='{"perf":{"glow":"css","eq":"css","card":"backdrop","oled":"css","progress":"css"}}' node test/windows/resource-check.js
-          GEL_MEASURE_LABEL='new, bars by the browser' GEL_MEASURE_LIVE='{"perf":{"eq":"css","oled":"css"}}' node test/windows/resource-check.js
-          GEL_MEASURE_LABEL='new, frost by the browser' GEL_MEASURE_LIVE='{"perf":{"card":"backdrop"}}' node test/windows/resource-check.js
-          GEL_MEASURE_LABEL='new, with OLED care' GEL_MEASURE_LIVE='{"oled":true}' node test/windows/resource-check.js
-          GEL_MEASURE_LABEL='picture only' GEL_MEASURE_LIVE='{"drift":false,"scene":null,"media":false}' node test/windows/resource-check.js
+          GEL_MEASURE_LABEL='new' GEL_MEASURE_LIVE='{}' node test/windows/resource-check.js
+          GEL_MEASURE_LABEL='new, bars by the browser' GEL_MEASURE_LIVE='{"perf":{"eq":"css"}}' node test/windows/resource-check.js
+          GEL_MEASURE_LABEL='as before, again' GEL_MEASURE_LIVE='{"perf":{"glow":"css","eq":"css","card":"backdrop","oled":"css","progress":"css"}}' node test/windows/resource-check.js
+          GEL_MEASURE_LABEL='new, again' GEL_MEASURE_LIVE='{}' node test/windows/resource-check.js
+          GEL_MEASURE_LABEL='new, bars by the browser, again' GEL_MEASURE_LIVE='{"perf":{"eq":"css"}}' node test/windows/resource-check.js
 
       - uses: actions/upload-artifact@v4
         if: always()

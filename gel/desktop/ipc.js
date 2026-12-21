@@ -1038,7 +1038,10 @@ function registerDesktop({
     const on = !!(req && req.on);
     if (!isWin || !island) return { ok: false };
     if (on) {
-      try { replyBack = Number(await getHelper().call('foreground')) || 0; } catch (_) { replyBack = 0; }
+      // The helper that sends the reply rests when it isn't needed: get it ready while you write
+      const h = getHelper();
+      if (h.warm) h.warm();
+      try { replyBack = Number(await h.call('foreground')) || 0; } catch (_) { replyBack = 0; }
     }
     if (on) replySender = e && e.sender;
     island.typing(on, (e && e.sender) || replySender);

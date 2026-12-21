@@ -197,6 +197,71 @@ test('covered: asked by both at once, one look; news of a change means a new loo
   h.stop();
 });
 
+test("news that windows changed while a look is on its way: the next one asking gets a new look", async () => {
+  const { createHelpers } = require('../desktop/helper');
+  const waiting = [];
+  let proc = null;
+  const h = createHelpers({ spawnImpl: fakeSpawn((req, line, p) => {
+    proc = p;
+    if (req.cmd === 'covered') { waiting.push(req.id); return undefined; }
+    return { ok: true, result: true };
+  }, []) });
+  const answer = (i, v) => proc.stdout.write(JSON.stringify({ id: waiting[i], ok: true, result: v }) + '\n');
+  const first = h.call('covered', {});
+  await new Promise(r => setImmediate(r));
+  proc.stdout.write('{"event":"covered-maybe","data":{}}\n');
+  await new Promise(r => setImmediate(r));
+  const second = h.call('covered', {});
+  await new Promise(r => setImmediate(r));
+  assert.equal(waiting.length, 2);
+  answer(1, { full: true });
+  assert.equal((await second).full, true);
+  answer(0, { full: false });
+  await first;
+  assert.equal((await h.call('covered', {})).full, true, "the old look's late answer isn't kept");
+  h.stop();
+});
+
+test("a cover that wasn't ready the first time is asked for again by an island that starts afresh", async () => {
+  const { createHelpers } = require('../desktop/helper');
+  const asked = [];
+  let clock = 1000;
+  let ready = false;
+  const h = createHelpers({ now: () => clock, spawnImpl: fakeSpawn(req => {
+    if (req.cmd !== 'media') return { ok: true, result: null };
+    asked.push(req.args.known);
+    return { ok: true, result: { state: 'playing', key: 'A', cover: ready && req.args.known !== 'A' ? { mime: 'image/png', data: 'Q' } : null } };
+  }, []) });
+  assert.ok(!(await h.call('media', { known: '' })).cover);
+  ready = true;
+  clock += 2000;
+  await h.call('media', { known: 'A' });
+  clock += 2000;
+  assert.equal((await h.call('media', { known: '' })).cover.data, 'Q');
+  assert.deepEqual(asked, ['', 'A', '']);
+  h.stop();
+});
+
+test('the slow helper can be woken before it is needed (writing a reply)', async () => {
+  const { createHelpers } = require('../desktop/helper');
+  const spawned = [];
+  const h = createHelpers({ spawnImpl: fakeSpawn(() => ({ ok: true, result: 1 }), spawned) });
+  await h.warm();
+  assert.equal(spawned.length, 1);
+  assert.equal(h.status().slow.running, true);
+  assert.equal(h.status().quick.running, false);
+  h.stop();
+  const ipc = fs.readFileSync(path.join(__dirname, '..', 'desktop', 'ipc.js'), 'utf8');
+  const typing = ipc.slice(ipc.indexOf("'island:typing'"), ipc.indexOf("'island:reply'"));
+  assert.match(typing, /\.warm\(\)/, 'as soon as Reply is pressed');
+});
+
+test("see-through and click-through windows filling a screen don't stop its wallpaper", () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'desktop', 'helper.ps1'), 'utf8');
+  const cs = src.slice(src.indexOf('static string CoveredScreens()'), src.indexOf('return string.Join(";", found.ToArray())'));
+  assert.match(cs, /if \(!IsZoomed\(h\) && \(ex & \(WS_EX_NOREDIRECTIONBITMAP \| WS_EX_TRANSPARENT \| WS_EX_NOACTIVATE\)\) != 0\) return true;/);
+});
+
 test('a helper with nothing to do for a while closes, and starts again the next time it is needed', async () => {
   const spawned = [];
   const timers = [];
@@ -485,6 +550,19 @@ test('the helper says which screens a window covers, and looks again when a wind
   assert.match(desk, /"\|" \+ CoveredScreens\(\)/);
   assert.match(src, /screens = @\(/);
   assert.match(src, /code == 5 \|\| code == 2 \|\| code == 4/, 'HSHELL_GETMINRECT: a window being maximised or minimised');
+});
+
+test('the glow drifts from the start, on wallpapers with no moving scene and no music too', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'desktop', 'live.js'), 'utf8');
+  const end = src.slice(src.indexOf('window.gelLive = {'));
+  assert.match(end, /\n  \};\n(?:  \/\/[^\n]*\n)*  wake\(\);\n\}\)\(\);/, 'the page starts its own clock once everything is ready');
+});
+
+test("the wallpaper's music bars stay smooth without a moving scene, and lanterns behind the card's frost don't jump", () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'desktop', 'live.js'), 'utf8');
+  assert.match(src, /const every = sceneMotion \|\| \(perf\.eq === 'js' && eqOn\) \? 1000 \/ 30/, 'bars: 30 a second whatever else moves');
+  assert.match(src, /const FROST_MS = \{ lanterns: 200 \}/);
+  assert.match(src, /now - frostAt >= frostEvery/);
 });
 
 test('the now-playing card goes on every screen, or only the one you picked', async () => {
