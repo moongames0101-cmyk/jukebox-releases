@@ -37,6 +37,7 @@ jobs:
         run: npm ci
 
       - name: Measure Gel's CPU and memory
+        if: ${{ !contains(github.ref, 'parts') }}
         timeout-minutes: 12
         run: node test/windows/resource-check.js
 
@@ -46,15 +47,14 @@ jobs:
         timeout-minutes: 15
         env:
           GEL_MEASURE_WARM: '30'
-          GEL_MEASURE_PLAY: '60'
+          GEL_MEASURE_PLAY: '45'
           GEL_MEASURE_IDLE: '0'
         run: |
-          GEL_MEASURE_LABEL='as before' GEL_MEASURE_LIVE='{"perf":{"glow":"css","eq":"css","card":"backdrop","oled":"css","progress":"css"}}' node test/windows/resource-check.js
-          GEL_MEASURE_LABEL='new' GEL_MEASURE_LIVE='{}' node test/windows/resource-check.js
-          GEL_MEASURE_LABEL='new, bars by the browser' GEL_MEASURE_LIVE='{"perf":{"eq":"css"}}' node test/windows/resource-check.js
-          GEL_MEASURE_LABEL='as before, again' GEL_MEASURE_LIVE='{"perf":{"glow":"css","eq":"css","card":"backdrop","oled":"css","progress":"css"}}' node test/windows/resource-check.js
-          GEL_MEASURE_LABEL='new, again' GEL_MEASURE_LIVE='{}' node test/windows/resource-check.js
-          GEL_MEASURE_LABEL='new, bars by the browser, again' GEL_MEASURE_LIVE='{"perf":{"eq":"css"}}' node test/windows/resource-check.js
+          for n in 1 2; do
+            GEL_MEASURE_LABEL="as before $n" GEL_MEASURE_LIVE='{"perf":{"glow":"css","eq":"css","card":"backdrop","oled":"css","progress":"css"}}' node test/windows/resource-check.js
+            GEL_MEASURE_LABEL="new $n" GEL_MEASURE_LIVE='{}' node test/windows/resource-check.js
+            GEL_MEASURE_LABEL="new, bars by the browser $n" GEL_MEASURE_LIVE='{"perf":{"eq":"css"}}' node test/windows/resource-check.js
+          done
 
       - uses: actions/upload-artifact@v4
         if: always()

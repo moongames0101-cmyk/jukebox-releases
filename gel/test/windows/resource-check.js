@@ -31,32 +31,47 @@ function snapshot() {
   return { t: Date.now(), list: Array.isArray(list) ? list : [list] };
 }
 
-// What's really on the screen: how many different pictures it shows in 3 seconds, around the middle
+// What's really on the screen: how many new pictures it shows a second, around the middle
 // (the moving scene) and at the right (the card), and one photo of it all. A page can draw frames
 // that never reach the screen, and then its measurements mean nothing.
 function watchScreen(photo) {
   const script = `
 Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
+using System; using System.Drawing; using System.Drawing.Imaging; using System.Runtime.InteropServices; using System.Diagnostics;
+public static class GelLook {
+  [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
+  [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr h, IntPtr dc);
+  [DllImport("gdi32.dll")] static extern bool BitBlt(IntPtr d, int x, int y, int w, int h, IntPtr s, int sx, int sy, int op);
+  // Looks at a small part of the screen as often as Windows allows, and counts the times it had changed
+  public static string Count(int x, int y, int w, int h, int ms) {
+    using (var bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb)) using (var g = Graphics.FromImage(bmp)) {
+      IntPtr screen = GetDC(IntPtr.Zero);
+      var last = new byte[w * h * 4]; var now = new byte[w * h * 4];
+      int looks = 0, changes = 0; var t = Stopwatch.StartNew();
+      while (t.ElapsedMilliseconds < ms) {
+        IntPtr dc = g.GetHdc(); BitBlt(dc, 0, 0, w, h, screen, x, y, 0x00CC0020); g.ReleaseHdc(dc);
+        var d = bmp.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+        Marshal.Copy(d.Scan0, now, 0, now.Length); bmp.UnlockBits(d);
+        bool same = true; for (int i = 0; i < now.Length; i++) if (now[i] != last[i]) { same = false; break; }
+        if (!same && looks > 0) changes++;
+        looks++; var tmp = last; last = now; now = tmp;
+      }
+      ReleaseDC(IntPtr.Zero, screen);
+      double s = t.Elapsed.TotalSeconds;
+      return (changes / s).ToString("0.0") + " a second (" + (looks / s).ToString("0") + " looks a second)";
+    }
+  }
+}
+'@
 $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
 $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
 $g = [System.Drawing.Graphics]::FromImage($bmp)
 $g.CopyFromScreen(0, 0, 0, 0, $bmp.Size)
 $bmp.Save('${photo.replace(/'/g, "''")}')
-$small = New-Object System.Drawing.Bitmap 160, 120
-$sg = [System.Drawing.Graphics]::FromImage($small)
-function Look($x, $y) {
-  $sg.CopyFromScreen([int]$x, [int]$y, 0, 0, $small.Size)
-  $d = $small.LockBits((New-Object System.Drawing.Rectangle 0, 0, 160, 120), 'ReadOnly', 'Format32bppArgb')
-  $bytes = New-Object byte[] (160 * 120 * 4)
-  [System.Runtime.InteropServices.Marshal]::Copy($d.Scan0, $bytes, 0, $bytes.Length)
-  $small.UnlockBits($d)
-  return [BitConverter]::ToString($md5.ComputeHash($bytes))
-}
-$md5 = [System.Security.Cryptography.MD5]::Create()
-$mid = @{}; $right = @{}; $n = 0
-$w = [Diagnostics.Stopwatch]::StartNew()
-while ($w.ElapsedMilliseconds -lt 3000) { $mid[(Look ($b.Width * 0.42) ($b.Height * 0.42))] = 1; $right[(Look ($b.Width - 330) ($b.Height * 0.45))] = 1; $n++ }
-"$n looks, middle $($mid.Count) different, right $($right.Count) different"`;
+$mid = [GelLook]::Count([int]($b.Width * 0.42), [int]($b.Height * 0.42), 120, 90, 4000)
+$right = [GelLook]::Count([int]($b.Width - 330), [int]($b.Height * 0.45), 300, 160, 4000)
+"new pictures of the scene: $mid; of the card: $right"`;
   try { return execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', windowsHide: true, timeout: 60000 }).trim(); } catch (err) { return `could not look (${err.message.split('\n')[0]})`; }
 }
 
@@ -199,7 +214,7 @@ function measure(label, a, b, gelPid, m) {
     say(`Gel's windows now: ${state(m1)}`);
     results.push(measure(`While a song plays${label}`, a, b, gel.pid, m1));
     say(`helper requests so far: quick ${JSON.stringify(m1.helpers.quick.counts)}; slow ${JSON.stringify(m1.helpers.slow.counts)}`);
-    say(`On the screen in 3 s${label}: ${watchScreen(path.join(tmp, `gel-screen-${(process.env.GEL_MEASURE_LABEL || 'main').replace(/[^a-z0-9]+/gi, '-')}.png`))}`);
+    say(`On the screen${label}: ${watchScreen(path.join(tmp, `gel-screen-${(process.env.GEL_MEASURE_LABEL || 'main').replace(/[^a-z0-9]+/gi, '-')}.png`))}`);
     if (!IDLE_S) throw new Error('done');
     try { player.kill(); } catch (_) { /* gone */ }
     await sleep(10000);
