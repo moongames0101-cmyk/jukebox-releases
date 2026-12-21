@@ -553,7 +553,7 @@ test('the helper says which screens a window covers, and looks again when a wind
 });
 
 test('the glow drifts from the start, on wallpapers with no moving scene and no music too', () => {
-  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'desktop', 'live.js'), 'utf8');
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'desktop', 'live.js'), 'utf8').replace(/\r\n/g, '\n');
   const end = src.slice(src.indexOf('window.gelLive = {'));
   assert.match(end, /\n  \};\n(?:  \/\/[^\n]*\n)*  wake\(\);\n\}\)\(\);/, 'the page starts its own clock once everything is ready');
 });
