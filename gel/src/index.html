@@ -7,6 +7,11 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+  <!-- The loading screen: the brush paints Gel's icon while everything below gets ready -->
+  <div class="splash" id="splash" role="status" aria-label="Gel is opening"><i class="splash-bar"></i><canvas aria-hidden="true"></canvas></div>
+  <script src="splash/paint.js"></script>
+  <script src="splash/splash.js"></script>
+
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13a.6.6 0 0 0 .9.5l10.3-6.5a.6.6 0 0 0 0-1L8.9 5a.6.6 0 0 0-.9.5z"/></symbol>
     <symbol id="i-prev" viewBox="0 0 24 24"><path d="M6 5h2v14H6zM19 5.6v12.8a.6.6 0 0 1-.9.5L9.4 12.5a.6.6 0 0 1 0-1l8.7-6.4a.6.6 0 0 1 .9.5z"/></symbol>
@@ -43,7 +48,7 @@
   <div class="app">
     <header class="titlebar">
       <div class="brand">
-        <span data-mascot="brand"></span>
+        <img class="brand-icon" src="icon-bar.png" alt="">
         <span class="brand-name">Gel</span>
         <svg class="brand-spark" aria-hidden="true"><use href="#i-spark"/></svg>
       </div>
@@ -1105,23 +1110,25 @@
     <div class="toast" id="toast" role="status" hidden><span data-mascot="toast"></span><span id="toastText"></span></div>
   </div>
 
-  <script src="lib/color.js"></script>
-  <script src="lib/fx.js"></script>
-  <script src="lib/glyphs.js"></script>
-  <script src="lib/live.js"></script>
-  <script src="lib/themegen.js"></script>
-  <script src="lib/presets.js"></script>
-  <script src="palette-from-image.js"></script>
-  <script src="app.js"></script>
-  <script src="roblox.js"></script>
-  <script src="youtube/themes.js"></script>
-  <script src="youtube/fx-engine.js"></script>
-  <script src="youtube.js"></script>
-  <script src="lib/desktop-themes.js"></script>
-  <script src="lib/desktop-apply.js"></script>
-  <script src="lib/island-skins.js"></script>
-  <script src="lib/scenes.js"></script>
-  <script src="lib/worlds.js"></script>
-  <script src="desktop.js"></script>
+  <!-- Loaded in this order by splash/boot.js, as soon as the loading screen is showing -->
+  <script type="text/gel" src="lib/color.js"></script>
+  <script type="text/gel" src="lib/fx.js"></script>
+  <script type="text/gel" src="lib/glyphs.js"></script>
+  <script type="text/gel" src="lib/live.js"></script>
+  <script type="text/gel" src="lib/themegen.js"></script>
+  <script type="text/gel" src="lib/presets.js"></script>
+  <script type="text/gel" src="palette-from-image.js"></script>
+  <script type="text/gel" src="app.js"></script>
+  <script type="text/gel" src="roblox.js"></script>
+  <script type="text/gel" src="youtube/themes.js"></script>
+  <script type="text/gel" src="youtube/fx-engine.js"></script>
+  <script type="text/gel" src="youtube.js"></script>
+  <script type="text/gel" src="lib/desktop-themes.js"></script>
+  <script type="text/gel" src="lib/desktop-apply.js"></script>
+  <script type="text/gel" src="lib/island-skins.js"></script>
+  <script type="text/gel" src="lib/scenes.js"></script>
+  <script type="text/gel" src="lib/worlds.js"></script>
+  <script type="text/gel" src="desktop.js"></script>
+  <script src="splash/boot.js"></script>
 </body>
 </html>

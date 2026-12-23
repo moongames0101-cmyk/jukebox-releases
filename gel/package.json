@@ -30,6 +30,7 @@
       "desktop/**/*",
       "build/icon.ico",
       "build/icon.png",
+      "build/tray*.png",
       "package.json"
     ],
     "asar": false,

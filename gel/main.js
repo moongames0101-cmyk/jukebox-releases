@@ -604,7 +604,8 @@ function createWindow() {
     backgroundColor: '#0C0A1A',
     title: 'Gel',
     frame: false,
-    icon: path.join(__dirname, 'build', 'icon.png'),
+    // The .ico has a picture made for each size Windows asks for
+    icon: path.join(__dirname, 'build', IS_WIN ? 'icon.ico' : 'icon.png'),
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),

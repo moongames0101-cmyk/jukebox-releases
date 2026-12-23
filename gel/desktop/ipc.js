@@ -348,7 +348,8 @@ function registerDesktop({
     }
     if (!Tray || !Menu || !nativeImage) return;
     if (!tray) {
-      const icon = nativeImage.createFromPath(path.join(appDir, 'build', 'icon.png')).resize({ width: 16, height: 16 });
+      // Made for this size, with sharper ones beside it (tray@1.5x.png and so on) for scaled screens
+      const icon = nativeImage.createFromPath(path.join(appDir, 'build', 'tray.png'));
       tray = new Tray(icon);
       tray.setToolTip('Gel');
       tray.on('click', () => openMain());

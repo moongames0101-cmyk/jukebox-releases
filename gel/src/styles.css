@@ -98,6 +98,19 @@ button { cursor: pointer; }
 .reveal.d1 { animation-delay: .06s; } .reveal.d2 { animation-delay: .12s; } .reveal.d3 { animation-delay: .18s; }
 @keyframes rise { from { opacity: 0; transform: translateY(10px) scale(.99); } }
 
+/* ---------- Loading screen (splash/) ---------- */
+.splash {
+  position: fixed; inset: 0; z-index: 10000; overflow: hidden;
+  background: radial-gradient(60% 70% at 50% 50%, #170c36 0%, #0C0A1A 70%);
+  /* Clears itself even if its code never runs */
+  animation: splash-away .4s ease 9s forwards;
+}
+.splash canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.splash-bar { position: absolute; inset: 0 0 auto; height: 52px; z-index: 1; -webkit-app-region: drag; }
+.splash.leaving { opacity: 0; pointer-events: none; transition: opacity .38s ease; }
+.splash.leaving canvas { transform: scale(1.06); transition: transform .42s cubic-bezier(.3, 0, .8, .4); }
+@keyframes splash-away { to { opacity: 0; visibility: hidden; } }
+
 /* ---------- Title bar ---------- */
 .titlebar {
   display: flex; align-items: center; gap: 18px;
@@ -107,7 +120,7 @@ button { cursor: pointer; }
 }
 .titlebar button, .titlebar input, .titlebar .tabs { -webkit-app-region: no-drag; }
 .brand { display: flex; align-items: center; gap: 10px; }
-.brand .mascot { width: 38px; height: 38px; }
+.brand-icon { width: 40px; height: 40px; display: block; }
 .brand-name {
   font: 800 22px/1 var(--display);
   letter-spacing: -0.02em;

@@ -142,6 +142,11 @@ jobs:
       - name: Check the island's buttons work with a real mouse
         run: node test/windows/island-click-check.js
 
+      # The loading screen paints smoothly while Gel loads behind it, always goes, and a click skips it.
+      - name: Check the loading screen
+        timeout-minutes: 3
+        run: npx electron test/windows/opening-check.js
+
       # Ten minutes as the taskbar, used non-stop: no freezes, stuck helpers or growing memory.
       - name: Check ten minutes of use
         timeout-minutes: 16

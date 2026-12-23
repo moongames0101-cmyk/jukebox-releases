@@ -121,7 +121,7 @@ test('every page that paints scenes loads the new scenes after the painter', () 
   const dir = path.join(__dirname, '..', 'src');
   for (const [file, pre] of [['index.html', 'lib/'], [path.join('island', 'island.html'), '../lib/'], [path.join('desktop', 'live.html'), '../lib/']]) {
     const html = fs.readFileSync(path.join(dir, file), 'utf8');
-    const at = name => html.indexOf(`<script src="${pre}${name}"></script>`);
+    const at = name => html.search(new RegExp(`<script (type="text/gel" )?src="${pre}${name}"></script>`));
     assert.ok(at('worlds.js') > at('scenes.js') && at('scenes.js') > 0, `${file} loads worlds.js after scenes.js`);
     if (file.includes('live')) {
       assert.ok(at('glyphs.js') > 0 && at('desktop-themes.js') > 0, 'the wallpaper page has what the scenes need');
