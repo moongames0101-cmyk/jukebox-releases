@@ -119,6 +119,9 @@ async function page() {
   } catch (err) { problems.push(err.message); } finally {
     try { gel.kill(); } catch (_) { /* gone */ }
     try { if (before) fs.writeFileSync(file, before); else fs.unlinkSync(file); } catch (_) { /* tidy-up only */ }
+    // Ending Gel here isn't a crash: the checks after this one mustn't start in safe mode
+    await sleep(1500);
+    try { fs.unlinkSync(path.join(dataDir, 'gel-runs.json')); } catch (_) { /* none */ }
   }
   console.log(notes.join('\n'));
   console.log(`::${problems.length ? 'error' : 'notice'} title=Yui on real Windows::${JSON.stringify({ ok: !problems.length, problems, notes }).replace(/%/g, '%25').replace(/\n/g, '%0A').slice(0, 6000)}`);
