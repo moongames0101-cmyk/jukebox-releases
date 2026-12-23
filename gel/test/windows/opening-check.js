@@ -23,12 +23,17 @@ async function look(win) {
   before = Array.from({ length: px.length / 4 }, (_, i) => Math.max(px[i * 4], px[i * 4 + 1], px[i * 4 + 2]));
   return { lit: lit / (px.length / 4), moved: moved / (px.length / 4) };
 }
-async function open({ click = false } = {}) {
+async function open({ click = false, calm = false } = {}) {
   before = null;
   const win = new BrowserWindow({ width: 1340, height: 860, frame: false, backgroundColor: '#0C0A1A', webPreferences: { preload: path.join(G, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
-  const started = Date.now();
+  let started = 0;
   const seen = [];
   let gone = 0, state = null;
+  // Windows' animations on or off, whatever this machine has (build machines have them off)
+  await win.loadURL('about:blank');
+  win.webContents.debugger.attach('1.3');
+  await win.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: calm ? 'reduce' : 'no-preference' }] });
+  started = Date.now();
   win.loadFile(path.join(G, 'src', 'index.html'));
   while (!gone && Date.now() - started < 15000) {
     await sleep(80);
@@ -57,6 +62,9 @@ app.whenReady().then(async () => {
     const c = await open({ click: true });
     notes.push(`with a click: gone after ${c.gone} ms`);
     if (!c.gone || c.gone > r.gone - 300) problems.push(`a click didn't skip it (${c.gone} ms, ${r.gone} ms without)`);
+    const q = await open({ calm: true });
+    notes.push(`with Windows' animations off: gone after ${q.gone} ms`);
+    if (!q.gone || q.gone > r.gone - 300) problems.push(`with Windows' animations off it still painted (${q.gone} ms)`);
   } catch (err) { problems.push(err.stack || String(err)); }
   for (const n of notes) console.log(n);
   console.log(`::${problems.length ? 'error' : 'notice'}::${JSON.stringify({ ok: !problems.length, problems, notes })}`);
