@@ -1,0 +1,17 @@
+html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; user-select: none; -webkit-user-select: none; font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
+#yui { position: absolute; left: 0; bottom: 0; display: block; cursor: pointer; touch-action: none; }
+#yui.held { cursor: grabbing; }
+.bubble {
+  position: absolute; box-sizing: border-box; max-width: min(210px, 96%); width: max-content; padding: 8px 12px; border-radius: 14px;
+  background: #fff8fc; color: #3a2150; font-size: 13px; line-height: 1.35; font-weight: 600; text-wrap: balance; text-align: center; pointer-events: none;
+  box-shadow: 0 0 0 1.5px #c79be0, 0 4px 14px rgba(30, 10, 50, .28); transform-origin: var(--tip, 50%) 100%; animation: pop .22s cubic-bezier(.3, 1.5, .5, 1) both;
+}
+.bubble::after { content: ""; position: absolute; left: var(--tip, 50%); bottom: -6px; width: 10px; height: 10px; margin-left: -5px; background: #fff8fc; border: solid #c79be0; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.bubble.bye { animation: bye .18s ease-in both; }
+@keyframes pop { from { transform: scale(.6); opacity: 0; } }
+@keyframes bye { to { transform: scale(.85); opacity: 0; } }
+.menu { position: absolute; display: grid; padding: 5px; border-radius: 12px; background: #1f1430; box-shadow: 0 0 0 1px #59407a, 0 8px 24px rgba(20, 5, 40, .45); animation: pop .16s ease-out both; }
+.menu[hidden], .bubble[hidden] { display: none; }
+.menu button { all: unset; box-sizing: border-box; padding: 5px 12px; border-radius: 8px; color: #f1e6ff; font-size: 12.5px; line-height: 1.4; white-space: nowrap; cursor: pointer; }
+.menu button:hover { background: #ff5f9e; color: #2a0f22; }
+@media (prefers-reduced-motion: reduce) { .bubble, .bubble.bye, .menu { animation: none; } }

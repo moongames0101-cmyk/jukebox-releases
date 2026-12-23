@@ -48,6 +48,12 @@ jobs:
       - name: Test
         run: npm test
 
+      # Yui with real Windows and a real mouse: on the taskbar, clicks beside her go through, she can
+      # be dragged and dropped, and sitting still she costs next to nothing.
+      - name: Check Yui on the desktop
+        timeout-minutes: 5
+        run: node test/windows/companion-check.js
+
       # Gel carries Spicetify (for Spotify themes) and the portable TranslucentTB (for the glass
       # taskbar), both unchanged from their own latest releases, with their licences. They end up
       # in Gel's install folder under resources\vendor.

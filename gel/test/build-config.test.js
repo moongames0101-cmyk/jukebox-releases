@@ -21,6 +21,6 @@ test('Spicetify and TranslucentTB from the Windows build go into the installer',
 
 test("every file Gel's windows load from the app folder goes into the installer", () => {
   const pkg = require('../package.json');
-  for (const f of ['main.js', 'preload.js', 'preload-island.js']) assert.ok(pkg.build.files.includes(f), `${f} is packaged`);
+  for (const f of ['main.js', 'preload.js', 'preload-island.js', 'preload-companion.js']) assert.ok(pkg.build.files.includes(f), `${f} is packaged`);
   assert.ok(pkg.build.files.includes('src/**/*'), 'the island page (src/island) is packaged');
 });

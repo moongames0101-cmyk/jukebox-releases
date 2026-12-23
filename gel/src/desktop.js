@@ -247,7 +247,11 @@
     try { state.displays = (await api.displays()) || []; } catch (_) { state.displays = []; }
     renderScreens();
     renderIsland();
+    if (yui) yui.screens(state.displays);
   }
+
+  // Yui's own tab (yui-tab.js)
+  const yui = window.Gel.yuiTab ? window.Gel.yuiTab({ api, toast, react, escapeHtml, screenName }) : null;
 
   // ---------- The island ----------
   const ISLAND_OFF = { on: false, screen: 'main', idle: 'line', popups: { song: true, volume: true, gel: true }, shortcut: true, taskbar: false, motion: 'bouncy', notes: { on: true, off: [] }, oled: false, skin: 'midnight', custom: { bg: '1A1033', glow: 'FF2E88' } };
@@ -904,8 +908,11 @@
     $('#health').hidden = true;
   }
 
+  if (api.tabWanted) api.tabWanted().then(tab => { if (tab) ui.showTab(tab); }).catch(() => {});
   api.onEvent(msg => {
     if (!msg) return;
+    if (msg.type === 'show-tab') { ui.showTab(msg.tab); return; }
+    if (msg.type === 'companion') { if (yui) yui.update(msg.settings); return; }
     if (msg.type === 'ttb') {
       if (msg.message) toast(msg.message);
       if (msg.state === 'done') react('happy');

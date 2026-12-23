@@ -18,6 +18,8 @@ const { ownIcon } = require('./app-icons');
 const { createNotes: createNotesDefault, fallbackName } = require('./notes');
 const reply = require('./reply');
 const { loadIsland, saveIsland } = require('./island-settings');
+const { createCompanion } = require('./companion');
+const { loadCompanion, saveCompanion } = require('./companion-settings');
 
 const TTB_STORE = 'ms-windows-store://pdp/?ProductId=9PF4KZ2VN4W9';
 const TTB_WEB = 'https://apps.microsoft.com/detail/9PF4KZ2VN4W9';
@@ -45,8 +47,8 @@ function registerDesktop({
   BrowserWindow = null, screen = null, Tray = null, Menu = null, nativeImage = null,
   platform = process.platform, osRelease = os.release(),
   appData = process.env.APPDATA || '', localAppData = process.env.LOCALAPPDATA || '',
-  helper: injectedHelper = null, live: injectedLive = null, island: injectedIsland = null, taskbar: injectedTaskbar = null,
-  vendorDir = null, preloadIsland = null,
+  helper: injectedHelper = null, live: injectedLive = null, island: injectedIsland = null, taskbar: injectedTaskbar = null, companion: injectedCompanion = null,
+  vendorDir = null, preloadIsland = null, preloadCompanion = null, openTab = () => {},
   openMain = () => {}, quit = () => {}, setTimer = setTimeout, clearTimer = clearTimeout,
   onRestartUpdate = () => {}, getUpdate = () => null, onIslandSettings = () => {}, onIslandEvent = () => {},
   createNotes = createNotesDefault, idleSeconds = () => 0, desktopCapturer = null, now = Date.now,
@@ -61,6 +63,7 @@ function registerDesktop({
   const appliedPath = path.join(dataDir, 'applied.json');
   const livePath = path.join(dataDir, 'live.json');
   const islandPath = path.join(dataDir, 'island.json');
+  const companionPath = path.join(dataDir, 'companion.json');
   const startupPath = path.join(dataDir, 'startup.json');
   let busy = false;
   let helper = injectedHelper;
@@ -68,6 +71,8 @@ function registerDesktop({
   let island = injectedIsland;
   let taskbar = injectedTaskbar;
   let islandSettings = loadIsland(islandPath);
+  let companion = injectedCompanion;
+  let companionSettings = loadCompanion(companionPath);
   let tray = null;
   let pendingTaskbar = null;
   let ttbWatch = null;
@@ -121,7 +126,7 @@ function registerDesktop({
   }
   const liveState = () => (live ? live.state() : { on: false, running: false, screens: 0, mode: null, error: null, paused: false });
 
-  // ---------- Starting with Windows (for the animated wallpaper or the island) ----------
+  // ---------- Starting with Windows (for the animated wallpaper, the island or Yui) ----------
   // Gel starts with Windows, in the background, when the animated wallpaper is set to, or when
   // the island is on. The animated wallpaper's own choice is kept in startup.json.
   const loginOpts = () => ({ path: process.execPath, args: [BACKGROUND_ARG] });
@@ -132,12 +137,12 @@ function registerDesktop({
   function liveWantsStartup() {
     const saved = readJson(startupPath, null);
     if (saved && typeof saved.live === 'boolean') return saved.live;
-    return getStartup() && !islandSettings.on; // from before the island: only the wallpaper used it
+    return getStartup() && !islandSettings.on && !companionSettings.on; // from before the island: only the wallpaper used it
   }
   function syncStartup(liveWants = liveWantsStartup()) {
     if (!isWin || !app.setLoginItemSettings) return false;
     writeJson(startupPath, { live: !!liveWants });
-    app.setLoginItemSettings(Object.assign({ openAtLogin: !!liveWants || islandSettings.on }, loginOpts()));
+    app.setLoginItemSettings(Object.assign({ openAtLogin: !!liveWants || islandSettings.on || companionSettings.on }, loginOpts()));
     return getStartup();
   }
   const setStartup = on => syncStartup(!!on);
@@ -155,6 +160,31 @@ function registerDesktop({
     }
     return island;
   }
+  // ---------- Yui, the desktop companion ----------
+  function getCompanion() {
+    if (!companion && BrowserWindow && screen) {
+      watchWindows();
+      companion = createCompanion({
+        BrowserWindow, screen, helper: getHelper(), appDir, log, idleSeconds,
+        preload: preloadCompanion || path.join(appDir, 'preload-companion.js'),
+        getSettings: () => companionSettings,
+        saveSpot: spot => { companionSettings = saveCompanion(companionPath, spot); send({ type: 'companion', settings: companionSettings }); },
+      });
+    }
+    return companion;
+  }
+  async function setCompanion(patch) {
+    const was = companionSettings.on;
+    companionSettings = saveCompanion(companionPath, patch);
+    if (companionSettings.on && isWin && !safeMode) {
+      const c = getCompanion();
+      if (c) { if (was) c.refresh(); await c.start(); }
+    } else if (companion) companion.stop();
+    if (was !== companionSettings.on) { syncStartup(); updateTray(); }
+    send({ type: 'companion', settings: companionSettings });
+    return companionSettings;
+  }
+
   // ---------- The island as the taskbar ----------
   function getTaskbar() {
     if (!taskbar && isWin) {
@@ -342,7 +372,7 @@ function registerDesktop({
   // ---------- The little jelly by the clock while the animated wallpaper runs ----------
   function updateTray() {
     const st = liveState();
-    if (!st.on && !islandSettings.on) {
+    if (!st.on && !islandSettings.on && !companionSettings.on) {
       if (tray) { try { tray.destroy(); } catch (_) { /* gone */ } tray = null; }
       return;
     }
@@ -367,6 +397,7 @@ function registerDesktop({
     if (islandSettings.on) {
       items.push({ label: 'Turn off the island', click: () => { islandSettings = saveIsland(islandPath, { on: false }); applyIsland().catch(() => {}); } });
     }
+    if (companionSettings.on) items.push({ label: 'Hide Yui', click: () => { setCompanion({ on: false }).catch(() => {}); } });
     items.push({ type: 'separator' }, { label: 'Quit Gel', click: () => quit() });
     tray.setContextMenu(Menu.buildFromTemplate(items));
   }
@@ -869,6 +900,30 @@ function registerDesktop({
       island.hit(rect, e && e.sender);
     });
   }
+  // ---------- Yui ----------
+  const ACTS = ['wave', 'wink', 'smile', 'happy', 'stand', 'wings', 'fly', 'sleep', 'compliment'];
+  ipcMain.handle('companion:settings', async (_e, req) => {
+    const r = req && typeof req === 'object' ? req : {};
+    try {
+      if (r.action === 'set') await setCompanion(r.patch);
+      else if (r.action === 'act' && ACTS.includes(r.act) && companion && companionSettings.on) companion.act(r.act);
+    } catch (err) { log(`companion: ${err.message}`); return { ok: false, message: err.message, settings: companionSettings }; }
+    return { ok: true, settings: companionSettings };
+  });
+  if (ipcMain.on) {
+    // From her own window (desktop/companion.js checks it really is hers)
+    const hers = fn => (e, v) => { if (companion && e && e.sender) fn(e.sender, v); };
+    ipcMain.on('companion:pong', hers(s => companion.pong(s)));
+    ipcMain.on('companion:over', hers((s, on) => companion.over(on === true, s)));
+    ipcMain.on('companion:grab', hers((s, on) => companion.grab(on === true, s)));
+    ipcMain.on('companion:fly', hers(s => companion.fly(s)));
+    ipcMain.on('companion:menu', hers((s, what) => {
+      if (!companion.owns(s)) return;
+      if (what === 'hide') setCompanion({ on: false }).catch(() => {});
+      if (what === 'settings') openTab('dt-yui');
+    }));
+  }
+
   const MUSIC = ['toggle', 'next', 'previous', 'seek'];
   ipcMain.handle('island:control', async (_e, req) => {
     const r = req && typeof req === 'object' ? req : {};
@@ -1124,6 +1179,11 @@ function registerDesktop({
   function start({ safe = false } = {}) {
     safeMode = !!safe;
     if (safeMode) { log('starting in safe mode: no island or animated wallpaper'); return false; }
+    if (companionSettings.on && isWin) {
+      const c = getCompanion();
+      if (c) c.start().catch(err => log(`the companion didn't start: ${err.message}`));
+      updateTray();
+    }
     if (islandSettings.on && isWin) {
       const isl = getIsland();
       const up = isl ? isl.start().catch(err => log(`the island didn't start: ${err.message}`)) : Promise.resolve();
@@ -1150,6 +1210,7 @@ function registerDesktop({
   // The wallpaper stays saved, so it comes back the next time Gel starts.
   let repaintOnQuit = false;
   function beforeQuit() {
+    if (companion) { try { companion.stop(); } catch (_) { /* quitting anyway */ } }
     if (island) { try { island.drop(); } catch (_) { /* quitting anyway */ } }
     if (notes) { try { notes.stop(); } catch (_) { /* quitting anyway */ } }
     if (!live || !live.dropAll) return;
@@ -1206,6 +1267,7 @@ function registerDesktop({
       news: !!(helper && helper.watching && helper.watching()),
       islands: island && island.count ? island.count() : 0,
       islandOn: !!islandSettings.on,
+      companionOn: !!companionSettings.on,
       taskbar: taskbarOn(),
       wallpaper: !!(ls.on && ls.running),
       safe: safeMode,
@@ -1219,6 +1281,9 @@ function registerDesktop({
     if (island && islandSettings.on && !safeMode) {
       try { island.drop(); await island.start(); } catch (err) { log(`Fix it: the island: ${err.message}`); }
     }
+    if (companion && companionSettings.on && !safeMode) {
+      try { companion.stop(); await companion.start(); } catch (err) { log(`Fix it: the companion: ${err.message}`); }
+    }
     return health();
   }
 
@@ -1228,7 +1293,9 @@ function registerDesktop({
     fixIt,
     beforeQuit,
     shutdown,
-    keepsRunning: () => !safeMode && (liveState().on || islandSettings.on),
+    keepsRunning: () => !safeMode && (liveState().on || islandSettings.on || companionSettings.on),
+    companionOn: () => companionSettings.on,
+    companionState: () => (companion ? companion.state() : null),
     safeMode: () => safeMode,
     dataDir,
     liveState,

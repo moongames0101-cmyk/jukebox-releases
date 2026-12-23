@@ -24,6 +24,7 @@
       "main.js",
       "preload.js",
       "preload-island.js",
+      "preload-companion.js",
       "src/**/*",
       "youtube/**/*",
       "roblox/**/*",

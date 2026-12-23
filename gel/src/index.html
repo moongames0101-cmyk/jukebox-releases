@@ -83,6 +83,7 @@
         <button class="tab" role="tab" data-tab="dt-taskbar" data-only="desktop" aria-selected="false">Taskbar</button>
         <button class="tab" role="tab" data-tab="dt-colours" data-only="desktop" aria-selected="false">Colours</button>
         <button class="tab" role="tab" data-tab="dt-island" data-only="desktop" aria-selected="false">Island</button>
+        <button class="tab" role="tab" data-tab="dt-yui" data-only="desktop" aria-selected="false">Yui</button>
         <button class="tab" role="tab" data-tab="dt-setup" data-only="desktop" aria-selected="false">Setup</button>
       </nav>
       <div class="titlebar-right">
@@ -665,6 +666,58 @@
           </div>
         </div>
 
+        <!-- DESKTOP: YUI -->
+        <div class="pane" data-pane="dt-yui" hidden>
+          <h2 class="pane-title">Yui</h2>
+          <p class="pane-lede">She sits on your taskbar and keeps you company. Click her, pat her head, or pick her up and put her somewhere else.</p>
+          <div class="toggles">
+            <label class="switch"><input type="checkbox" id="yuiOn"><span class="switch-track" aria-hidden="true"></span><span>Show Yui on my desktop<small>While she's on, Gel keeps running by the clock and starts with Windows.</small></span></label>
+          </div>
+          <div class="yui-top">
+            <div class="yui-stage" id="yuiStage"><canvas id="yuiPreview" role="img" aria-label="Yui, sitting"></canvas></div>
+            <div class="yui-side">
+              <div class="field">
+                <span class="label">Try something</span>
+                <div class="yui-acts" id="yuiActs">
+                  <button class="btn ghost small" data-yui-act="wave">Wave</button>
+                  <button class="btn ghost small" data-yui-act="wink">Wink</button>
+                  <button class="btn ghost small" data-yui-act="happy">Jump for joy</button>
+                  <button class="btn ghost small" data-yui-act="compliment">Compliment her</button>
+                  <button class="btn ghost small" data-yui-act="stand">Stand up</button>
+                  <button class="btn ghost small" data-yui-act="wings">Stretch her wings</button>
+                  <button class="btn ghost small" data-yui-act="sleep">Nap</button>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div id="yuiBits">
+            <div class="field">
+              <span class="label">Which screen</span>
+              <div class="segmented dt-screens" role="radiogroup" aria-label="Which screen" id="yuiScreens"></div>
+              <p class="help">You can also drag her to another screen.</p>
+            </div>
+            <div class="field">
+              <label class="label" for="yuiSize">Size</label>
+              <input type="range" id="yuiSize" min="160" max="520" step="10">
+            </div>
+            <div class="field">
+              <label class="label" for="yuiSpeed">Animation speed</label>
+              <input type="range" id="yuiSpeed" min="0.5" max="1.75" step="0.05">
+            </div>
+            <div class="toggles">
+              <label class="switch"><input type="checkbox" id="yuiRandom"><span class="switch-track" aria-hidden="true"></span><span>Little surprises<small>Now and then she waves, winks, stretches her wings or stands up by herself.</small></span></label>
+              <label class="switch"><input type="checkbox" id="yuiWalk"><span class="switch-track" aria-hidden="true"></span><span>Let her move around<small>Sometimes she flies to another spot. Off, she stays where you put her.</small></span></label>
+              <label class="switch"><input type="checkbox" id="yuiTalk"><span class="switch-track" aria-hidden="true"></span><span>Let her talk<small>Short speech bubbles. She only says a few set lines, and nothing leaves your PC.</small></span></label>
+              <label class="switch"><input type="checkbox" id="yuiThrough"><span class="switch-track" aria-hidden="true"></span><span>Clicks go through her<small>She's just there to look at. You can't pat her or pick her up while this is on.</small></span></label>
+            </div>
+          </div>
+          <div class="about">
+            <h3 class="section-title">Good to know</h3>
+            <p class="help">Right-click her for a small menu. Clicks beside her always go to whatever is behind her, and she hides by herself during full-screen games and videos.</p>
+            <p class="help">Leave your PC for four minutes and she falls asleep. She waves when you're back.</p>
+          </div>
+        </div>
+
         <div class="pane" data-pane="dt-setup" hidden>
           <h2 class="pane-title">Setup</h2>
           <p class="pane-lede">Gel only changes your own Windows settings: wallpaper, colours and taskbar. Before its first change it saves how things were, so Back to my normal desktop puts everything back.</p>
@@ -1126,6 +1179,7 @@
   <script type="text/gel" src="lib/desktop-themes.js"></script>
   <script type="text/gel" src="lib/desktop-apply.js"></script>
   <script type="text/gel" src="lib/island-skins.js"></script>
+  <script type="text/gel" src="yui-tab.js"></script>
   <script type="text/gel" src="lib/scenes.js"></script>
   <script type="text/gel" src="lib/worlds.js"></script>
   <script type="text/gel" src="desktop.js"></script>

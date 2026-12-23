@@ -1073,3 +1073,41 @@ test("Gel's health: how its parts are doing, the latest problems from its log, a
   assert.deepEqual(islandLog.filter(x => x === 'drop' || x === 'start'), ['drop', 'start'], 'the islands are put up afresh');
   assert.equal(after.islands, 2);
 });
+
+// ---------- Yui ----------
+const yuiFile = () => path.join(userData, 'desktop', 'companion.json');
+function fakeCompanion(log) {
+  const her = { id: 'her' };
+  return { her, start: async () => { log.push('start'); }, stop: () => { log.push('stop'); }, refresh: () => { log.push('refresh'); }, act: a => { log.push(['act', a]); }, owns: s => s === her, over: (on, s) => log.push(['over', on, s === her]), grab: on => log.push(['grab', on]), fly: () => log.push('fly'), pong: () => log.push('pong'), state: () => null };
+}
+
+test('Yui is off until you turn her on; then she starts with Windows and keeps Gel running', async () => {
+  const log = []; register({ companion: fakeCompanion(log) });
+  assert.equal((await call('companion:settings', { action: 'get' })).settings.on, false);
+  desktop.start(); assert.deepEqual(log, []); assert.equal(desktop.keepsRunning(), false);
+  const r = await call('companion:settings', { action: 'set', patch: { on: true, size: 260 } });
+  assert.equal(r.ok, true); assert.ok(log.includes('start')); assert.equal(startup, true); assert.equal(desktop.keepsRunning(), true); assert.equal(desktop.companionOn(), true);
+  assert.equal(JSON.parse(fs.readFileSync(yuiFile(), 'utf8')).size, 260);
+  await call('desktop:startup', false); assert.equal(startup, true, 'the wallpaper not starting with Windows leaves her alone');
+  await call('companion:settings', { action: 'set', patch: { size: 300 } }); assert.ok(log.includes('refresh'));
+  await call('companion:settings', { action: 'set', patch: { on: false } });
+  assert.equal(log[log.length - 1], 'stop'); assert.equal(startup, false); assert.equal(desktop.keepsRunning(), false);
+});
+
+test('Yui comes back when Gel starts, except in safe mode, and goes when Gel quits', () => {
+  write(yuiFile(), JSON.stringify({ on: true }));
+  let log = []; register({ companion: fakeCompanion(log) }); desktop.start(); assert.deepEqual(log, ['start']);
+  desktop.beforeQuit(); assert.deepEqual(log, ['start', 'stop']);
+  log = []; register({ companion: fakeCompanion(log) }); desktop.start({ safe: true }); assert.deepEqual(log, []); assert.equal(desktop.keepsRunning(), false);
+});
+
+test("Yui's window can only ask for a few things, and her menu only works from her own window", async () => {
+  const log = [], tabs = [], c = fakeCompanion(log); register({ companion: c, openTab: t => tabs.push(t) });
+  await call('companion:settings', { action: 'set', patch: { on: true } });
+  await call('companion:settings', { action: 'act', act: 'wave' }); await call('companion:settings', { action: 'act', act: 'format-disk' });
+  assert.deepEqual(log.filter(x => x[0] === 'act'), [['act', 'wave']]);
+  handlers['companion:menu']({ sender: {} }, 'hide'); assert.equal(desktop.companionOn(), true, 'some other window');
+  handlers['companion:menu']({ sender: c.her }, 'settings'); assert.deepEqual(tabs, ['dt-yui']);
+  handlers['companion:over']({ sender: c.her }, 'yes'); assert.deepEqual(log[log.length - 1], ['over', false, true]);
+  handlers['companion:menu']({ sender: c.her }, 'hide'); assert.equal(desktop.companionOn(), false);
+});

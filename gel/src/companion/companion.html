@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:">
+  <title>Gel companion</title>
+  <link rel="stylesheet" href="companion.css">
+</head>
+<body>
+  <canvas id="yui" aria-label="Yui, Gel's desktop companion"></canvas>
+  <div id="bubble" class="bubble" role="status" hidden></div>
+  <div id="menu" class="menu" role="menu" aria-label="Yui" hidden>
+    <button role="menuitem" data-act="compliment">Give her a compliment</button>
+    <button role="menuitem" data-act="wave">Wave</button>
+    <button role="menuitem" data-act="stand">Stand up</button>
+    <button role="menuitem" data-act="fly">Fly somewhere</button>
+    <button role="menuitem" data-act="sleep" id="mSleep">Take a nap</button>
+    <button role="menuitem" data-set="settings">Yui's settings</button>
+    <button role="menuitem" data-set="hide">Hide her</button>
+  </div>
+  <script src="frames.js"></script>
+  <script src="actor.js"></script>
+  <script src="player.js"></script>
+  <script src="companion.js"></script>
+</body>
+</html>

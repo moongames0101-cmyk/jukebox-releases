@@ -406,6 +406,8 @@ const desktop = registerDesktop({
   // Window previews in the island's dock
   desktopCapturer,
   preloadIsland: path.join(__dirname, 'preload-island.js'),
+  preloadCompanion: path.join(__dirname, 'preload-companion.js'),
+  openTab: tab => showMainWindow(tab),
   openMain: () => showMainWindow(),
   quit: () => app.quit(),
   onRestartUpdate: () => installUpdate(),
@@ -624,8 +626,12 @@ function createWindow() {
   win.loadFile(path.join(__dirname, 'src', 'index.html'));
 }
 
-function showMainWindow() {
-  if (!win || win.isDestroyed()) { createWindow(); return; }
+// tab: opens on that tab (Yui's menu goes to hers)
+let tabWanted = null;
+ipcMain.handle('gel:tab-wanted', () => { const t = tabWanted; tabWanted = null; return t; });
+function showMainWindow(tab = null) {
+  if (!win || win.isDestroyed()) { tabWanted = tab; createWindow(); return; }
+  if (tab) win.webContents.send('desktop:event', { type: 'show-tab', tab });
   if (win.isMinimized()) win.restore();
   win.show();
   win.focus();
@@ -652,8 +658,9 @@ app.whenReady().then(() => {
   const liveOn = desktop.start({ safe: startedAs.safe });
   // Safe mode shows Gel's window, so you know why the island and the wallpaper are off; so does a
   // Gel the watchdog started again when there's nothing else of Gel's to show
-  const showWindow = !BACKGROUND || startedAs.safe || (startedAs.recovered && !liveOn && !desktop.islandOn());
-  if (BACKGROUND && !showWindow && !liveOn && !desktop.islandOn()) { app.quit(); return; }
+  const somethingOn = liveOn || desktop.islandOn() || desktop.companionOn();
+  const showWindow = !BACKGROUND || startedAs.safe || (startedAs.recovered && !somethingOn);
+  if (BACKGROUND && !showWindow && !somethingOn) { app.quit(); return; }
   if (guardian && WATCHDOG_WANTED) guardian.startWatching();
   if (!startedAs.safe) syncIslandShortcut(desktop.islandSettings());
   if (showWindow) createWindow();
@@ -757,7 +764,7 @@ if (process.env.GEL_METRICS_OUT) {
   }, 10000).unref();
 }
 
-// Closing Gel's window keeps it running only while the animated wallpaper or the island is on (see the jelly by the clock).
+// Closing Gel's window keeps it running only while the animated wallpaper, the island or Yui is on (see the jelly by the clock).
 app.on('window-all-closed', () => { if (!IS_MAC && !SELFTEST && !desktop.keepsRunning()) app.quit(); });
 
 // Quitting ("Quit Gel", "Restart and update"):
