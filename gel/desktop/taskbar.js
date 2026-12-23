@@ -6,6 +6,7 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const { ownIcon } = require('./app-icons');
 
 const GUARD_FILE = 'taskbar-guard.ps1';
 const GUARD_TOKEN = 'taskbar-guard.on';
@@ -443,6 +444,8 @@ function createTaskbar({
 
   async function iconFor(item) {
     const tries = [];
+    const own = ownIcon(item.aumid, item.exe, item.pin && item.pin.target, item.pin && item.pin.path);
+    if (own) tries.push(['picture', own.file]);
     if (item.aumid) tries.push(['logo', item.aumid]);
     if (item.pin && item.pin.kind === 'lnk') {
       // An icon library (.dll) would give the library's own icon, so only .ico and programs

@@ -264,6 +264,35 @@ test('switching on and off quickly ends the way it was last asked', async () => 
   assert.equal(fs.existsSync(path.join(s.dir, GUARD_TOKEN)), false, 'and the watcher stands down');
 });
 
+test("Vyro has Gel's own picture of its icon: pinned, just open, and when it wants attention", async () => {
+  const { ownIcon } = require('../desktop/app-icons');
+  const EXE = 'C:\\Users\\moong\\AppData\\Local\\Programs\\VYRO\\VYRO.exe';
+  const isOwn = f => /[\\/]desktop[\\/]icons[\\/]vyro\.png$/.test(f);
+  // Pinned (its shortcut)
+  const s = setup({ raw: { dir: DIR, lnks: ['VYRO.lnk'], favorites: null, apps: [] }, link: () => ({ target: EXE, args: '', icon: EXE }) });
+  const [pinned] = await s.tb.dock();
+  assert.equal(pinned.name, 'VYRO');
+  assert.equal(pinned.icon, 'data:image/png;base64,BBB');
+  assert.equal(s.iconAsks.length, 0, "Windows' icon for it isn't used");
+  assert.ok(s.imageAsks.length === 1 && isOwn(s.imageAsks[0]));
+  // Open and flashing, not pinned
+  const o = setup({ raw: { dir: DIR, lnks: [], favorites: null, apps: [] }, windows: `77\tVYRO\t${EXE}\tapp.vyro.desktop\t0\t0\t1` });
+  const open = (await o.tb.dock()).find(i => /vyro/i.test(i.name));
+  assert.equal(open.icon, 'data:image/png;base64,BBB');
+  const [wants] = await o.tb.attention();
+  assert.equal(wants.icon, 'data:image/png;base64,BBB');
+  assert.ok(o.imageAsks.every(isOwn));
+  // Only Vyro itself
+  assert.equal(ownIcon('app.vyro.desktop').name, 'VYRO');
+  assert.equal(ownIcon('', EXE).name, 'VYRO');
+  for (const other of ['', null, undefined, 'com.squirrel.Discord.Discord', 'C:\\Games\\notvyro.exe', 'C:\\VYRO\\Uninstall VYRO.exe', 'app.vyro.desktop.evil']) assert.equal(ownIcon(other), null, String(other));
+  // The picture is there, and see-through at its corners
+  const png = fs.readFileSync(ownIcon('app.vyro.desktop').file);
+  assert.equal(png.toString('latin1', 1, 4), 'PNG');
+  assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20), png[25]], [128, 128, 6]);
+  assert.ok(png.length < 60000, `${png.length} bytes`);
+});
+
 test("a shortcut's icon comes from its own icon file or program, not from a library of icons", async () => {
   const s = setup({
     raw: { dir: DIR, lnks: ['Windows PowerShell 5.1.lnk', 'Discord.lnk'], favorites: null, apps: APPS },

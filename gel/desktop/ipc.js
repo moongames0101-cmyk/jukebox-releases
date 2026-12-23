@@ -14,6 +14,7 @@ const { createLogFile } = require('./log-file');
 const { createLive } = require('./live');
 const { createIsland } = require('./island');
 const { createTaskbar } = require('./taskbar');
+const { ownIcon } = require('./app-icons');
 const { createNotes: createNotesDefault, fallbackName } = require('./notes');
 const reply = require('./reply');
 const { loadIsland, saveIsland } = require('./island-settings');
@@ -285,7 +286,7 @@ function registerDesktop({
     } catch (_) { names = names || new Map(); }
     return names;
   }
-  async function nameFor(app) { return (await appNames()).get(String(app).toLowerCase()) || fallbackName(app); }
+  async function nameFor(app) { return (await appNames()).get(String(app).toLowerCase()) || (ownIcon(app) || {}).name || fallbackName(app); }
   function picture(file, size = 64) {
     try {
       if (!nativeImage || !file || !/\.(png|jpe?g|gif|bmp|ico)$/i.test(file) || !fs.existsSync(file)) return '';
@@ -302,13 +303,18 @@ function registerDesktop({
     logos.set(app, url);
     return url;
   }
+  // Gel's own picture for the app first, then the one the message brought, then the app's logo
+  async function iconFor(n) {
+    const own = ownIcon(n.app);
+    return (own && picture(own.file, 128)) || picture(n.image) || await logoFor(n.app) || '';
+  }
   function remember(n) {
     noteMap.set(n.id, n);
     while (noteMap.size > 60) noteMap.delete(noteMap.keys().next().value);
   }
   async function forPage(n) {
     remember(n);
-    return { id: n.id, name: await nameFor(n.app), title: n.title, body: n.body, at: n.at, icon: picture(n.image) || await logoFor(n.app) || '', canReply: !!reply.planFor(n) };
+    return { id: n.id, name: await nameFor(n.app), title: n.title, body: n.body, at: n.at, icon: await iconFor(n), canReply: !!reply.planFor(n) };
   }
   function getNotes() {
     if (!notes && isWin) {

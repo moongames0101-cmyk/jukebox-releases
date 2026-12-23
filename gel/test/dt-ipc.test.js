@@ -753,6 +753,26 @@ test('a new notification goes to the island with its app name', async () => {
   assert.equal('app' in told[0], false, "the page never gets the app's id");
 });
 
+test("Vyro's messages show Vyro's icon and name everywhere, whatever picture came with them", async () => {
+  notesLog = [];
+  const VYRO = 'app.vyro.desktop';
+  const theirs = path.join(root, 'from-the-message.png');
+  write(theirs, PNG);
+  const n = makeNotes([Object.assign(nrow(5, VYRO, 'Sam'), { image: theirs }), nrow(4, VYRO, 'Alex'), Object.assign(nrow(3, DISCORD, 'Kai'), { image: theirs })]);
+  const asked = [];
+  const nativeImage = { createFromPath: f => { asked.push(f); return { isEmpty: () => false, resize() { return this; }, toDataURL: () => `data:image/png;base64,${path.basename(f) === 'vyro.png' ? 'VYRO' : 'OTHER'}` }; } };
+  register({ createNotes: n.factory, nativeImage });
+  await call('island:settings', { action: 'set', patch: { on: true } });
+  islandLog = [];
+  await n.opts.onNew(Object.assign(nrow(9, VYRO, 'Sam'), { image: theirs }));
+  const popped = islandLog.filter(x => x[0] === 'tell').map(x => x[1].note)[0];
+  assert.equal(popped.icon, 'data:image/png;base64,VYRO');
+  assert.equal(popped.name, 'VYRO', "not 'desktop', the end of its id");
+  const list = await call('island:notes', { action: 'list' });
+  assert.deepEqual(list.items.map(i => [i.name, i.icon]), [['VYRO', 'data:image/png;base64,VYRO'], ['VYRO', 'data:image/png;base64,VYRO'], ['Discord', 'data:image/png;base64,OTHER']], "other apps keep their messages' pictures");
+  assert.deepEqual((await call('island:notes', { action: 'apps' })).apps.map(a => a.name), ['VYRO', 'Discord']);
+});
+
 test("the island's list of notifications, opening one, and switching an app off", async () => {
   notesLog = [];
   const n = makeNotes([nrow(3, DISCORD, 'Sam'), nrow(2, 'Other!App', 'Hi')]);
