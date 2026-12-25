@@ -584,3 +584,12 @@ test('now and then Windows is told again who gets the clicks, in case it lost tr
   const f = fakes({ answers: { covered: { full: false } } }); const { isl } = island(f); await isl.start(); const w = f.made[0];
   w.ignore = [false]; await f.run(2000); assert.equal(w.ignore[0], true); isl.stop();
 });
+
+// Electron loses every click on a window that is both unfocusable and never throttled once it has
+// been hidden and shown again (electron/electron#56379), and Gel hides these two for full-screen games
+test('the island and Yui are never both unfocusable and unthrottled: Electron would lose their clicks', async () => {
+  const f = fakes(); const { isl } = island(f); await isl.start(); const o = f.made[0].opts || f.made[0].options;
+  assert.equal(o.focusable, false); assert.notEqual(o.webPreferences.backgroundThrottling, false); isl.stop();
+  const text = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'desktop', 'companion.js'), 'utf8');
+  assert.match(text, /focusable: false/); assert.doesNotMatch(text, /backgroundThrottling: false/);
+});

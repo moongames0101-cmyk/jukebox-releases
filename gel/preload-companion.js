@@ -8,9 +8,10 @@ const listen = channel => cb => { ipcRenderer.on(channel, (_e, msg) => cb(msg));
 // well while nothing it draws reaches the screen (see desktop/pulse.js).
 ipcRenderer.on('companion:ping', () => {
   ipcRenderer.send('companion:pong');
+  if (document.visibilityState !== 'visible') return; // nothing has to be drawn while the screens are off
   let drew = false;
   const ask = requestAnimationFrame(() => { drew = true; });
-  setTimeout(() => { cancelAnimationFrame(ask); ipcRenderer.send('companion:drew', drew); }, 2500);
+  setTimeout(() => { cancelAnimationFrame(ask); if (document.visibilityState === 'visible') ipcRenderer.send('companion:drew', drew); }, 2500);
 });
 
 contextBridge.exposeInMainWorld('companionApi', {

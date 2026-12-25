@@ -70,7 +70,9 @@ function createIsland({ BrowserWindow, screen, helper, appDir, preload, getSetti
       frame: false, transparent: true, resizable: false, movable: false, minimizable: false, maximizable: false,
       fullscreenable: false, focusable: false, skipTaskbar: true, type: 'toolbar', alwaysOnTop: true, hasShadow: false, show: false,
       backgroundColor: '#00000000', title: 'Gel island',
-      webPreferences: { preload, contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false },
+      // Throttling is left on: without it, on a window that takes no focus, Electron loses every click
+      // once it has been hidden and shown again or the screens have slept (electron/electron#56379)
+      webPreferences: { preload, contextIsolation: true, sandbox: true, nodeIntegration: false },
     }));
     p.win = w;
     w.on('closed', () => { if (panes.get(p.displayId) === p && p.win === w) panes.delete(p.displayId); });

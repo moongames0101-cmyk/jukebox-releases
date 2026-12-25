@@ -129,7 +129,9 @@ function createCompanion({ BrowserWindow, screen, helper, appDir, preload, getSe
       frame: false, transparent: true, resizable: false, movable: false, minimizable: false, maximizable: false,
       fullscreenable: false, focusable: false, skipTaskbar: true, type: 'toolbar', alwaysOnTop: true, hasShadow: false, show: false,
       backgroundColor: '#00000000', title: 'Gel companion',
-      webPreferences: { preload, contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false },
+      // Throttling is left on: without it, on a window that takes no focus, Electron loses every click
+      // once it has been hidden and shown again or the screens have slept (electron/electron#56379)
+      webPreferences: { preload, contextIsolation: true, sandbox: true, nodeIntegration: false },
     });
     win = w; ready = false; inside = false; hidden = false; doing = 'sit'; mouse = null; pressedAt = 0;
     w.on('closed', () => { if (win === w) { win = null; ready = false; } });

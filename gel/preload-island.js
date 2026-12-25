@@ -13,9 +13,10 @@ const listen = channel => cb => {
 // well while nothing it draws reaches the screen (see desktop/pulse.js).
 ipcRenderer.on('island:ping', () => {
   ipcRenderer.send('island:pong');
+  if (document.visibilityState !== 'visible') return; // nothing has to be drawn while the screens are off
   let drew = false;
   const ask = requestAnimationFrame(() => { drew = true; });
-  setTimeout(() => { cancelAnimationFrame(ask); ipcRenderer.send('island:drew', drew); }, 2500);
+  setTimeout(() => { cancelAnimationFrame(ask); if (document.visibilityState === 'visible') ipcRenderer.send('island:drew', drew); }, 2500);
 });
 
 contextBridge.exposeInMainWorld('islandApi', {
