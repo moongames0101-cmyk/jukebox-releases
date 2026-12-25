@@ -22,8 +22,13 @@ const HOVER_MS = 60;
 const PING_MS = 10000;
 const STUCK_MS = 25000;
 const UNRESPONSIVE_MS = 5000;
+// A page that hasn't finished opening after 20 seconds is given up on and opened again
+const OPEN_MS = 20000;
+const RETRY_MS = 3000;
+// The longest a button held down on the island keeps it clickable (dragging an app along the dock)
+const PRESS_MS = 20000;
 
-function createIsland({ BrowserWindow, screen, helper, appDir, preload, getSettings, log = () => {}, onHover = () => {}, setTimer = setTimeout, clearTimer = clearTimeout, now = Date.now }) {
+function createIsland({ BrowserWindow, screen, helper, appDir, preload, getSettings, log = () => {}, onHover = () => {}, onDrew = () => {}, setTimer = setTimeout, clearTimer = clearTimeout, now = Date.now }) {
   // One pane per screen it's on: { win, displayId, hidden, hitRect, inside }. The main one is on
   // the screen chosen in the Island tab: pop-ups and notifications show there.
   const panes = new Map();
@@ -33,7 +38,7 @@ function createIsland({ BrowserWindow, screen, helper, appDir, preload, getSetti
   let known = '';
   let noVolume = false;
   let anyInside = false;
-  const timers = { media: null, volume: null, covered: null, display: null, hover: null, ping: null, soon: null };
+  const timers = { media: null, volume: null, covered: null, display: null, hover: null, ping: null, soon: null, retry: null };
 
   const alive = p => !!(p && p.win && !(p.win.isDestroyed && p.win.isDestroyed()));
   const live = () => [...panes.values()].filter(p => alive(p) && p.ready);
@@ -59,7 +64,7 @@ function createIsland({ BrowserWindow, screen, helper, appDir, preload, getSetti
 
   // ---------- The windows ----------
   async function openPane(d) {
-    const p = { win: null, displayId: String(d.id), hidden: false, hitRect: null, inside: false, ready: false, lastPong: now(), stuck: null };
+    const p = { win: null, displayId: String(d.id), hidden: false, hitRect: null, inside: false, pressedAt: 0, ready: false, lastPong: now(), stuck: null };
     panes.set(p.displayId, p);
     const w = new BrowserWindow(Object.assign(boundsFor(d), {
       frame: false, transparent: true, resizable: false, movable: false, minimizable: false, maximizable: false,
@@ -82,7 +87,16 @@ function createIsland({ BrowserWindow, screen, helper, appDir, preload, getSetti
         setTimer(() => { if (running && getSettings().on) sync(); }, 2000);
       });
     }
-    await w.loadFile(path.join(appDir, 'src', 'island', 'island.html'));
+    let slow = null;
+    try {
+      await Promise.race([w.loadFile(path.join(appDir, 'src', 'island', 'island.html')), new Promise((_r, no) => { slow = setTimer(() => no(new Error('its page took too long to open')), OPEN_MS); })]);
+    } catch (err) {
+      if (p.win !== w) return; // closed or replaced meanwhile
+      log(`the island didn't open (${err.message}); trying again`);
+      closePane(p);
+      again();
+      return;
+    } finally { if (slow) clearTimer(slow); }
     if (!running || p.win !== w || !alive(p)) return;
     w.setAlwaysOnTop(true, 'screen-saver');
     w.setIgnoreMouseEvents(true);
@@ -102,6 +116,11 @@ function createIsland({ BrowserWindow, screen, helper, appDir, preload, getSetti
     p.win = null;
     if (p.inside) { p.inside = false; hoverChanged(); }
     if (w && !(w.isDestroyed && w.isDestroyed())) { try { w.destroy(); } catch (_) { /* gone */ } }
+  }
+  // An island is missing: another go in a few seconds
+  function again() {
+    if (timers.retry) return;
+    timers.retry = setTimer(() => { timers.retry = null; if (running) return sync().catch(err => log(`island: ${err.message}`)); }, RETRY_MS);
   }
   // Make the windows match the screens: move or close the ones not wanted, open the missing ones
   async function sync() {
@@ -220,6 +239,8 @@ function createIsland({ BrowserWindow, screen, helper, appDir, preload, getSetti
       } else if (!hide) {
         if (p.hidden) { p.hidden = false; p.win.showInactive(); log(`island on screen ${p.displayId} back`); }
         p.win.setAlwaysOnTop(true, 'screen-saver');
+        // Said again in case Windows lost track of it: clicks land here only while the pointer is on it
+        p.win.setIgnoreMouseEvents(!p.inside);
       }
     }
     clear('covered');
@@ -276,12 +297,24 @@ function createIsland({ BrowserWindow, screen, helper, appDir, preload, getSetti
       const x = pt.x - b.x;
       const y = pt.y - b.y;
       const r = p.hitRect;
-      setInside(p, x >= r.x && y >= r.y && x < r.x + r.width && y < r.y + r.height);
+      const on = x >= r.x && y >= r.y && x < r.x + r.width && y < r.y + r.height;
+      // While a button is held down on it, it stays clickable, or it would never hear it come up
+      if (!on && p.pressedAt && now() - p.pressedAt < PRESS_MS) continue;
+      if (!on) p.pressedAt = 0;
+      setInside(p, on);
     }
     timers.hover = setTimer(pollHover, HOVER_MS);
   }
   // A page says where its pill is (and a little around it), in its window
   function hit(rect, sender) { const p = paneOf(sender); if (p) p.hitRect = rect; }
+
+  // A page says a mouse button went down on it, or came up
+  function press(on, sender) { const p = paneOf(sender); if (p) p.pressedAt = on ? now() : 0; }
+  // A page says whether it got a new picture just now (see pulse.js); one that's hidden doesn't count
+  function drew(ok, sender) {
+    const p = sender ? [...panes.values()].find(x => alive(x) && x.win.webContents === sender) : null;
+    if (p && p.ready && !p.hidden) onDrew(ok);
+  }
 
   // ---------- Screens being added, removed or rearranged ----------
   function onDisplays() {
@@ -297,14 +330,14 @@ function createIsland({ BrowserWindow, screen, helper, appDir, preload, getSetti
       known = '';
       noVolume = false;
       anyInside = false;
-      await sync();
-      if (!running) return;
       for (const ev of SCREEN_EVENTS) screen.on(ev, onDisplays);
       timers.media = setTimer(pollMedia, MEDIA_MS);
       timers.covered = setTimer(pollCovered, COVERED_MS);
       timers.hover = setTimer(pollHover, HOVER_MS);
       timers.ping = setTimer(pingAll, PING_MS);
       startVolume();
+      // (everything above runs whether or not a page opens, so a slow or failed one never leaves the others dead)
+      try { await sync(); } catch (err) { log(`island: ${err.message}`); again(); }
     })().finally(() => { starting = null; });
     return starting;
   }
@@ -357,12 +390,14 @@ function createIsland({ BrowserWindow, screen, helper, appDir, preload, getSetti
     if (!alive(p)) return false;
     try {
       p.win.setFocusable(!!on);
-      if (on) { p.win.setIgnoreMouseEvents(false); p.win.focus(); p.win.webContents.focus(); }
+      if (on) { p.win.focus(); p.win.webContents.focus(); }
+      // It has the keyboard now (or not any more); the mouse is still up to where the pointer is
+      p.win.setIgnoreMouseEvents(!p.inside);
     } catch (_) { return false; }
     return true;
   }
 
-  return { start, stop, drop, refresh, hit, popup, tell, state, typing, screenOf, pong, count: () => live().length };
+  return { start, stop, drop, refresh, hit, press, drew, popup, tell, state, typing, screenOf, pong, count: () => live().length };
 }
 
 module.exports = { createIsland, ISLAND_W, ISLAND_H, ISLAND_TASKBAR_W, ISLAND_TASKBAR_H };

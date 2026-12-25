@@ -212,3 +212,18 @@ test("after going back, the version before starts normally (the trouble was the 
   assert.equal(old.safe, false);
   assert.equal(old.goBack, null);
 });
+
+// Everything Gel starts that stays running lets go of Gel's own lines first, or Gel's windows can
+// stand still for good when its graphics process ends (see GelPipes in helper.ps1)
+test("the watchers that outlive Gel let go of Gel's own lines, exactly as its helpers do", () => {
+  const { GUARD_SCRIPT } = require('../desktop/taskbar');
+  const helper = fs.readFileSync(path.join(__dirname, '..', 'desktop', 'helper.ps1'), 'utf8').replace(/\r\n/g, '\n');
+  const body = s => { const m = /public static int LetGo\(\) \{\n([\s\S]*?)\n  \}\n/.exec(s); assert.ok(m, 'LetGo is there'); return m[1].replace(/\s*\/\/.*$/gm, ''); };
+  const calls = helper.indexOf('[GelPipes]::LetGo()'), ready = helper.indexOf('"ready":true');
+  assert.ok(calls > 0 && calls < ready, 'before it says it is ready');
+  for (const [name, s, before] of [['watchdog', G.WATCHDOG_SCRIPT, '$gel = Get-Process'], ['taskbar watcher', GUARD_SCRIPT, "Note 'ready'"]]) {
+    assert.equal(body(s), body(helper), name);
+    const at = s.indexOf('[GelGuard]::LetGo()');
+    assert.ok(at > s.indexOf('Add-Type') && at < s.indexOf(before), `${name}: before it settles down to watch`);
+  }
+});

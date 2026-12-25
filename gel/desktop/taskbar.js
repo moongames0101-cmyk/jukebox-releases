@@ -29,6 +29,22 @@ public static class GelGuard {
   [DllImport("shell32.dll")] static extern IntPtr SHAppBarMessage(uint msg, ref APPBARDATA d);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
   [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
+  [DllImport("kernel32.dll")] static extern bool GetHandleInformation(IntPtr h, out uint flags);
+  [DllImport("kernel32.dll")] static extern uint GetFileType(IntPtr h);
+  [DllImport("kernel32.dll")] static extern IntPtr GetStdHandle(int n);
+  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+  // The same as GelPipes in helper.ps1 (see there): lines of Gel's own that came along by accident
+  public static int LetGo() {
+    IntPtr a = GetStdHandle(-10), b = GetStdHandle(-11), c = GetStdHandle(-12);
+    int n = 0;
+    for (int v = 4; v < 0x8000; v += 4) {
+      IntPtr h = new IntPtr(v);
+      uint flags;
+      if (h == a || h == b || h == c || !GetHandleInformation(h, out flags) || (flags & 1) == 0 || GetFileType(h) != 3) continue;
+      if (CloseHandle(h)) n++;
+    }
+    return n;
+  }
   public static void Restore(int autoHide) {
     var d = new APPBARDATA();
     d.cbSize = Marshal.SizeOf(typeof(APPBARDATA));
@@ -42,6 +58,8 @@ public static class GelGuard {
   }
 }
 '@
+$letGo = [GelGuard]::LetGo()
+if ($letGo) { Note ('let go of {0} of the lines of Gel' -f $letGo) }
 } catch { Note ('could not get ready: ' + $_.Exception.Message) }`;
 
 // Runs on its own after Gel starts it: waits for Gel to end, then shows the taskbar and puts

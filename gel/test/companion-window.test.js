@@ -11,14 +11,14 @@ const { VIEW } = require('../src/companion/frames.js');
 const MAIN = { id: 1, bounds: { x: 0, y: 0, width: 1920, height: 1080 }, workArea: { x: 0, y: 0, width: 1920, height: 1032 } };
 const SECOND = { id: 2, bounds: { x: 1920, y: 0, width: 1366, height: 768 }, workArea: { x: 1920, y: 0, width: 1366, height: 728 } };
 
-function setup(settings = {}, { answers = {}, random = () => 0.1 } = {}) {
+function setup(settings = {}, { answers = {}, random = () => 0.1, load = () => Promise.resolve() } = {}) {
   const made = [], timers = [], saved = [], world = { t: 1000, idle: 0, cursor: { x: 5, y: 5 }, answers };
   class FakeWin extends EventEmitter {
     constructor(opts) {
       super(); this.opts = opts; this.bounds = { x: opts.x, y: opts.y, width: opts.width, height: opts.height }; this.visible = false; this.destroyed = false; this.sent = []; this.ignore = null; this.moves = 0;
       this.webContents = Object.assign(new EventEmitter(), { send: (ch, data) => this.sent.push([ch, data]) }); made.push(this);
     }
-    loadFile(f) { this.file = f; return Promise.resolve(); }
+    loadFile(f) { this.file = f; return load(made.length); }
     setAlwaysOnTop(on, level) { this.top = [on, level]; }
     setIgnoreMouseEvents(v) { this.ignore = v; }
     showInactive() { this.visible = true; }
@@ -149,4 +149,49 @@ test('settings: off at first, and nonsense is put right', () => {
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'gel-yui-')), 'a', 'companion.json');
   saveCompanion(file, { on: true, size: 200 }); saveCompanion(file, { talk: false });
   assert.deepEqual(loadCompanion(file), Object.assign({}, COMPANION_DEFAULTS, { on: true, size: 200, talk: false }));
+});
+
+// ---------- Clicks that must never be lost ----------
+const onto = async x => { const w = x.made[x.made.length - 1]; x.world.cursor = { x: w.bounds.x + 60, y: w.bounds.y + 200 }; await x.run(HOVER_MS); x.c.over(true, w.webContents); return w; };
+
+test('while the button is down on her she stays clickable, even if the mouse jumps off her', async () => {
+  const x = setup(); await x.c.start(); const w = await onto(x); assert.equal(w.ignore, false);
+  x.c.press(true, w.webContents); x.world.cursor = { x: 5, y: 5 }; await x.run(HOVER_MS); assert.equal(w.ignore, false);
+  x.c.press(false, w.webContents); await x.run(HOVER_MS); assert.equal(w.ignore, true);
+});
+
+test('a button that never seems to come up does not leave her window in the way', async () => {
+  const x = setup(); await x.c.start(); const w = await onto(x);
+  x.c.press(true, w.webContents); x.world.cursor = { x: 5, y: 5 }; x.world.t += 30000; await x.run(HOVER_MS); assert.equal(w.ignore, true);
+});
+
+test('back from a full-screen game with the mouse still on her, she can be clicked', async () => {
+  const full = { full: true, whole: true, zoomed: false, screen: { left: 0, top: 0, right: 1920, bottom: 1080 } };
+  const x = setup({}, { answers: { covered: {} } }); await x.c.start(); const w = await onto(x);
+  x.world.answers.covered = full; await x.run(COVERED_MS); assert.equal(w.ignore, true);
+  x.world.answers.covered = {}; await x.run(COVERED_MS); w.sent.length = 0; await x.run(HOVER_MS);
+  assert.ok(w.sent.some(e => e[0] === 'companion:mouse' && e[1] && e[1].over), 'her page hears about the mouse again, though it has not moved');
+});
+
+test('now and then Windows is told again whether she takes clicks', async () => {
+  const x = setup({}, { answers: { covered: {} } }); await x.c.start(); const w = x.made[0];
+  w.ignore = false; await x.run(COVERED_MS); assert.equal(w.ignore, true);
+});
+
+test('a page that fails to open is tried again', async () => {
+  const x = setup({}, { load: n => (n === 1 ? Promise.reject(new Error('ERR_FAILED')) : Promise.resolve()) }); await x.c.start();
+  assert.ok(x.made[0].destroyed); await x.run(2000); assert.equal(x.c.count(), 1); assert.ok(x.made[1].visible);
+  // and one that never finishes opening
+  const y = setup({}, { load: n => (n === 1 ? new Promise(() => {}) : Promise.resolve()) }); const up = y.c.start();
+  await y.run(20000); await up; await y.run(2000); assert.ok(y.made[0].destroyed); assert.equal(y.c.count(), 1);
+});
+
+test('carried and never let go of (the page never says so): she is put down once the button is up', async () => {
+  const x = setup(); await x.c.start(); const w = x.made[0];
+  x.c.grab(true, w.webContents); await x.run(TICK_MS, 3); assert.equal(x.c.state().doing, 'held');
+  x.made[0].webContents.emit('render-process-gone'); await x.run(2000); assert.equal(x.c.state().doing, 'sit'); assert.ok(x.made[1].visible);
+});
+
+test('graphics starting afresh: she is told to draw everything again', async () => {
+  const x = setup(); await x.c.start(); x.c.redraw(); assert.equal(x.tells().pop().redraw, true);
 });

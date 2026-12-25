@@ -81,7 +81,7 @@ function createHelper({
     if (!line) return;
     let msg;
     try { msg = JSON.parse(line); } catch (_) { log(`${label} said: ${line.slice(0, 200)}`); return; }
-    if (msg.ready) return;
+    if (msg.ready) { if (msg.letgo) log(`${label} let go of ${msg.letgo} of Gel's own lines`); return; }
     if (msg.event) {
       for (const fn of listeners.get(msg.event) || []) { try { fn(msg.data); } catch (err) { log(`${label}: ${err.message}`); } }
       return;

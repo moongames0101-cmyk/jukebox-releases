@@ -59,7 +59,12 @@
     function next() {
       if (!running) return;
       const fps = swing || swingTo ? 60 : actor.fps;
-      if (fps >= 60) raf = requestAnimationFrame(t => frame(t)); else timer = setTimeout(() => frame(performance.now()), 1000 / fps);
+      if (fps >= 60) {
+        // Normally with the screen's own pictures. If those stop coming she still carries on by the
+        // clock, so what she's doing (and what a click started) never stands still halfway.
+        raf = requestAnimationFrame(t => { clearTimeout(timer); frame(t); });
+        timer = setTimeout(() => { cancelAnimationFrame(raf); frame(performance.now()); }, 300);
+      } else timer = setTimeout(() => frame(performance.now()), 1000 / fps);
     }
     function frame(t) {
       if (!running) return;
@@ -67,6 +72,8 @@
       if (dt > 0.0145 || dt < 0) { last = t; look(Math.max(0, dt)); }
       next();
     }
+    // Windows started its graphics afresh and took the canvas with it: everything is drawn again
+    canvas.addEventListener('contextrestored', () => size(scale, dpr));
     size(scale, dpr);
     return {
       size, look, draw,
