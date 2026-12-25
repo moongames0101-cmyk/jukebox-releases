@@ -227,11 +227,12 @@ async function round(label, wallpaper, detach) {
 
     // The mouse resting on her while a full-screen window comes and goes
     const f = await face(); await glide(f); await sleep(500);
-    const full = spawn('powershell.exe', ['-NoProfile', '-STA', '-Command', "Add-Type -AssemblyName System.Windows.Forms; $f = New-Object Windows.Forms.Form; $f.FormBorderStyle = 'None'; $f.Bounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $f.TopMost = $false; $t = New-Object Windows.Forms.Timer; $t.Interval = 16000; $t.Add_Tick({ $f.Close() }); $t.Start(); $f.Add_Shown({ $f.Activate() }); [void]$f.ShowDialog()"], { stdio: 'ignore' });
+    const full = spawn('powershell.exe', ['-NoProfile', '-STA', '-Command', "Add-Type -AssemblyName System.Windows.Forms; $f = New-Object Windows.Forms.Form; $f.FormBorderStyle = 'None'; $f.Bounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $f.TopMost = $true; $t = New-Object Windows.Forms.Timer; $t.Interval = 16000; $t.Add_Tick({ $f.Close() }); $t.Start(); $f.Add_Shown({ $f.Activate() }); [void]$f.ShowDialog()"], { stdio: 'ignore' });
     const said = re => fs.readFileSync(path.join(dataDir, 'gel.log'), 'utf8').trim().split(/\r?\n/).slice(-12).some(l => re.test(l));
-    const over = new Promise(r => full.on('exit', r)); await sleep(2500);
-    await native('Down', ...AWAY); await native('Up', ...AWAY); at = AWAY; await glide(f); // a click in it brings it to the front, as in a game
-    for (let i = 0; i < 40 && !said(/hidden: a full-screen/); i++) await sleep(250);
+    const over = new Promise(r => full.on('exit', r));
+    // a click in it brings it to the front, as in a game
+    for (let i = 0; i < 12 && !said(/hidden: a full-screen/); i++) { await sleep(1000); await native('Down', ...AWAY); await native('Up', ...AWAY); at = AWAY; }
+    note(`   ${await native('Mouse')}`); await glide(f);
     expect(said(/hidden: a full-screen/), `${label}: a full-screen window: the island and Yui get out of its way`);
     await over; for (let i = 0; i < 60 && !said(/island on screen .* back/); i++) await sleep(250); await sleep(1500);
     const st = await yui('document.visibilityState'); const r1 = await clickYui({ move: false });
@@ -315,9 +316,9 @@ async function explorer() {
   // stand that and ends (a check in its own code), so there it's up to Gel's watchdog.
   await start({ wallpaper: true });
   try {
-    const t = Date.now(); await again(); const back = () => { try { return fs.statSync(path.join(dataDir, 'gel-alive')).mtimeMs > t + 8000 && fs.readFileSync(path.join(dataDir, 'gel.log'), 'utf8').split(/\r?\n/).slice(-12).some(l => /animated wallpaper on/.test(l)); } catch (_) { return false; } };
+    const t = Date.now(); await again(); const log = () => fs.readFileSync(path.join(dataDir, 'gel.log'), 'utf8').trim().split(/\r?\n/).filter(l => Date.parse(`${l.slice(0, 10)}T${l.slice(11, 23)}Z`) > t), back = () => { const l = log(), i = l.findIndex(x => /watchdog started it again/.test(x)); return i < 0 ? false : l.slice(i).some(x => /animated wallpaper on/.test(x)); };
     while (Date.now() - t < 60000 && !back()) await sleep(500);
-    await sleep(6000); expect(back() && alive(), `Explorer started again under the animated wallpaper: Gel is there again within ${Math.round((Date.now() - t) / 1000)} s`);
+    const took = Math.round((Date.now() - t) / 1000); expect(back() && log().filter(x => /Gel .* started/.test(x)).length === 1, `Explorer started again under the animated wallpaper: Gel is there again within ${took} s`);
     note(`log: ${fs.readFileSync(path.join(dataDir, 'gel.log'), 'utf8').trim().split(/\r?\n/).slice(-9).join(' / ')}`);
   } finally { await stop(); }
 }
