@@ -13,6 +13,7 @@ const dataDir = path.join(process.env.APPDATA, 'Gel', 'desktop');
 const PORT = 9446;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const problems = [], notes = [];
+process.exitCode = 1; // until everything has been checked: stopping halfway is no pass
 const note = t => { notes.push(t); console.log(t); };
 
 // ---------- A pretend mouse, and a look at how Windows hands out input ----------
@@ -90,7 +91,7 @@ public static class G {
   // on. Our end of that line closes: does the program let go of it, or keep it open?
   public static string Line(string file, string args, int keep) {
     using (var line = new System.IO.Pipes.AnonymousPipeServerStream(System.IO.Pipes.PipeDirection.In, System.IO.HandleInheritability.Inheritable)) {
-      var i = new ProcessStartInfo("powershell.exe", "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + file + "\" " + args);
+      var i = new ProcessStartInfo("powershell.exe", "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \\"" + file + "\\" " + args);
       i.UseShellExecute = false; i.CreateNoWindow = true; i.RedirectStandardInput = true; i.RedirectStandardOutput = true;
       if (keep == 1) i.EnvironmentVariables["GEL_KEEP_PIPES"] = "1";
       var p = Process.Start(i); line.DisposeLocalCopyOfClientHandle();
@@ -115,9 +116,10 @@ const script = path.join(process.env.RUNNER_TEMP || dataDir, 'gel-clicks.ps1');
 fs.writeFileSync(script, NATIVE);
 const ps = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script], { stdio: ['pipe', 'pipe', 'inherit'] });
 const answers = [];
+ps.on('exit', () => { if (!finished) { console.log('::error title=Clicks on real Windows::the pretend mouse stopped'); process.exit(1); } });
 readline.createInterface({ input: ps.stdout }).on('line', l => { const f = answers.shift(); if (f) f(l); });
 const native = (...a) => new Promise(r => { answers.push(r); if (a.length) ps.stdin.write(`${a.join('|')}\n`); });
-let at = [500, 400];
+let finished = false, at = [500, 400];
 async function glide(to, steps = 8) { const from = at; for (let i = 1; i <= steps; i++) { await native('Move', Math.round(from[0] + (to[0] - from[0]) * i / steps), Math.round(from[1] + (to[1] - from[1]) * i / steps)); await sleep(15); } at = to; }
 
 // ---------- Gel's pages ----------
@@ -301,7 +303,7 @@ async function trouble() {
     // Ended with End task, so to speak: that must not count as a crash for the next check's Gel
     files['gel-runs.json'] = null; files['gel-restarts.txt'] = null;
     for (const [n, b] of Object.entries(files)) { const f = path.join(dataDir, n); try { if (b) fs.writeFileSync(f, b); else fs.unlinkSync(f); } catch (_) { /* tidy-up only */ } }
-    try { ps.kill(); } catch (_) { /* gone */ }
+    finished = true; try { ps.kill(); } catch (_) { /* gone */ }
   }
   console.log(`::${problems.length ? 'error' : 'notice'} title=Clicks on real Windows::${JSON.stringify({ ok: !problems.length, problems }).replace(/%/g, '%25').slice(0, 4000)}`);
   setTimeout(() => process.exit(problems.length ? 1 : 0), 300);
