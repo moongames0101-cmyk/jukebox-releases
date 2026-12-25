@@ -36,32 +36,19 @@ jobs:
       - name: Install
         run: npm ci
 
-      - name: Measure Gel's CPU and memory
-        if: ${{ !contains(github.ref, 'parts') }}
-        timeout-minutes: 12
-        run: node test/windows/resource-check.js
-
-      # What each part of the animated wallpaper costs (a minute each, with a song playing)
-      - name: Measure the wallpaper's parts
-        if: ${{ !contains(github.ref, 'quick') }}
+      - name: Clicks
         timeout-minutes: 15
         env:
-          GEL_MEASURE_WARM: '30'
-          GEL_MEASURE_PLAY: '45'
-          GEL_MEASURE_IDLE: '0'
+          GEL_CLICKS_ONLY: 'explorer'
+        shell: pwsh
         run: |
-          for n in 1; do
-            GEL_MEASURE_LABEL="as before $n" GEL_MEASURE_LIVE='{"perf":{"glow":"css","eq":"css","card":"backdrop","oled":"css","progress":"css"}}' node test/windows/resource-check.js
-            GEL_MEASURE_LABEL="new $n" GEL_MEASURE_LIVE='{}' node test/windows/resource-check.js
-            GEL_MEASURE_LABEL="new, bars by the browser $n" GEL_MEASURE_LIVE='{"perf":{"eq":"css"}}' node test/windows/resource-check.js
-          done
-
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: gel-measure
-          path: |
-            ${{ runner.temp }}/gel-measure.json
-            ${{ runner.temp }}/gel-metrics.jsonl
-            ${{ runner.temp }}/gel-screen-*.png
-          if-no-files-found: ignore
+          $k = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\electron.exe'
+          New-Item -Path $k -Force | Out-Null
+          New-ItemProperty -Path $k -Name DumpFolder -Value 'D:\dumps' -PropertyType ExpandString -Force | Out-Null
+          New-ItemProperty -Path $k -Name DumpType -Value 1 -PropertyType DWord -Force | Out-Null
+          New-Item -ItemType Directory D:\dumps -Force | Out-Null
+          node test/windows/clicks-check.js
+          $d = Get-ChildItem D:\dumps | Select-Object -First 1; Get-ChildItem D:\dumps
+          $cdb = (Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe').FullName
+          & $cdb -z $d.FullName -y 'srv*D:\sym*https://symbols.electronjs.org;srv*D:\sym*https://msdl.microsoft.com/download/symbols' -c '.ecxr; k 60; q' 2>&1 | Select-Object -Last 90
+          exit 0

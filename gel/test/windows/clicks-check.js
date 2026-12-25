@@ -324,7 +324,7 @@ async function sleepy() {
   }
 }
 async function explorer() {
-  for (const [wallpaper, ...args] of [[false, '--disable-features=CalculateNativeWinOcclusion'], [true, '--disable-features=CalculateNativeWinOcclusion']]) {
+  for (const [wallpaper, ...args] of [[true]]) {
     await start({ wallpaper, args });
     try {
       gel.on('exit', c => note(`   Gel ended: ${c}`));
