@@ -18,7 +18,7 @@ const note = t => { notes.push(t); console.log(t); };
 // ---------- A pretend mouse, and a look at how Windows hands out input ----------
 const NATIVE = `
 $ErrorActionPreference = 'Stop'
-Add-Type -TypeDefinition @'
+Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
 using System;
 using System.Text;
 using System.Diagnostics;
@@ -62,6 +62,26 @@ public static class G {
   static string Info(uint t) { var g = new GTI(); g.cbSize = Marshal.SizeOf(typeof(GTI)); if (!GetGUIThreadInfo(t, ref g)) return "none"; return "flags " + g.flags.ToString("x") + " active " + Name(g.active) + " focus " + Name(g.focus) + " capture " + Name(g.capture); }
   public static string Input(string title) { return "Gel: " + Info(Gel(title)) + " | desktop: " + Info(Desk()); }
   public static string Detach(string title) { uint a = Gel(title), b = Desk(); bool one = AttachThreadInput(a, b, false); int e1 = Marshal.GetLastWin32Error(); bool two = AttachThreadInput(b, a, false); int e2 = Marshal.GetLastWin32Error(); return one + " " + e1 + ", " + two + " " + e2; }
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct DEVMODE { [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string name; public short spec, driver, size, extra; public int fields, px, py, orient, fixedOut; public short color, duplex, yres, tt, collate; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string form; public short logpix; public int bpp, w, h, flags, freq, icmm, icmi, media, dither, r1, r2, pw, ph; }
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool EnumDisplaySettings(string d, int i, ref DEVMODE m);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int ChangeDisplaySettings(ref DEVMODE m, int flags);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, IntPtr l, uint f, uint t, out IntPtr r);
+  public static string Modes() { var m = new DEVMODE(); m.size = (short)Marshal.SizeOf(typeof(DEVMODE)); var sb = new StringBuilder(); for (int i = 0; EnumDisplaySettings(null, i, ref m); i++) { var t = m.w + "x" + m.h; if (sb.ToString().IndexOf(t) < 0) sb.Append(t + " "); } return sb.ToString(); }
+  public static string Mode(int w, int h) { var m = new DEVMODE(); m.size = (short)Marshal.SizeOf(typeof(DEVMODE)); for (int i = 0; EnumDisplaySettings(null, i, ref m); i++) if (m.w == w && m.h == h) { m.fields = 0x180000; return "mode " + ChangeDisplaySettings(ref m, 0); } return "no such mode"; }
+  public static string Screens(int state) { IntPtr r; SendMessageTimeout(FindWindow("Progman", null), 0x0112, new IntPtr(0xF170), new IntPtr(state), 2, 3000, out r); return "power " + state; }
+  // How much a piece of the screen changed since the last look
+  static int[] last;
+  public static string Look(int x, int y, int w, int h) {
+    using (var b = new System.Drawing.Bitmap(w, h)) using (var g = System.Drawing.Graphics.FromImage(b)) {
+      g.CopyFromScreen(x, y, 0, 0, b.Size); var now = new int[(w / 4) * (h / 4)]; int n = 0, diff = 0;
+      for (int j = 0; j < h / 4; j++) for (int i = 0; i < w / 4; i++) { var c = b.GetPixel(i * 4, j * 4); now[n++] = c.R + c.G + c.B; }
+      if (last != null && last.Length == now.Length) for (int i = 0; i < n; i++) if (Math.Abs(now[i] - last[i]) > 24) diff++;
+      last = now; return "" + diff;
+    }
+  }
+  static IntPtr[] threads;
+  public static string Freeze(int pid) { var l = new System.Collections.Generic.List<IntPtr>(); foreach (ProcessThread t in Process.GetProcessById(pid).Threads) { var h = OpenThread(2, false, (uint)t.Id); if (h != IntPtr.Zero) { SuspendThread(h); l.Add(h); } } threads = l.ToArray(); return "froze " + threads.Length + " threads"; }
+  public static string Thaw() { foreach (var h in threads) ResumeThread(h); return "thawed"; }
   static IntPtr held = IntPtr.Zero;
   public static string Suspend() { held = OpenThread(2, false, Desk()); return "suspended " + SuspendThread(held); }
   public static string Resume() { return "resumed " + ResumeThread(held); }
@@ -183,11 +203,42 @@ async function round(label, wallpaper, detach) {
   } finally { await stop(); }
 }
 
+// Does she really react: the click arrives, she does something, and the screen shows it
+const RAF = '(new Promise(d => { let n = 0; const t = performance.now(); const f = () => { n++; if (performance.now() - t < 1000) requestAnimationFrame(f); }; requestAnimationFrame(f); setTimeout(() => d(n), 1400); }))';
+async function reacts(label) {
+  const w = await spotOf(yui, 'JSON.stringify([screenX, screenY, innerWidth, innerHeight].map(v => Math.round(v * devicePixelRatio)))');
+  const seen = JSON.parse(await yui('JSON.stringify([document.visibilityState, gelYui.actor.name, gelYui.actor.frame])'));
+  const raf = await yui(RAF), rafIsland = await isl(RAF);
+  const ms = await clickYui(); const names = []; let shown = 0; await native('Look', w[0], w[1] + 60, w[2], w[3] - 60);
+  for (let i = 0; i < 8; i++) { await sleep(150); names.push(await yui('gelYui.actor.name')); shown = Math.max(shown, Number(await native('Look', w[0], w[1] + 60, w[2], w[3] - 60))); }
+  const id = await clickIsland();
+  const good = ms >= 0 && id >= 0 && shown > 40 && raf > 5 && rafIsland > 5;
+  expect(good, `${label}: Yui ${ms} ms, reacted ${[...new Set(names)].join('/')}, ${shown} spots of the screen changed, ${raf} pictures a second (island ${rafIsland}), island ${id} ms, was ${seen.join(' ')}`);
+  await sleep(2500);
+}
+const pids = async () => JSON.parse(execFileSync('powershell.exe', ['-NoProfile', '-Command', "@(Get-CimInstance Win32_Process | Where-Object { ($_.Name -eq 'electron.exe') -or ($_.Name -eq 'powershell.exe' -and $_.CommandLine -match 'helper.ps1') } | ForEach-Object { @{ pid = $_.ProcessId; what = $(if ($_.CommandLine -match '--type=([a-z-]+)') { $Matches[1] } else { $_.Name }) } }) | ConvertTo-Json -Compress"], { encoding: 'utf8' }));
+async function trouble() {
+  await start({ wallpaper: true });
+  try {
+    note('== trouble'); await reacts('to begin with');
+    let list = await pids(); note(JSON.stringify(list.map(p => p.what)));
+    const gpu = () => list.find(p => p.what === 'gpu-process');
+    process.kill(gpu().pid); await sleep(5000); await reacts('the graphics process stopped once');
+    list = await pids(); note(await native('Freeze', gpu().pid)); await sleep(6000); note(await native('Thaw')); await sleep(3000); await reacts('the graphics process stood still for 6 s');
+    list = await pids(); note(await native('Freeze', gpu().pid)); await sleep(25000); try { note(await native('Thaw')); } catch (_) { /* replaced */ } await sleep(4000); await reacts('the graphics process stood still for 25 s');
+    note(await native('Modes')); note(await native('Mode', 1280, 720)); await sleep(5000); at = [500, 400]; await reacts('another resolution'); note(await native('Mode', 1024, 768)); await sleep(5000); await reacts('and back');
+    note(await native('Screens', 2)); await sleep(12000); await glide([400, 300]); note(await native('Screens', -1)); await sleep(4000); await reacts('the screens slept');
+    for (const h of (await pids()).filter(p => p.what === 'powershell.exe')) { try { process.kill(h.pid); } catch (_) { /* gone */ } } await sleep(6000); await reacts("Gel's helpers stopped");
+    try { execFileSync('taskkill', ['/f', '/im', 'explorer.exe']); } catch (_) { /* gone */ } await sleep(3000); spawn('explorer.exe', [], { detached: true, stdio: 'ignore' }).unref(); await sleep(15000); await reacts('Explorer started again');
+    note(`log: ${fs.readFileSync(path.join(dataDir, 'gel.log'), 'utf8').trim().split(/\r?\n/).slice(-14).join(' / ')}`);
+  } finally { await stop(); }
+}
+
 (async () => {
   answers.push(() => {}); // 'ready'
   await sleep(4000);
   try {
-    if (EXPLORE) { await round('no wallpaper', false, false); await round('wallpaper', true, false); await round('wallpaper, input taken apart', true, true); } else await round('everything on', true, false);
+    if (EXPLORE) await trouble(); else await round('everything on', true, false);
   } catch (err) { problems.push(err.stack || err.message); note(err.stack || err.message); } finally {
     await stop();
     for (const [n, b] of Object.entries(files)) { const f = path.join(dataDir, n); try { if (b) fs.writeFileSync(f, b); else fs.unlinkSync(f); } catch (_) { /* tidy-up only */ } }
