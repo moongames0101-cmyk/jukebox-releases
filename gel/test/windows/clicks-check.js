@@ -108,20 +108,33 @@ let at = [500, 400];
 async function glide(to, steps = 8) { const from = at; for (let i = 1; i <= steps; i++) { await native('Move', Math.round(from[0] + (to[0] - from[0]) * i / steps), Math.round(from[1] + (to[1] - from[1]) * i / steps)); await sleep(15); } at = to; }
 
 // ---------- Gel's pages ----------
+// Connects again by itself when Gel replaces a page; undefined when a page doesn't answer in 5 s
 async function page(re, wait = 60) {
-  for (let i = 0; i < wait * 2; i++) {
-    try {
-      const t = (await (await fetch(`http://127.0.0.1:${PORT}/json`)).json()).find(x => re.test(x.url));
-      if (t) {
-        const ws = new WebSocket(t.webSocketDebuggerUrl); await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = no; });
-        let id = 0; const waiting = new Map();
-        ws.onmessage = m => { const d = JSON.parse(m.data), w = waiting.get(d.id); if (w) { waiting.delete(d.id); w(d); } };
-        return code => new Promise(done => { const n = ++id; waiting.set(n, d => done(d.result && d.result.result ? d.result.result.value : undefined)); ws.send(JSON.stringify({ id: n, method: 'Runtime.evaluate', params: { expression: code, returnByValue: true, awaitPromise: true } })); });
-      }
-    } catch (_) { /* not up yet */ }
-    await sleep(500);
+  let ws = null, id = 0; const waiting = new Map();
+  async function open(tries) {
+    for (let i = 0; i < tries; i++) {
+      try {
+        const t = (await (await fetch(`http://127.0.0.1:${PORT}/json`, { signal: AbortSignal.timeout(3000) })).json()).find(x => re.test(x.url));
+        if (t) {
+          const w = new WebSocket(t.webSocketDebuggerUrl); await new Promise((ok, no) => { w.onopen = ok; w.onerror = no; setTimeout(no, 3000); });
+          w.onmessage = m => { const d = JSON.parse(m.data), f = waiting.get(d.id); if (f) { waiting.delete(d.id); f(d); } };
+          w.onclose = () => { if (ws === w) ws = null; };
+          ws = w; return true;
+        }
+      } catch (_) { /* not up yet */ }
+      await sleep(500);
+    }
+    return false;
   }
-  return null;
+  if (!(await open(wait * 2))) return null;
+  return async code => {
+    if (!ws && !(await open(10))) return undefined;
+    return new Promise(done => {
+      const n = ++id, mine = ws; const t = setTimeout(() => { waiting.delete(n); try { mine.close(); } catch (_) { /* gone */ } if (ws === mine) ws = null; done(undefined); }, 5000);
+      waiting.set(n, d => { clearTimeout(t); done(d.result && d.result.result ? d.result.result.value : undefined); });
+      try { mine.send(JSON.stringify({ id: n, method: 'Runtime.evaluate', params: { expression: code, returnByValue: true, awaitPromise: true } })); } catch (_) { /* times out */ }
+    });
+  };
 }
 const COUNT = "window.__down = window.__down || 0; if (!window.__counting) { window.__counting = true; window.addEventListener('pointerdown', () => { window.__down++; }, true); } window.__down";
 
@@ -206,12 +219,17 @@ async function round(label, wallpaper, detach) {
 // Does she really react: the click arrives, she does something, and the screen shows it
 const RAF = '(new Promise(d => { let n = 0; const t = performance.now(); const f = () => { n++; if (performance.now() - t < 1000) requestAnimationFrame(f); }; requestAnimationFrame(f); setTimeout(() => d(n), 1400); }))';
 async function reacts(label) {
+  try { await reactsNow(label); } catch (err) { expect(false, `${label}: nothing answers (${err.message.slice(0, 80)})`); }
+}
+async function reactsNow(label) {
+  await yui(COUNT); await isl(COUNT);
   const w = await spotOf(yui, 'JSON.stringify([screenX, screenY, innerWidth, innerHeight].map(v => Math.round(v * devicePixelRatio)))');
   const seen = JSON.parse(await yui('JSON.stringify([document.visibilityState, gelYui.actor.name, gelYui.actor.frame])'));
   const raf = await yui(RAF), rafIsland = await isl(RAF);
   const ms = await clickYui(); const names = []; let shown = 0; await native('Look', w[0], w[1] + 60, w[2], w[3] - 60);
   for (let i = 0; i < 8; i++) { await sleep(150); names.push(await yui('gelYui.actor.name')); shown = Math.max(shown, Number(await native('Look', w[0], w[1] + 60, w[2], w[3] - 60))); }
   const id = await clickIsland();
+  note(`   pages: Yui ${await yui('performance.now() | 0')} ms old, island ${await isl('performance.now() | 0')} ms old`);
   const good = ms >= 0 && id >= 0 && shown > 40 && raf > 5 && rafIsland > 5;
   expect(good, `${label}: Yui ${ms} ms, reacted ${[...new Set(names)].join('/')}, ${shown} spots of the screen changed, ${raf} pictures a second (island ${rafIsland}), island ${id} ms, was ${seen.join(' ')}`);
   await sleep(2500);
@@ -223,7 +241,7 @@ async function trouble() {
     note('== trouble'); await reacts('to begin with');
     let list = await pids(); note(JSON.stringify(list.map(p => p.what)));
     const gpu = () => list.find(p => p.what === 'gpu-process');
-    process.kill(gpu().pid); await sleep(5000); await reacts('the graphics process stopped once');
+    process.kill(gpu().pid); await sleep(5000); await reacts('the graphics process stopped once, 5 s later'); await sleep(35000); await reacts('and 45 s later');
     list = await pids(); note(await native('Freeze', gpu().pid)); await sleep(6000); note(await native('Thaw')); await sleep(3000); await reacts('the graphics process stood still for 6 s');
     list = await pids(); note(await native('Freeze', gpu().pid)); await sleep(25000); try { note(await native('Thaw')); } catch (_) { /* replaced */ } await sleep(4000); await reacts('the graphics process stood still for 25 s');
     note(await native('Modes')); note(await native('Mode', 1280, 720)); await sleep(5000); at = [500, 400]; await reacts('another resolution'); note(await native('Mode', 1024, 768)); await sleep(5000); await reacts('and back');
