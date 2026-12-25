@@ -174,14 +174,14 @@ function png(w, h) {
 const files = {};
 const keep = (name, data) => { const f = path.join(dataDir, name); files[name] = fs.existsSync(f) ? fs.readFileSync(f) : null; if (data === null) { try { fs.unlinkSync(f); } catch (_) { /* none */ } } else fs.writeFileSync(f, JSON.stringify(data)); };
 let gel = null, yui = null, isl = null;
-async function start({ wallpaper, env = {} }) {
+async function start({ wallpaper, env = {}, args = [] }) {
   fs.mkdirSync(dataDir, { recursive: true });
   const img = path.join(dataDir, 'clicks-check.png'); fs.writeFileSync(img, png(640, 360));
   keep('gel-runs.json', null); keep('gel-restarts.txt', null);
   keep('companion.json', { on: true, spot: 0.25, size: 300, random: false, walk: false, talk: false });
   keep('island.json', { on: true, taskbar: true, popups: { song: false, volume: false, gel: false }, notes: { on: false, off: [] } });
   keep('live.json', { on: wallpaper, config: { effect: 'stars', colors: ['FFFFFF'], glow: ['FF9EC4'], amount: 1, speed: 1, bg: '0E0A1E', pauseCovered: true, media: false, image: img } });
-  gel = spawn(electron, [`--remote-debugging-port=${PORT}`, path.join(__dirname, '..', '..'), '--gel-background', '--gel-watchdog'], { stdio: 'inherit', env: Object.assign({}, process.env, env) });
+  gel = spawn(electron, [...args, `--remote-debugging-port=${PORT}`, path.join(__dirname, '..', '..'), '--gel-background', '--gel-watchdog'], { stdio: 'inherit', env: Object.assign({}, process.env, env) });
   yui = await page(/companion\.html/); isl = await page(/island\.html/);
   if (!yui || !isl) throw new Error('Yui or the island never opened');
   for (let i = 0; i < 40 && !(await yui('!!window.gelYui && gelYui.player.running')); i++) await sleep(250);
@@ -302,19 +302,28 @@ async function trouble() {
 }
 
 // Looking closer (GEL_CLICKS_ONLY)
-async function sleepy() {
-  await start({ wallpaper: true });
-  const how = async t => { const f = await face(); note(`   ${t}: ${await native('Mouse')} | under her ${await native('Under', ...f)} | Yui ${await native('Ex', 'Gel companion')} | ${await yui('JSON.stringify([screenX, screenY, innerWidth, innerHeight, devicePixelRatio, screen.width, screen.height])')}`); };
+async function main(code) {
   try {
-    await reacts('before'); await how('before');
-    note(await native('Screens', 2)); await sleep(12000); await how('asleep'); await glide([400, 300]); await how('moved'); note(await native('Screens', -1)); await sleep(1000); await how('on 1 s'); await sleep(3000); await how('on 4 s');
-    const f = await face(); await glide(f); await sleep(400); await how('mouse on her'); await reacts('after'); await how('after'); await sleep(15000); await reacts('20 s after'); await how('20 s after');
-    note(`log: ${fs.readFileSync(path.join(dataDir, 'gel.log'), 'utf8').trim().split(/\r?\n/).slice(-14).join(' / ')}`);
-  } finally { await stop(); }
+    const t = (await (await fetch('http://127.0.0.1:9447/json')).json())[0], w = new WebSocket(t.webSocketDebuggerUrl); await new Promise((ok, no) => { w.onopen = ok; w.onerror = no; });
+    return await new Promise(done => { w.onmessage = m => { const d = JSON.parse(m.data); if (d.id === 1) { done(JSON.stringify(d.result.result.value || d.result.exceptionDetails || d.result)); w.close(); } }; w.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: `(() => { const { BrowserWindow, app } = process.mainModule.require('electron'); const all = BrowserWindow.getAllWindows(); ${code} })()`, returnByValue: true } })); setTimeout(() => done('no answer'), 5000); });
+  } catch (err) { return err.message; }
+}
+async function sleepy() {
+  for (const args of [[], ['--disable-features=CalculateNativeWinOcclusion']]) {
+    await start({ wallpaper: true, args: ['--inspect=9447', ...args] });
+    const how = async t => { const f = await face(); await glide(AWAY); await glide(f); await sleep(400); note(`   ${t}: under her ${await native('Under', ...f)} | ${await yui('document.visibilityState')} | ${await main("return all.map(w => [w.getTitle(), w.isVisible(), w.webContents.isFocused(), w.webContents.getBackgroundThrottling()].join(' '))")}`); };
+    try {
+      note(`== sleep, ${args.join(' ') || 'as it is'}`);
+      await reacts('before'); await how('before');
+      note(await native('Screens', 2)); await sleep(12000); await glide([400, 300]); note(await native('Screens', -1)); await sleep(4000); await reacts('after the screens slept'); await how('after');
+      note(await main("for (const w of all) if (/companion|island/.test(w.getTitle())) { w.hide(); w.showInactive(); w.setAlwaysOnTop(true, 'screen-saver'); } return 'hidden and shown'")); await sleep(1000); await reacts('hidden and shown'); await how('hidden and shown');
+      note(await main("for (const w of all) if (/companion|island/.test(w.getTitle())) { w.webContents.setBackgroundThrottling(true); w.hide(); w.showInactive(); w.webContents.setBackgroundThrottling(false); w.setAlwaysOnTop(true, 'screen-saver'); } return 'throttling on, hidden, shown, off'")); await sleep(1000); await reacts('with throttling on between'); await how('throttling');
+    } finally { await stop(); }
+  }
 }
 async function explorer() {
-  for (const wallpaper of [true, false, true]) {
-    await start({ wallpaper });
+  for (const [wallpaper, ...args] of [[false, '--disable-features=CalculateNativeWinOcclusion'], [true, '--disable-features=CalculateNativeWinOcclusion']]) {
+    await start({ wallpaper, args });
     try {
       gel.on('exit', c => note(`   Gel ended: ${c}`));
       try { execFileSync('taskkill', ['/f', '/im', 'explorer.exe']); } catch (_) { /* gone */ } await sleep(3000); spawn('explorer.exe', [], { detached: true, stdio: 'ignore' }).unref(); await sleep(15000); await reacts(`Explorer started again, wallpaper ${wallpaper}`);
