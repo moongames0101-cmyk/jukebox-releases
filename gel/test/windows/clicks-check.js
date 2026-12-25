@@ -236,7 +236,7 @@ async function reactsNow(label) {
 }
 const pids = async () => JSON.parse(execFileSync('powershell.exe', ['-NoProfile', '-Command', "@(Get-CimInstance Win32_Process | Where-Object { ($_.Name -eq 'electron.exe') -or ($_.Name -eq 'powershell.exe' -and $_.CommandLine -match 'helper.ps1') } | ForEach-Object { @{ pid = $_.ProcessId; what = $(if ($_.CommandLine -match '--type=([a-z-]+)') { $Matches[1] } else { $_.Name }) } }) | ConvertTo-Json -Compress"], { encoding: 'utf8' }));
 async function which() {
-  for (const v of [{ y: 1 }, { i: 1 }, { i: 1, t: 1 }, { w: 1 }, { y: 1, w: 1 }, { y: 1, i: 1 }]) {
+  for (const v of [{ i: 1, old: 1 }, { i: 1 }, { w: 1, old: 1 }, { w: 1 }, { y: 1, i: 1, t: 1, w: 1, old: 1 }, { y: 1, i: 1, t: 1, w: 1 }]) {
     const label = JSON.stringify(v);
     fs.mkdirSync(dataDir, { recursive: true }); const img = path.join(dataDir, 'clicks-check.png'); fs.writeFileSync(img, png(640, 360));
     keep('gel-runs.json', null); keep('gel-restarts.txt', null);
@@ -244,11 +244,13 @@ async function which() {
     keep('island.json', { on: !!v.i, taskbar: !!v.t, popups: { song: false, volume: false, gel: false }, notes: { on: false, off: [] } });
     keep('live.json', { on: !!v.w, config: { effect: 'stars', colors: ['FFFFFF'], glow: ['FF9EC4'], amount: 1, speed: 1, bg: '0E0A1E', pauseCovered: true, media: false, image: img } });
     console.log(`>>> ${label}`);
-    gel = spawn(electron, [`--remote-debugging-port=${PORT}`, '--enable-logging=stderr', path.join(__dirname, '..', '..'), '--gel-background'], { stdio: 'inherit' });
+    gel = spawn(electron, [`--remote-debugging-port=${PORT}`, path.join(__dirname, '..', '..'), '--gel-background'], { stdio: 'inherit', env: Object.assign({}, process.env, v.old ? { GEL_KEEP_PIPES: '1' } : {}) });
     await sleep(11000);
     const re = v.y ? /companion\.html/ : v.i ? /island\.html/ : /live\.html/; const js = await page(re, 10);
-    const state = async n => note(`${label} ${n}: ${js ? await js(RAF) : 'no page'} frames, processes ${(await pids()).filter(p => p.what !== 'powershell.exe').map(p => p.what).join(' ')}`);
-    await state('before'); const g = (await pids()).find(p => p.what === 'gpu-process'); if (g) process.kill(g.pid); await sleep(1500); await state('2 s after'); await sleep(8000); await state('10 s after'); await stop();
+    const state = async n => note(`${label} ${n}: ${js ? await js(RAF) : 'no page'} frames, processes ${(await pids()).map(p => p.what).join(' ')}`);
+    await state('before'); const g = (await pids()).find(p => p.what === 'gpu-process'); if (g) process.kill(g.pid); await sleep(4000); await state('4 s after');
+    if (v.old) { for (const h of (await pids()).filter(p => p.what === 'powershell.exe')) { try { process.kill(h.pid); } catch (_) { /* gone */ } } await sleep(4000); await state('and once the helpers are closed'); }
+    await stop();
   }
 }
 async function trouble() {
