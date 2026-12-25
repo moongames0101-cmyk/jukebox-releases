@@ -227,12 +227,16 @@ async function round(label, wallpaper, detach) {
 
     // The mouse resting on her while a full-screen window comes and goes
     const f = await face(); await glide(f); await sleep(500);
-    const full = spawn('powershell.exe', ['-NoProfile', '-STA', '-Command', "Add-Type -AssemblyName System.Windows.Forms; $f = New-Object Windows.Forms.Form; $f.FormBorderStyle = 'None'; $f.Bounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $f.TopMost = $false; $t = New-Object Windows.Forms.Timer; $t.Interval = 13000; $t.Add_Tick({ $f.Close() }); $t.Start(); $f.Add_Shown({ $f.Activate() }); [void]$f.ShowDialog()"], { stdio: 'ignore' });
-    await new Promise(r => full.on('exit', r)); await sleep(9500);
-    const went = fs.readFileSync(path.join(dataDir, 'gel.log'), 'utf8').trim().split(/\r?\n/).slice(-12); expect(went.some(l => /hidden: a full-screen/.test(l)) && went.some(l => /island on screen .* back/.test(l)), `${label}: the island was out of the way of the full-screen window, and came back`);
+    const full = spawn('powershell.exe', ['-NoProfile', '-STA', '-Command', "Add-Type -AssemblyName System.Windows.Forms; $f = New-Object Windows.Forms.Form; $f.FormBorderStyle = 'None'; $f.Bounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $f.TopMost = $false; $t = New-Object Windows.Forms.Timer; $t.Interval = 16000; $t.Add_Tick({ $f.Close() }); $t.Start(); $f.Add_Shown({ $f.Activate() }); [void]$f.ShowDialog()"], { stdio: 'ignore' });
+    const said = re => fs.readFileSync(path.join(dataDir, 'gel.log'), 'utf8').trim().split(/\r?\n/).slice(-12).some(l => re.test(l));
+    const over = new Promise(r => full.on('exit', r)); await sleep(2500);
+    await native('Down', ...AWAY); await native('Up', ...AWAY); at = AWAY; await glide(f); // a click in it brings it to the front, as in a game
+    for (let i = 0; i < 40 && !said(/hidden: a full-screen/); i++) await sleep(250);
+    expect(said(/hidden: a full-screen/), `${label}: a full-screen window: the island and Yui get out of its way`);
+    await over; for (let i = 0; i < 60 && !said(/island on screen .* back/); i++) await sleep(250); await sleep(1500);
+    const st = await yui('document.visibilityState'); const r1 = await clickYui({ move: false });
+    expect(r1 >= 0, `${label}: after it, a click without moving the mouse first (${r1} ms, page ${st}, style ${await native('Ex', 'Gel companion')}, under it ${await native('Under', ...f)})`);
     await reacts(`${label}: after a full-screen window`);
-    const st = await yui('document.visibilityState'); const r1 = await clickYui({ move: false }); 
-    expect(r1 >= 0, `${label}: after a full-screen window, a click without moving the mouse first (${r1} ms, page ${st}, style ${await native('Ex', 'Gel companion')}, under it ${await native('Under', ...f)})`);
     const r2 = await clickYui(); expect(r2 >= 0, `${label}: and coming back to her (${r2} ms)`);
 
     // Pressed on her and let go somewhere else, in one jump
@@ -298,40 +302,24 @@ async function trouble() {
     note(await native('Modes')); note(await native('Mode', 1280, 720)); await sleep(5000); at = [500, 400]; await reacts('another resolution'); note(await native('Mode', 1024, 768)); await sleep(5000); await reacts('and back');
     note(await native('Screens', 2)); await sleep(12000); await glide([400, 300]); note(await native('Screens', -1)); await sleep(4000); await reacts('the screens slept');
     for (const h of (await pids()).filter(p => p.what === 'powershell.exe')) { try { process.kill(h.pid); } catch (_) { /* gone */ } } await sleep(6000); await reacts("Gel's helpers stopped");
-    try { execFileSync('taskkill', ['/f', '/im', 'explorer.exe']); } catch (_) { /* gone */ } await sleep(3000); spawn('explorer.exe', [], { detached: true, stdio: 'ignore' }).unref(); await sleep(15000); await reacts('Explorer started again');
     note(`log: ${fs.readFileSync(path.join(dataDir, 'gel.log'), 'utf8').trim().split(/\r?\n/).slice(-14).join(' / ')}`);
   } finally { await stop(); }
 }
 
-// Looking closer (GEL_CLICKS_ONLY)
-async function main(code) {
-  try {
-    const t = (await (await fetch('http://127.0.0.1:9447/json')).json())[0], w = new WebSocket(t.webSocketDebuggerUrl); await new Promise((ok, no) => { w.onopen = ok; w.onerror = no; });
-    return await new Promise(done => { w.onmessage = m => { const d = JSON.parse(m.data); if (d.id === 1) { done(JSON.stringify(d.result.result.value || d.result.exceptionDetails || d.result)); w.close(); } }; w.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: `(() => { const { BrowserWindow, app } = process.mainModule.require('electron'); const all = BrowserWindow.getAllWindows(); ${code} })()`, returnByValue: true } })); setTimeout(() => done('no answer'), 5000); });
-  } catch (err) { return err.message; }
-}
-async function sleepy() {
-  for (const args of [[], ['--disable-features=CalculateNativeWinOcclusion']]) {
-    await start({ wallpaper: true, args: ['--inspect=9447', ...args] });
-    const how = async t => { const f = await face(); await glide(AWAY); await glide(f); await sleep(400); note(`   ${t}: under her ${await native('Under', ...f)} | ${await yui('document.visibilityState')} | ${await main("return all.map(w => [w.getTitle(), w.isVisible(), w.webContents.isFocused(), w.webContents.getBackgroundThrottling()].join(' '))")}`); };
-    try {
-      note(`== sleep, ${args.join(' ') || 'as it is'}`);
-      await reacts('before'); await how('before');
-      note(await native('Screens', 2)); await sleep(12000); await glide([400, 300]); note(await native('Screens', -1)); await sleep(4000); await reacts('after the screens slept'); await how('after');
-      note(await main("for (const w of all) if (/companion|island/.test(w.getTitle())) { w.hide(); w.showInactive(); w.setAlwaysOnTop(true, 'screen-saver'); } return 'hidden and shown'")); await sleep(1000); await reacts('hidden and shown'); await how('hidden and shown');
-      note(await main("for (const w of all) if (/companion|island/.test(w.getTitle())) { w.webContents.setBackgroundThrottling(true); w.hide(); w.showInactive(); w.webContents.setBackgroundThrottling(false); w.setAlwaysOnTop(true, 'screen-saver'); } return 'throttling on, hidden, shown, off'")); await sleep(1000); await reacts('with throttling on between'); await how('throttling');
-    } finally { await stop(); }
-  }
-}
+// Windows Explorer ending and starting again
 async function explorer() {
-  for (const [wallpaper, ...args] of [[false, '--disable-features=CalculateNativeWinOcclusion'], [true, '--disable-features=CalculateNativeWinOcclusion']]) {
-    await start({ wallpaper, args });
-    try {
-      gel.on('exit', c => note(`   Gel ended: ${c}`));
-      try { execFileSync('taskkill', ['/f', '/im', 'explorer.exe']); } catch (_) { /* gone */ } await sleep(3000); spawn('explorer.exe', [], { detached: true, stdio: 'ignore' }).unref(); await sleep(15000); await reacts(`Explorer started again, wallpaper ${wallpaper}`);
-      note(`log: ${fs.readFileSync(path.join(dataDir, 'gel.log'), 'utf8').trim().split(/\r?\n/).slice(-9).join(' / ')}`);
-    } catch (err) { note(err.message); } finally { await stop(); }
-  }
+  const again = async () => { try { execFileSync('taskkill', ['/f', '/im', 'explorer.exe']); } catch (_) { /* gone */ } await sleep(3000); spawn('explorer.exe', [], { detached: true, stdio: 'ignore' }).unref(); };
+  await start({ wallpaper: false });
+  try { note('== explorer'); await again(); await sleep(15000); await reacts('Explorer started again'); } finally { await stop(); }
+  // The animated wallpaper's window is part of Explorer's desktop and goes with it. Electron can't
+  // stand that and ends (a check in its own code), so there it's up to Gel's watchdog.
+  await start({ wallpaper: true });
+  try {
+    const t = Date.now(); await again(); const back = () => { try { return fs.statSync(path.join(dataDir, 'gel-alive')).mtimeMs > t + 8000 && fs.readFileSync(path.join(dataDir, 'gel.log'), 'utf8').split(/\r?\n/).slice(-12).some(l => /animated wallpaper on/.test(l)); } catch (_) { return false; } };
+    while (Date.now() - t < 60000 && !back()) await sleep(500);
+    await sleep(6000); expect(back() && alive(), `Explorer started again under the animated wallpaper: Gel is there again within ${Math.round((Date.now() - t) / 1000)} s`);
+    note(`log: ${fs.readFileSync(path.join(dataDir, 'gel.log'), 'utf8').trim().split(/\r?\n/).slice(-9).join(' / ')}`);
+  } finally { await stop(); }
 }
 
 (async () => {
@@ -339,7 +327,7 @@ async function explorer() {
   await sleep(4000);
   try {
     const only = process.env.GEL_CLICKS_ONLY || '';
-    for (const [name, part] of Object.entries({ lines, round: () => round('everything on', true, false), trouble, mending, sleepy, explorer })) if (only ? only.split(',').includes(name) : !['sleepy', 'explorer'].includes(name)) await part();
+    for (const [name, part] of Object.entries({ lines, round: () => round('everything on', true, false), trouble, mending, explorer })) if (!only || only.split(',').includes(name)) await part();
   } catch (err) { problems.push(err.stack || err.message); note(err.stack || err.message); } finally {
     await stop();
     // Ended with End task, so to speak: that must not count as a crash for the next check's Gel
