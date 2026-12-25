@@ -1,5 +1,14 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
+// While it's in front, Gel's window is asked every 10 seconds whether it still gets new pictures
+// (see desktop/pulse.js)
+ipcRenderer.on('gel:ping', () => {
+  if (document.visibilityState !== 'visible') return;
+  let drew = false;
+  const ask = requestAnimationFrame(() => { drew = true; });
+  setTimeout(() => { cancelAnimationFrame(ask); if (document.visibilityState === 'visible') ipcRenderer.send('gel:drew', drew); }, 2500);
+});
+
 contextBridge.exposeInMainWorld('gelApi', {
   status: () => ipcRenderer.invoke('gel:status'),
   win: action => ipcRenderer.send('gel:win', action),
@@ -61,6 +70,7 @@ contextBridge.exposeInMainWorld('robloxApi', {
 contextBridge.exposeInMainWorld('desktopApi', {
   status: () => ipcRenderer.invoke('desktop:status'),
   displays: () => ipcRenderer.invoke('desktop:displays'),
+  screenNow: id => ipcRenderer.invoke('desktop:screen-now', id),
   identify: () => ipcRenderer.invoke('desktop:identify'),
   media: () => ipcRenderer.invoke('desktop:media'),
   apply: payload => ipcRenderer.invoke('desktop:apply', payload),

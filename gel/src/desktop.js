@@ -71,7 +71,7 @@
   // ---------- Painting ----------
   let fontsReady = null;
   const ensureFonts = () => {
-    if (!fontsReady) fontsReady = document.fonts ? document.fonts.load('800 64px "Gel Display"').catch(() => {}) : Promise.resolve();
+    if (!fontsReady) fontsReady = document.fonts ? Promise.race([document.fonts.load('800 64px "Gel Display"').catch(() => {}), new Promise(r => setTimeout(r, 4000))]) : Promise.resolve();
     return fontsReady;
   };
 
@@ -245,6 +245,11 @@
   }
   async function loadDisplays() {
     try { state.displays = (await api.displays()) || []; } catch (_) { state.displays = []; }
+    // The screen picked for now playing may have a new number since the PC started
+    const w = state.settings.wallpaper, there = id => state.displays.some(d => d.id === id);
+    if (w.nowPlayingScreen !== 'all' && api.screenNow && !there(w.nowPlayingScreen)) {
+      try { const id = await api.screenNow(w.nowPlayingScreen); if (there(id)) { w.nowPlayingScreen = id; persist(); } } catch (_) { /* stays as it is */ }
+    }
     renderScreens();
     renderIsland();
     if (yui) yui.screens(state.displays);
@@ -913,6 +918,12 @@
     if (!msg) return;
     if (msg.type === 'show-tab') { ui.showTab(msg.tab); return; }
     if (msg.type === 'companion') { if (yui) yui.update(msg.settings); return; }
+    // Windows started its graphics afresh, which wipes what was painted: paint it all again
+    if (msg.type === 'redraw') {
+      sceneKey = '?'; fxKey = '?';
+      if (state.opened) renderAll();
+      return;
+    }
     if (msg.type === 'ttb') {
       if (msg.message) toast(msg.message);
       if (msg.state === 'done') react('happy');

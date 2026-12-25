@@ -533,3 +533,63 @@ test('with news from Windows, a full-screen app is noticed at once and the regul
   news.emit('covered-maybe');
   assert.equal(f.due(120).length, 0, 'nothing once the island is gone');
 });
+
+// ---------- Clicks that must never be lost ----------
+const HIT = { x: 200, y: 0, width: 160, height: 60 };
+test('while a button is held down on the island, moving off it never turns it click-through halfway', async () => {
+  const f = fakes(); let at = { x: 960, y: 10 }; f.screen.getCursorScreenPoint = () => at;
+  const { isl } = island(f); await isl.start(); const w = f.made[0]; isl.hit(HIT, w.webContents);
+  await f.run(60); assert.equal(w.ignore[0], false);
+  isl.press(true, w.webContents); at = { x: 300, y: 700 }; await f.run(60);
+  assert.equal(w.ignore[0], false, 'the button is still down');
+  isl.press(false, w.webContents); await f.run(60); assert.equal(w.ignore[0], true);
+  await isl.stop();
+});
+
+test('after typing a reply with the pointer elsewhere, clicks go through the island again', async () => {
+  const f = fakes(); let at = { x: 960, y: 10 }; f.screen.getCursorScreenPoint = () => at;
+  const { isl } = island(f); await isl.start(); const w = f.made[0]; w.setFocusable = () => {}; w.focus = () => {}; w.webContents.focus = () => {};
+  isl.hit(HIT, w.webContents); await f.run(60); at = { x: 300, y: 700 }; await f.run(60); assert.equal(w.ignore[0], true);
+  isl.typing(true, w.webContents); assert.equal(w.ignore[0], true, 'typing needs the keyboard, not the mouse');
+  isl.typing(false, w.webContents); assert.equal(w.ignore[0], true);
+});
+
+test('a page that fails to open is tried again, and the pointer is followed all the same', async () => {
+  const f = fakes(); let fails = 1; const load = f.BrowserWindow.prototype.loadFile;
+  f.BrowserWindow.prototype.loadFile = function (file) { this.file = file; return fails-- > 0 ? Promise.reject(new Error('ERR_FAILED')) : Promise.resolve(); };
+  try {
+    const { isl } = island(f); await isl.start().catch(() => {});
+    assert.equal(f.due(60).length, 1, 'the pointer is being followed');
+    await f.run(3000); assert.equal(isl.count(), 1); assert.ok(f.made[1].visible);
+    isl.stop();
+  } finally { f.BrowserWindow.prototype.loadFile = load; }
+});
+
+test('a page that never finishes opening is replaced instead of leaving the island dead', async () => {
+  const f = fakes(); let hangs = 1;
+  f.BrowserWindow.prototype.loadFile = function (file) { this.file = file; return hangs-- > 0 ? new Promise(() => {}) : Promise.resolve(); };
+  const { isl } = island(f); const up = isl.start().catch(() => {});
+  await f.run(20000); await up; await f.run(3000);
+  assert.ok(f.made[0].destroyed); assert.equal(isl.count(), 1); isl.stop();
+});
+
+test('screens that come while the island is still opening are not missed', async () => {
+  const f = fakes({ displays: [MAIN] }); let open; f.BrowserWindow.prototype.loadFile = function () { return open ? Promise.resolve() : new Promise(r => { open = r; }); };
+  const { isl } = island(f, { taskbar: true }); const up = isl.start();
+  f.screen.list = [MAIN, SECOND]; f.screen.emit('display-added'); open(); await up; await f.run(500);
+  assert.equal(isl.count(), 2); isl.stop();
+});
+
+test('now and then Windows is told again who gets the clicks, in case it lost track', async () => {
+  const f = fakes({ answers: { covered: { full: false } } }); const { isl } = island(f); await isl.start(); const w = f.made[0];
+  w.ignore = [false]; await f.run(2000); assert.equal(w.ignore[0], true); isl.stop();
+});
+
+// Electron loses every click on a window that is both unfocusable and never throttled once it has
+// been hidden and shown again (electron/electron#56379), and Gel hides these two for full-screen games
+test('the island and Yui are never both unfocusable and unthrottled: Electron would lose their clicks', async () => {
+  const f = fakes(); const { isl } = island(f); await isl.start(); const o = f.made[0].opts || f.made[0].options;
+  assert.equal(o.focusable, false); assert.notEqual(o.webPreferences.backgroundThrottling, false); isl.stop();
+  const text = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'desktop', 'companion.js'), 'utf8');
+  assert.match(text, /focusable: false/); assert.doesNotMatch(text, /backgroundThrottling: false/);
+});

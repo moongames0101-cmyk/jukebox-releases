@@ -12,6 +12,7 @@ const S = require('./settings');
 const { createHelpers } = require('./helper');
 const { createLogFile } = require('./log-file');
 const { createLive } = require('./live');
+const { createScreens } = require('./screens');
 const { createIsland } = require('./island');
 const { createTaskbar } = require('./taskbar');
 const { ownIcon } = require('./app-icons');
@@ -52,7 +53,7 @@ function registerDesktop({
   openMain = () => {}, quit = () => {}, setTimer = setTimeout, clearTimer = clearTimeout,
   onRestartUpdate = () => {}, getUpdate = () => null, onIslandSettings = () => {}, onIslandEvent = () => {},
   createNotes = createNotesDefault, idleSeconds = () => 0, desktopCapturer = null, now = Date.now,
-  keeper = () => 'none',
+  keeper = () => 'none', onDrew = () => {},
 }) {
   const isWin = platform === 'win32';
   const build = Number(String(osRelease).split('.')[2]) || 0;
@@ -114,13 +115,32 @@ function registerDesktop({
     h.on('attention', () => { if (taskbarOn()) checkAttention(); });
     h.on('windows-changed', () => { if (island && taskbarOn()) island.tell({ dockChanged: true }); });
   }
+  // ---------- The screens you picked (Windows can number them afresh when the PC starts) ----------
+  // (Electron's screen may not even be looked at until Gel is ready, so nothing here does before start)
+  const screens = screen ? createScreens({ dataDir, screen }) : null;
+  const nowId = id => { try { return screens ? screens.now(id) : String(id); } catch (_) { return String(id); } };
+  function settleScreens() {
+    if (!screens || !screen.getAllDisplays) return;
+    try {
+      const c = nowId(companionSettings.screen), i = nowId(islandSettings.screen);
+      if (c !== String(companionSettings.screen)) { log(`Yui's screen is number ${c} now`); companionSettings = saveCompanion(companionPath, { screen: c }); send({ type: 'companion', settings: companionSettings }); }
+      if (i !== String(islandSettings.screen)) { log(`the island's screen is number ${i} now`); islandSettings = saveIsland(islandPath, { screen: i }); }
+      screens.remember();
+    } catch (err) { log(`screens: ${err.message}`); }
+  }
+  let screensWatched = false;
+  function watchScreens() {
+    if (screensWatched || !screen || !screen.on) return;
+    screensWatched = true;
+    for (const ev of ['display-added', 'display-metrics-changed']) screen.on(ev, settleScreens);
+  }
   const watchWindows = () => { const h = getHelper(); if (h && h.startWatching) h.startWatching().catch(() => {}); };
   if (injectedHelper) listen(injectedHelper);
 
   function getLive() {
     if (!live && BrowserWindow && screen) {
       watchWindows();
-      live = createLive({ BrowserWindow, screen, helper: getHelper(), appDir, log, onChange: onLiveChange });
+      live = createLive({ BrowserWindow, screen, helper: getHelper(), appDir, log, onChange: onLiveChange, nowId });
     }
     return live;
   }
@@ -154,7 +174,7 @@ function registerDesktop({
       island = createIsland({
         BrowserWindow, screen, helper: getHelper(), appDir, log,
         preload: preloadIsland || path.join(appDir, 'preload-island.js'),
-        getSettings: () => islandSettings,
+        getSettings: () => islandSettings, onDrew,
         onHover: on => onIslandEvent('hover', { inside: on }),
       });
     }
@@ -167,7 +187,7 @@ function registerDesktop({
       companion = createCompanion({
         BrowserWindow, screen, helper: getHelper(), appDir, log, idleSeconds,
         preload: preloadCompanion || path.join(appDir, 'preload-companion.js'),
-        getSettings: () => companionSettings,
+        getSettings: () => companionSettings, onDrew,
         saveSpot: spot => { companionSettings = saveCompanion(companionPath, spot); send({ type: 'companion', settings: companionSettings }); },
       });
     }
@@ -832,6 +852,9 @@ function registerDesktop({
     return { ok: true };
   });
 
+  // The number a screen you picked earlier has now
+  ipcMain.handle('desktop:screen-now', (_e, id) => nowId(String(id || '').slice(0, 24)));
+
   // What's playing right now, for the preview in Gel's window
   ipcMain.handle('desktop:media', async () => {
     if (!isWin) return { state: 'none' };
@@ -892,6 +915,8 @@ function registerDesktop({
   if (ipcMain.on) {
     // Where the pill is in the island's window, so Gel knows when the pointer is over it
     ipcMain.on('island:pong', e => { if (island && island.pong) island.pong(e && e.sender); });
+    ipcMain.on('island:press', (e, on) => { if (island && island.press && e && e.sender) island.press(on === true, e.sender); });
+    ipcMain.on('island:drew', (e, ok) => { if (island && island.drew && e && e.sender) island.drew(ok === true, e.sender); });
     ipcMain.on('island:hit', (e, r) => {
       if (!island || !r || typeof r !== 'object') return;
       const n = v => (Number.isFinite(Number(v)) ? Math.round(Number(v)) : null);
@@ -914,6 +939,8 @@ function registerDesktop({
     // From her own window (desktop/companion.js checks it really is hers)
     const hers = fn => (e, v) => { if (companion && e && e.sender) fn(e.sender, v); };
     ipcMain.on('companion:pong', hers(s => companion.pong(s)));
+    ipcMain.on('companion:press', hers((s, on) => { if (companion.press) companion.press(on === true, s); }));
+    ipcMain.on('companion:drew', hers((s, ok) => { if (companion.drew) companion.drew(ok === true, s); }));
     ipcMain.on('companion:over', hers((s, on) => companion.over(on === true, s)));
     ipcMain.on('companion:grab', hers((s, on) => companion.grab(on === true, s)));
     ipcMain.on('companion:fly', hers(s => companion.fly(s)));
@@ -1178,6 +1205,9 @@ function registerDesktop({
   let safeMode = false;
   function start({ safe = false } = {}) {
     safeMode = !!safe;
+    // (before the island and Yui, so they go to the right screen, and hear of changes after this)
+    watchScreens();
+    settleScreens();
     if (safeMode) { log('starting in safe mode: no island or animated wallpaper'); return false; }
     if (companionSettings.on && isWin) {
       const c = getCompanion();
@@ -1235,7 +1265,7 @@ function registerDesktop({
 
   // ---------- Gel's health (Desktop > Setup) ----------
   // How Gel's parts are doing, and the latest problems from its log
-  const PROBLEM = /stuck|stopped|too busy|unexpected|watchdog:|watchdog started it again|watchdog has gone|not responding|stopped answering|didn't|couldn't|could not|failed|safe mode|going back|gave up/i;
+  const PROBLEM = /stuck|stopped|too busy|unexpected|watchdog:|watchdog started it again|watchdog has gone|not responding|stopped answering|didn't|couldn't|could not|failed|safe mode|going back|gave up|has gone and|no new pictures/i;
   function recentProblems(max = 8) {
     const out = [];
     for (const f of ['gel.log', 'gel.log.old']) {
@@ -1274,6 +1304,12 @@ function registerDesktop({
       problems: recentProblems(),
     };
   }
+  // The graphics process started afresh: what was drawn once and kept is drawn again
+  function redraw() {
+    if (companion && companion.redraw) companion.redraw();
+    if (live && live.state().running) live.rebuild().catch(err => log(`animated wallpaper: ${err.message}`));
+    send({ type: 'redraw' });
+  }
   // Fix it: fresh helpers, fresh islands (the taskbar check hides Windows' taskbar again by itself)
   async function fixIt() {
     log('Fix it: starting the helpers and the islands afresh');
@@ -1291,6 +1327,8 @@ function registerDesktop({
     start,
     health,
     fixIt,
+    freshHelpers: why => { if (helper && helper.restart) helper.restart(why); },
+    redraw,
     beforeQuit,
     shutdown,
     keepsRunning: () => !safeMode && (liveState().on || islandSettings.on || companionSettings.on),

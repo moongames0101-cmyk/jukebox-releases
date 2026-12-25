@@ -423,6 +423,7 @@ test('the helper tells Gel about changes: windows opening and closing, full-scre
 });
 
 // ---------- The animated wallpaper windows ----------
+const PAGE_MS = 20000; // the limit on how long a page may take to open: not one of the timers these look at
 function fakeElectron() {
   const made = [];
   class FakeWin extends EventEmitter {
@@ -484,7 +485,7 @@ test('if Windows closes the wallpaper (Explorer restarting), Gel puts it back', 
   const { BrowserWindow, screen, made } = fakeElectron();
   const timers = [];
   const helper = { call: async cmd => (cmd === 'attach' ? 'classic' : true) };
-  const live = createLive({ BrowserWindow, screen, helper, appDir: '/gel', setTimer: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimer: () => {} });
+  const live = createLive({ BrowserWindow, screen, helper, appDir: '/gel', setTimer: (fn, ms) => (ms === PAGE_MS ? 0 : timers.push({ fn, ms })), clearTimer: () => {} });
   await live.start({ image: '/x.png', bg: '000000' });
   made[0].destroy();
   assert.equal(timers.length, 1);
@@ -498,7 +499,7 @@ test('when Windows refuses, Gel says why and keeps trying a few times', async ()
   const { BrowserWindow, screen } = fakeElectron();
   const timers = [];
   const helper = { call: async cmd => { if (cmd === 'attach') throw new Error("Gel couldn't find the layer behind your desktop icons"); return true; } };
-  const live = createLive({ BrowserWindow, screen, helper, appDir: '/gel', setTimer: (fn, ms) => { timers.push(ms); return timers.length; }, clearTimer: () => {} });
+  const live = createLive({ BrowserWindow, screen, helper, appDir: '/gel', setTimer: (fn, ms) => (ms === PAGE_MS ? 0 : timers.push(ms)), clearTimer: () => {} });
   const st = await live.start({ image: '/x.png', bg: '000000' });
   assert.equal(st.running, false);
   assert.match(st.error, /layer behind your desktop icons/);
@@ -673,7 +674,7 @@ test("quitting takes the wallpaper windows down at once and doesn't put them bac
   const { BrowserWindow, screen, made } = fakeElectron();
   const timers = [];
   const helper = { call: async cmd => (cmd === 'attach' ? 'classic' : true) };
-  const live = createLive({ BrowserWindow, screen, helper, appDir: '/gel', setTimer: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimer: () => {} });
+  const live = createLive({ BrowserWindow, screen, helper, appDir: '/gel', setTimer: (fn, ms) => (ms === PAGE_MS ? 0 : timers.push({ fn, ms })), clearTimer: () => {} });
   await live.start({ image: '/x.png', bg: '000000' });
   const res = live.dropAll();
   assert.ok(made.length === 2 && made.every(w => w.destroyed), 'every window is gone before Electron starts closing windows');
@@ -796,4 +797,38 @@ test('the helper hears which windows want attention, says where windows are, and
   const body = src.slice(i, src.indexOf('\n    }\n', i));
   assert.match(body, /\[GelBar\]::Windows\(\)/, "only a window in Gel's own list of app windows");
   for (const k of ['search = 0x53', 'taskview = 0x09', 'tray = 0x42']) assert.ok(src.includes(k), k);
+});
+
+test("each screen keeps its own wallpaper picture, and now playing its screen, though Windows gives them new numbers", async () => {
+  const { BrowserWindow, screen, made } = fakeElectron();
+  const nowId = id => ({ 71: '1', 72: '2' }[id] || String(id));
+  const live = createLive({ BrowserWindow, screen, helper: { call: async cmd => (cmd === 'attach' ? 'raised' : true) }, appDir: '/gel', exists: () => true, nowId });
+  await live.start({ image: '/main.png', images: { 71: '/one.png', 72: '/two.png' }, bg: '000000', media: true, mediaScreen: '72' });
+  const seen = made.map(w => JSON.parse(decodeURIComponent(w.hash)));
+  assert.deepEqual(seen.map(c => /(one|two|main)\.png/.exec(c.img)[1]), ['one', 'two']);
+  assert.deepEqual(seen.map(c => c.showMedia), [false, true]);
+  await live.stop();
+});
+
+test('a wallpaper page that crashes or never opens is started again', async () => {
+  const { BrowserWindow, screen, made } = fakeElectron(); const timers = [];
+  const listeners = []; const Base = BrowserWindow;
+  class Win extends Base { constructor(o) { super(o); this.webContents.on = (ev, fn) => listeners.push([ev, fn]); } }
+  const live = createLive({ BrowserWindow: Win, screen, helper: { call: async cmd => (cmd === 'attach' ? 'raised' : true) }, appDir: '/gel', setTimer: (fn, ms) => (ms === PAGE_MS ? 0 : timers.push({ fn, ms })), clearTimer: () => {} });
+  await live.start({ image: '/x.png', bg: '000000' });
+  const before = made.length; listeners.find(([ev]) => ev === 'render-process-gone')[1]({}, { reason: 'crashed' });
+  const again = timers.find(t => t.ms === 2500); assert.ok(again); await again.fn(); assert.ok(made.length > before);
+  await live.stop();
+  // Never opens
+  class Hang extends Base { loadFile() { return new Promise(() => {}); } }
+  const waits = []; const stuck = createLive({ BrowserWindow: Hang, screen, helper: { call: async () => true }, appDir: '/gel', setTimer: (fn, ms) => { waits.push({ fn, ms }); return waits.length; }, clearTimer: () => {} });
+  const up = stuck.start({ image: '/x.png', bg: '000000' }); await new Promise(r => setImmediate(r)); waits.find(t => t.ms === 20000).fn(); await up;
+  assert.ok(waits.some(t => t.ms === 2500), 'another go'); await stuck.stop();
+});
+
+test("a helper that let go of some of Gel's own lines says so in Gel's log", async () => {
+  const lines = []; const spawned = [];
+  const base = fakeSpawn(() => ({ ok: true, result: 1 }), spawned);
+  const h = createHelper({ dataDir: 'C:\\Gel', name: 'quick', log: l => lines.push(l), spawnImpl: (...a) => { const p = base(...a); p.stdout.read(); p.stdout.write('{"ready":true,"letgo":3}\r\n'); return p; } });
+  await h.call('ping'); assert.ok(lines.some(l => /let go of 3/.test(l)), lines.join('|')); h.stop();
 });

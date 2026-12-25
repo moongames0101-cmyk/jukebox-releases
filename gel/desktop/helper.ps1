@@ -17,6 +17,29 @@ using System;
 using System.Runtime.InteropServices;
 using System.Text;
 
+// A program started by Gel gets a copy of every handle Gel has marked to be passed on, and while
+// Gel starts one of its own processes (graphics, a window's page) that includes that process's line
+// to Gel. Kept open here, Gel would never notice that process ending: its windows would stand still
+// for good, clicks and all. So the first thing this helper does is let go of any that aren't its own.
+public static class GelPipes {
+  [DllImport("kernel32.dll")] static extern bool GetHandleInformation(IntPtr h, out uint flags);
+  [DllImport("kernel32.dll")] static extern uint GetFileType(IntPtr h);
+  [DllImport("kernel32.dll")] static extern IntPtr GetStdHandle(int n);
+  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+  public static int LetGo() {
+    IntPtr a = GetStdHandle(-10), b = GetStdHandle(-11), c = GetStdHandle(-12);
+    int n = 0;
+    for (int v = 4; v < 0x8000; v += 4) {
+      IntPtr h = new IntPtr(v);
+      uint flags;
+      // Passed on by Gel (1: can be inherited), a pipe (3), and not this helper's own input or output
+      if (h == a || h == b || h == c || !GetHandleInformation(h, out flags) || (flags & 1) == 0 || GetFileType(h) != 3) continue;
+      if (CloseHandle(h)) n++;
+    }
+    return n;
+  }
+}
+
 public static class GelDesk {
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
   [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
@@ -231,6 +254,8 @@ public static class GelDesk {
   }
 }
 '@
+$letGo = 0
+if (-not $env:GEL_KEEP_PIPES) { try { $letGo = [GelPipes]::LetGo() } catch { $letGo = 0 } }
 
 # Registry values Gel may read and change, all under HKEY_CURRENT_USER.
 $Allowed = @{
@@ -1164,7 +1189,7 @@ function Invoke-Gel([string]$cmd, $a) {
   }
 }
 
-[Console]::Out.WriteLine('{"ready":true}')
+[Console]::Out.WriteLine(('{"ready":true,"letgo":' + $letGo + '}'))
 [Console]::Out.Flush()
 
 while ($true) {
