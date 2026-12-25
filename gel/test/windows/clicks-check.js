@@ -50,8 +50,17 @@ public static class G {
   static void Send(uint flags, int x, int y) {
     var i = new INPUT[1]; i[0].type = 0;
     i[0].mi.dx = x * 65535 / (GetSystemMetrics(0) - 1); i[0].mi.dy = y * 65535 / (GetSystemMetrics(1) - 1); i[0].mi.dwFlags = flags | 0x8000;
-    SendInput(1, i, Marshal.SizeOf(typeof(INPUT)));
+    sent = SendInput(1, i, Marshal.SizeOf(typeof(INPUT)));
   }
+  [DllImport("user32.dll")] static extern bool GetCursorPos(out POINT p);
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll", SetLastError = true)] static extern IntPtr OpenInputDesktop(uint f, bool i, uint a);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool GetUserObjectInformation(IntPtr h, int i, StringBuilder s, int n, out int need);
+  public static string Mouse() {
+    POINT p; bool ok = GetCursorPos(out p); int e = Marshal.GetLastWin32Error(); var d = OpenInputDesktop(0, false, 1); int e2 = Marshal.GetLastWin32Error(); var n = new StringBuilder(100); int need; if (d != IntPtr.Zero) GetUserObjectInformation(d, 2, n, 200, out need);
+    return "mouse " + ok + " " + p.x + "," + p.y + " (sent " + sent + "), in front " + Name(GetForegroundWindow()) + ", desktop " + n + (d == IntPtr.Zero ? " error " + e2 : "") + ", screen " + GetSystemMetrics(0) + "x" + GetSystemMetrics(1);
+  }
+  static uint sent;
   public static string Move(int x, int y) { Send(1, x, y); return "ok"; }
   public static string Down(int x, int y) { Send(3, x, y); return "ok"; }
   public static string Up(int x, int y) { Send(5, x, y); return "ok"; }
@@ -179,7 +188,7 @@ async function start({ wallpaper, env = {} }) {
   await sleep(9000); // her hello, the wallpaper going behind the icons, the taskbar going
   await yui(COUNT); await isl(COUNT);
 }
-async function stop() { if (gel) { const g = gel; gel = null; try { g.kill(); } catch (_) { /* gone */ } await sleep(3500); } }
+async function stop() { if (gel) { const g = gel; gel = null; try { g.kill(); } catch (_) { /* gone */ } await sleep(3500); } try { execFileSync('taskkill', ['/f', '/im', 'electron.exe'], { stdio: 'ignore' }); await sleep(1500); } catch (_) { /* none left */ } }
 const alive = () => { try { return Date.now() - fs.statSync(path.join(dataDir, 'gel-alive')).mtimeMs < 5000; } catch (_) { return false; } };
 
 const AWAY = [820, 420];
@@ -292,12 +301,34 @@ async function trouble() {
   } finally { await stop(); }
 }
 
+// Looking closer (GEL_CLICKS_ONLY)
+async function sleepy() {
+  await start({ wallpaper: true });
+  const how = async t => { const f = await face(); note(`   ${t}: ${await native('Mouse')} | under her ${await native('Under', ...f)} | Yui ${await native('Ex', 'Gel companion')} | ${await yui('JSON.stringify([screenX, screenY, innerWidth, innerHeight, devicePixelRatio, screen.width, screen.height])')}`); };
+  try {
+    await reacts('before'); await how('before');
+    note(await native('Screens', 2)); await sleep(12000); await how('asleep'); await glide([400, 300]); await how('moved'); note(await native('Screens', -1)); await sleep(1000); await how('on 1 s'); await sleep(3000); await how('on 4 s');
+    const f = await face(); await glide(f); await sleep(400); await how('mouse on her'); await reacts('after'); await how('after'); await sleep(15000); await reacts('20 s after'); await how('20 s after');
+    note(`log: ${fs.readFileSync(path.join(dataDir, 'gel.log'), 'utf8').trim().split(/\r?\n/).slice(-14).join(' / ')}`);
+  } finally { await stop(); }
+}
+async function explorer() {
+  for (const wallpaper of [true, false, true]) {
+    await start({ wallpaper });
+    try {
+      gel.on('exit', c => note(`   Gel ended: ${c}`));
+      try { execFileSync('taskkill', ['/f', '/im', 'explorer.exe']); } catch (_) { /* gone */ } await sleep(3000); spawn('explorer.exe', [], { detached: true, stdio: 'ignore' }).unref(); await sleep(15000); await reacts(`Explorer started again, wallpaper ${wallpaper}`);
+      note(`log: ${fs.readFileSync(path.join(dataDir, 'gel.log'), 'utf8').trim().split(/\r?\n/).slice(-9).join(' / ')}`);
+    } catch (err) { note(err.message); } finally { await stop(); }
+  }
+}
+
 (async () => {
   answers.push(() => {}); // 'ready'
   await sleep(4000);
   try {
     const only = process.env.GEL_CLICKS_ONLY || '';
-    for (const [name, part] of Object.entries({ lines, round: () => round('everything on', true, false), trouble, mending })) if (!only || only.split(',').includes(name)) await part();
+    for (const [name, part] of Object.entries({ lines, round: () => round('everything on', true, false), trouble, mending, sleepy, explorer })) if (only ? only.split(',').includes(name) : !['sleepy', 'explorer'].includes(name)) await part();
   } catch (err) { problems.push(err.stack || err.message); note(err.stack || err.message); } finally {
     await stop();
     // Ended with End task, so to speak: that must not count as a crash for the next check's Gel
