@@ -36,8 +36,7 @@ jobs:
       - name: Install
         run: npm ci
 
-      - name: Clicks
-        timeout-minutes: 15
-        env:
-          GEL_CLICKS_EXPLORE: '1'
-        run: node test/windows/clicks-check.js
+      - name: Graphics
+        timeout-minutes: 14
+        run: |
+          for v in "kill plain" "kill clear" "crash clear" "hang clear" "kill3 clear"; do set -- $v; PROBE_HOW=$1 PROBE_LOOK=$2 npx electron test/windows/gpu-probe.js --enable-logging=stderr 2>&1 | grep -v "DevTools\|dbus" | cut -c1-420 | head -60; done
