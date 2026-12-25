@@ -227,8 +227,10 @@ async function round(label, wallpaper, detach) {
 
     // The mouse resting on her while a full-screen window comes and goes
     const f = await face(); await glide(f); await sleep(500);
-    const full = spawn('powershell.exe', ['-NoProfile', '-STA', '-Command', "Add-Type -AssemblyName System.Windows.Forms; $f = New-Object Windows.Forms.Form; $f.FormBorderStyle = 'None'; $f.Bounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $f.TopMost = $false; $t = New-Object Windows.Forms.Timer; $t.Interval = 5000; $t.Add_Tick({ $f.Close() }); $t.Start(); $f.Add_Shown({ $f.Activate() }); [void]$f.ShowDialog()"], { stdio: 'ignore' });
+    const full = spawn('powershell.exe', ['-NoProfile', '-STA', '-Command', "Add-Type -AssemblyName System.Windows.Forms; $f = New-Object Windows.Forms.Form; $f.FormBorderStyle = 'None'; $f.Bounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $f.TopMost = $false; $t = New-Object Windows.Forms.Timer; $t.Interval = 13000; $t.Add_Tick({ $f.Close() }); $t.Start(); $f.Add_Shown({ $f.Activate() }); [void]$f.ShowDialog()"], { stdio: 'ignore' });
     await new Promise(r => full.on('exit', r)); await sleep(9500);
+    const went = fs.readFileSync(path.join(dataDir, 'gel.log'), 'utf8').trim().split(/\r?\n/).slice(-12); expect(went.some(l => /hidden: a full-screen/.test(l)) && went.some(l => /island on screen .* back/.test(l)), `${label}: the island was out of the way of the full-screen window, and came back`);
+    await reacts(`${label}: after a full-screen window`);
     const st = await yui('document.visibilityState'); const r1 = await clickYui({ move: false }); 
     expect(r1 >= 0, `${label}: after a full-screen window, a click without moving the mouse first (${r1} ms, page ${st}, style ${await native('Ex', 'Gel companion')}, under it ${await native('Under', ...f)})`);
     const r2 = await clickYui(); expect(r2 >= 0, `${label}: and coming back to her (${r2} ms)`);

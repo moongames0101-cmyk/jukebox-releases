@@ -39,5 +39,5 @@ jobs:
       - name: Clicks
         timeout-minutes: 15
         env:
-          GEL_CLICKS_ONLY: 'sleepy,explorer'
+          GEL_CLICKS_ONLY: ''
         run: node test/windows/clicks-check.js
