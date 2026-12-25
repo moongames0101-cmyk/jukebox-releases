@@ -54,6 +54,12 @@ jobs:
         timeout-minutes: 5
         run: node test/windows/companion-check.js
 
+      # A real mouse on Yui and the island while the graphics process ends or hangs, the screens
+      # change or sleep, and Explorer stalls: every click has to arrive and show on the screen
+      - name: Check clicks always work
+        timeout-minutes: 12
+        run: node test/windows/clicks-check.js
+
       # Gel carries Spicetify (for Spotify themes) and the portable TranslucentTB (for the glass
       # taskbar), both unchanged from their own latest releases, with their licences. They end up
       # in Gel's install folder under resources\vendor.
