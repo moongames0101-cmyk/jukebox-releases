@@ -8,12 +8,20 @@ const listen = channel => cb => {
   return () => ipcRenderer.removeListener(channel, handler);
 };
 
-// Gel asks every 10 seconds whether this island's page is still there (see desktop/island.js)
-ipcRenderer.on('island:ping', () => ipcRenderer.send('island:pong'));
+// Gel asks every 10 seconds whether this page is still there (see desktop/island.js). It answers
+// at once, and a moment later says whether it also got a new picture: a page can be perfectly
+// well while nothing it draws reaches the screen (see desktop/pulse.js).
+ipcRenderer.on('island:ping', () => {
+  ipcRenderer.send('island:pong');
+  let drew = false;
+  const ask = requestAnimationFrame(() => { drew = true; });
+  setTimeout(() => { cancelAnimationFrame(ask); ipcRenderer.send('island:drew', drew); }, 2500);
+});
 
 contextBridge.exposeInMainWorld('islandApi', {
   ready: () => ipcRenderer.invoke('island:ready'),
   hit: rect => ipcRenderer.send('island:hit', rect),
+  press: on => ipcRenderer.send('island:press', !!on),
   control: (action, position) => ipcRenderer.invoke('island:control', { action, position }),
   volume: req => ipcRenderer.invoke('island:volume', req || {}),
   gel: action => ipcRenderer.invoke('island:gel', { action }),

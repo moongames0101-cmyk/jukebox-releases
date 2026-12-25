@@ -15,7 +15,9 @@ const overlaps = (a, r) => !!r && a.x < r.right && a.x + a.width > r.left && a.y
   && Math.min(a.x + a.width, r.right) - Math.max(a.x, r.left) >= a.width * 0.9
   && Math.min(a.y + a.height, r.bottom) - Math.max(a.y, r.top) >= a.height * 0.9;
 
-function createLive({ BrowserWindow, screen, helper, appDir, attachHow = '', onChange = () => {}, log = () => {}, setTimer = setTimeout, clearTimer = clearTimeout, exists = fs.existsSync, now = Date.now }) {
+const OPEN_MS = 20000; // a wallpaper page that hasn't opened after this long is given up on
+
+function createLive({ BrowserWindow, screen, helper, appDir, attachHow = '', onChange = () => {}, log = () => {}, nowId = String, setTimer = setTimeout, clearTimer = clearTimeout, exists = fs.existsSync, now = Date.now }) {
   const page = path.join(appDir, 'src', 'desktop', 'live.html');
   let wins = [];
   let config = null;
@@ -87,7 +89,20 @@ function createLive({ BrowserWindow, screen, helper, appDir, attachHow = '', onC
       changed();
       scheduleRetry('the desktop restarted');
     });
-    await win.loadFile(page, { hash });
+    // Its page crashed: put back like one Windows closed
+    win.webContents.on('render-process-gone', (_e, d) => {
+      if (entry.purposely || (d && d.reason === 'clean-exit')) return;
+      log(`animated wallpaper page stopped (${d && d.reason})`);
+      scheduleRetry('its page stopped');
+    });
+    let slow = null;
+    try {
+      await Promise.race([win.loadFile(page, { hash }), new Promise((_r, no) => { slow = setTimer(() => no(new Error('its page took too long to open')), OPEN_MS); })]);
+    } catch (err) {
+      entry.purposely = true;
+      if (!win.isDestroyed()) win.destroy();
+      throw err;
+    } finally { if (slow) clearTimer(slow); }
     return entry;
   }
 
@@ -99,7 +114,8 @@ function createLive({ BrowserWindow, screen, helper, appDir, attachHow = '', onC
       const stamp = Date.now();
       // Each screen has a picture painted for its shape; the main one stands in if it's missing
       const imageFor = d => {
-        const own = config.images && config.images[String(d.id)];
+        const mine = config.images || {}, id = String(d.id);
+        const own = mine[id] || mine[Object.keys(mine).find(k => nowId(k) === id)];
         return pathToFileURL(own && exists(own) ? own : config.image).href + '?v=' + stamp;
       };
       try {
@@ -209,7 +225,7 @@ function createLive({ BrowserWindow, screen, helper, appDir, attachHow = '', onC
   // Which screens show the now-playing card: all of them, or the one you picked
   // (the main screen if the one you picked isn't plugged in).
   function mediaScreens(displays) {
-    const want = config && config.media ? String(config.mediaScreen || 'all') : 'none';
+    const want = config && config.media ? nowId(String(config.mediaScreen || 'all')) : 'none';
     const found = displays.some(d => String(d.id) === want);
     const primary = screen.getPrimaryDisplay ? screen.getPrimaryDisplay().id : displays[0] && displays[0].id;
     return displays.map(d => Object.assign({}, d, {

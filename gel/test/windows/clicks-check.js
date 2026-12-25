@@ -1,6 +1,7 @@
 // Runs on the Windows build machine: clicks have to reach Gel whatever Windows is doing. Gel runs
 // the way its owner has it (animated wallpaper, island as the taskbar, Yui) and a real mouse
-// clicks Yui and the island while things go wrong around them.
+// clicks Yui and the island while things go wrong around them. A click counts when it arrives, she
+// does something, and the screen shows it: Gel's windows once stood still with all else fine.
 const { spawn, execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
@@ -10,7 +11,6 @@ const electron = require('electron');
 
 const dataDir = path.join(process.env.APPDATA, 'Gel', 'desktop');
 const PORT = 9446;
-const EXPLORE = process.env.GEL_CLICKS_EXPLORE === '1';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const problems = [], notes = [];
 const note = t => { notes.push(t); console.log(t); };
@@ -18,7 +18,7 @@ const note = t => { notes.push(t); console.log(t); };
 // ---------- A pretend mouse, and a look at how Windows hands out input ----------
 const NATIVE = `
 $ErrorActionPreference = 'Stop'
-Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
+Add-Type -ReferencedAssemblies System.Drawing, System.Core -TypeDefinition @'
 using System;
 using System.Text;
 using System.Diagnostics;
@@ -86,6 +86,19 @@ public static class G {
   public static string Suspend() { held = OpenThread(2, false, Desk()); return "suspended " + SuspendThread(held); }
   public static string Resume() { return "resumed " + ResumeThread(held); }
   public static string Desktop() { return "" + SetForegroundWindow(FindWindow("Progman", null)); }
+  // Starts a program the way Gel does, while a line that isn't its business is open and can be passed
+  // on. Our end of that line closes: does the program let go of it, or keep it open?
+  public static string Line(string file, string args, int keep) {
+    using (var line = new System.IO.Pipes.AnonymousPipeServerStream(System.IO.Pipes.PipeDirection.In, System.IO.HandleInheritability.Inheritable)) {
+      var i = new ProcessStartInfo("powershell.exe", "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + file + "\" " + args);
+      i.UseShellExecute = false; i.CreateNoWindow = true; i.RedirectStandardInput = true; i.RedirectStandardOutput = true;
+      if (keep == 1) i.EnvironmentVariables["GEL_KEEP_PIPES"] = "1";
+      var p = Process.Start(i); line.DisposeLocalCopyOfClientHandle();
+      var end = System.Threading.Tasks.Task.Run(() => line.ReadByte());
+      bool gone = end.Wait(20000), over = p.HasExited; if (!over) { p.Kill(); p.WaitForExit(); }
+      return over ? "ended by itself (" + p.ExitCode + ")" : gone ? "let go" : "kept";
+    }
+  }
   public static string Ex(string title) { var h = FindWindow(null, title); return h == IntPtr.Zero ? "gone" : GetWindowLong(h, -20).ToString("x"); }
 }
 '@
@@ -150,14 +163,14 @@ function png(w, h) {
 const files = {};
 const keep = (name, data) => { const f = path.join(dataDir, name); files[name] = fs.existsSync(f) ? fs.readFileSync(f) : null; if (data === null) { try { fs.unlinkSync(f); } catch (_) { /* none */ } } else fs.writeFileSync(f, JSON.stringify(data)); };
 let gel = null, yui = null, isl = null;
-async function start({ wallpaper }) {
+async function start({ wallpaper, env = {} }) {
   fs.mkdirSync(dataDir, { recursive: true });
   const img = path.join(dataDir, 'clicks-check.png'); fs.writeFileSync(img, png(640, 360));
   keep('gel-runs.json', null); keep('gel-restarts.txt', null);
   keep('companion.json', { on: true, spot: 0.25, size: 300, random: false, walk: false, talk: false });
   keep('island.json', { on: true, taskbar: true, popups: { song: false, volume: false, gel: false }, notes: { on: false, off: [] } });
   keep('live.json', { on: wallpaper, config: { effect: 'stars', colors: ['FFFFFF'], glow: ['FF9EC4'], amount: 1, speed: 1, bg: '0E0A1E', pauseCovered: true, media: false, image: img } });
-  gel = spawn(electron, [`--remote-debugging-port=${PORT}`, path.join(__dirname, '..', '..'), '--gel-background'], { stdio: 'inherit' });
+  gel = spawn(electron, [`--remote-debugging-port=${PORT}`, path.join(__dirname, '..', '..'), '--gel-background', '--gel-watchdog'], { stdio: 'inherit', env: Object.assign({}, process.env, env) });
   yui = await page(/companion\.html/); isl = await page(/island\.html/);
   if (!yui || !isl) throw new Error('Yui or the island never opened');
   for (let i = 0; i < 40 && !(await yui('!!window.gelYui && gelYui.player.running')); i++) await sleep(250);
@@ -235,22 +248,29 @@ async function reactsNow(label) {
   await sleep(2500);
 }
 const pids = async () => JSON.parse(execFileSync('powershell.exe', ['-NoProfile', '-Command', "@(Get-CimInstance Win32_Process | Where-Object { ($_.Name -eq 'electron.exe') -or ($_.Name -eq 'powershell.exe' -and $_.CommandLine -match 'helper.ps1') } | ForEach-Object { @{ pid = $_.ProcessId; what = $(if ($_.CommandLine -match '--type=([a-z-]+)') { $Matches[1] } else { $_.Name }) } }) | ConvertTo-Json -Compress"], { encoding: 'utf8' }));
-async function which() {
-  for (const v of [{ i: 1, old: 1 }, { i: 1 }, { w: 1, old: 1 }, { w: 1 }, { y: 1, i: 1, t: 1, w: 1, old: 1 }, { y: 1, i: 1, t: 1, w: 1 }]) {
-    const label = JSON.stringify(v);
-    fs.mkdirSync(dataDir, { recursive: true }); const img = path.join(dataDir, 'clicks-check.png'); fs.writeFileSync(img, png(640, 360));
-    keep('gel-runs.json', null); keep('gel-restarts.txt', null);
-    keep('companion.json', { on: !!v.y, spot: 0.25, size: 300, random: false, walk: false, talk: false });
-    keep('island.json', { on: !!v.i, taskbar: !!v.t, popups: { song: false, volume: false, gel: false }, notes: { on: false, off: [] } });
-    keep('live.json', { on: !!v.w, config: { effect: 'stars', colors: ['FFFFFF'], glow: ['FF9EC4'], amount: 1, speed: 1, bg: '0E0A1E', pauseCovered: true, media: false, image: img } });
-    console.log(`>>> ${label}`);
-    gel = spawn(electron, [`--remote-debugging-port=${PORT}`, path.join(__dirname, '..', '..'), '--gel-background'], { stdio: 'inherit', env: Object.assign({}, process.env, v.old ? { GEL_KEEP_PIPES: '1' } : {}) });
-    await sleep(11000);
-    const re = v.y ? /companion\.html/ : v.i ? /island\.html/ : /live\.html/; const js = await page(re, 10);
-    const state = async n => note(`${label} ${n}: ${js ? await js(RAF) : 'no page'} frames, processes ${(await pids()).map(p => p.what).join(' ')}`);
-    await state('before'); const g = (await pids()).find(p => p.what === 'gpu-process'); if (g) process.kill(g.pid); await sleep(4000); await state('4 s after');
-    if (v.old) { for (const h of (await pids()).filter(p => p.what === 'powershell.exe')) { try { process.kill(h.pid); } catch (_) { /* gone */ } } await sleep(4000); await state('and once the helpers are closed'); }
-    await stop();
+// Everything Gel starts that stays running has to let go of a line that came along by accident
+async function lines() {
+  note('== lines');
+  const dir = path.join(process.env.RUNNER_TEMP || dataDir, 'gel-lines'); fs.mkdirSync(dir, { recursive: true });
+  const helper = path.join(__dirname, '..', '..', 'desktop', 'helper.ps1');
+  const G = require('../../desktop/guardian'), T = require('../../desktop/taskbar');
+  fs.writeFileSync(path.join(dir, 'w.ps1'), G.WATCHDOG_SCRIPT); fs.writeFileSync(path.join(dir, 'g.ps1'), T.GUARD_SCRIPT);
+  fs.writeFileSync(path.join(dir, G.WATCHDOG_TOKEN), 'abc'); fs.writeFileSync(path.join(dir, G.HEARTBEAT_FILE), '1'); fs.writeFileSync(path.join(dir, T.GUARD_TOKEN), `abc ${process.pid} 0`);
+  const old = await native('Line', helper, '', 1); expect(old === 'kept', `without the fix, Gel's helper keeps Gel's line open: ${old}`);
+  const now = await native('Line', helper, '', 0); expect(now === 'let go', `Gel's helper lets go of it: ${now}`);
+  const dog = await native('Line', path.join(dir, 'w.ps1'), `-GelPid ${process.pid} -Token abc`, 0); expect(dog === 'let go', `Gel's watchdog lets go of it: ${dog}`);
+  const bar = await native('Line', path.join(dir, 'g.ps1'), `-GelPid ${process.pid} -Token abc`, 0); expect(bar === 'let go', `the taskbar's watcher lets go of it: ${bar}`);
+}
+// Should a line be kept all the same (GEL_KEEP_PIPES: the way it used to be), Gel mends itself
+async function mending() {
+  for (let i = 1; i <= 2; i++) {
+    await start({ wallpaper: true, env: { GEL_KEEP_PIPES: '1' } });
+    try {
+      note(`== mending ${i}`); const g = (await pids()).find(p => p.what === 'gpu-process'); process.kill(g.pid);
+      for (let n = 0; n < 6; n++) { await glide([600 + n * 10, 400]); await sleep(4000); }
+      await reacts(`the graphics process ended without Gel being told, 25 s later (${i})`);
+      note(`log: ${fs.readFileSync(path.join(dataDir, 'gel.log'), 'utf8').trim().split(/\r?\n/).filter(l => /graphics/.test(l)).slice(-5).join(' / ')}`);
+    } finally { await stop(); }
   }
 }
 async function trouble() {
@@ -261,7 +281,7 @@ async function trouble() {
     const gpu = () => list.find(p => p.what === 'gpu-process');
     process.kill(gpu().pid); await sleep(5000); await reacts('the graphics process stopped once, 5 s later'); await sleep(35000); await reacts('and 45 s later');
     list = await pids(); note(await native('Freeze', gpu().pid)); await sleep(6000); note(await native('Thaw')); await sleep(3000); await reacts('the graphics process stood still for 6 s');
-    list = await pids(); note(await native('Freeze', gpu().pid)); await sleep(25000); try { note(await native('Thaw')); } catch (_) { /* replaced */ } await sleep(4000); await reacts('the graphics process stood still for 25 s');
+    list = await pids(); note(await native('Freeze', gpu().pid)); for (let i = 0; i < 25; i++) { await native('Move', 600 + i, 400); await sleep(1000); } try { note(await native('Thaw')); } catch (_) { /* replaced */ } await sleep(8000); await reacts('the graphics process stood still for 25 s');
     note(await native('Modes')); note(await native('Mode', 1280, 720)); await sleep(5000); at = [500, 400]; await reacts('another resolution'); note(await native('Mode', 1024, 768)); await sleep(5000); await reacts('and back');
     note(await native('Screens', 2)); await sleep(12000); await glide([400, 300]); note(await native('Screens', -1)); await sleep(4000); await reacts('the screens slept');
     for (const h of (await pids()).filter(p => p.what === 'powershell.exe')) { try { process.kill(h.pid); } catch (_) { /* gone */ } } await sleep(6000); await reacts("Gel's helpers stopped");
@@ -274,9 +294,12 @@ async function trouble() {
   answers.push(() => {}); // 'ready'
   await sleep(4000);
   try {
-    if (EXPLORE) await which(); else await round('everything on', true, false);
+    const only = process.env.GEL_CLICKS_ONLY || '';
+    for (const [name, part] of Object.entries({ lines, round: () => round('everything on', true, false), trouble, mending })) if (!only || only.split(',').includes(name)) await part();
   } catch (err) { problems.push(err.stack || err.message); note(err.stack || err.message); } finally {
     await stop();
+    // Ended with End task, so to speak: that must not count as a crash for the next check's Gel
+    files['gel-runs.json'] = null; files['gel-restarts.txt'] = null;
     for (const [n, b] of Object.entries(files)) { const f = path.join(dataDir, n); try { if (b) fs.writeFileSync(f, b); else fs.unlinkSync(f); } catch (_) { /* tidy-up only */ } }
     try { ps.kill(); } catch (_) { /* gone */ }
   }

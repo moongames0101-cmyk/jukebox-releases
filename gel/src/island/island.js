@@ -105,6 +105,7 @@
     const x = (window.innerWidth - w) / 2;
     api.hit({ x: Math.round(x - 24), y: 0, width: Math.round(w + 48), height: Math.round(8 + h + 14) });
   }
+  window.addEventListener('resize', reportHit); // (another screen, or becoming the taskbar)
   function clearPop() { if (st.popTimer) { clearTimeout(st.popTimer); st.popTimer = null; } }
   function rest() { if (!st.hover && !st.popTimer) setView(restView()); }
   function pop(view, ms) {
@@ -127,6 +128,7 @@
       else if (!OPEN_VIEWS.includes(st.view)) setView(hoverView());
     } else {
       st.hover = false;
+      setPressed(false);
       clearTimeout(st.closeTimer);
       // A reply being written stays open until it's sent or you press Esc
       st.closeTimer = setTimeout(() => { if (!st.hover && st.view !== 'reply') setView(restView()); }, CLOSE_MS);
@@ -337,7 +339,7 @@
     st.note = 'Painting…';
     renderGel();
     try {
-      if (document.fonts) await document.fonts.load('800 64px "Gel Display"').catch(() => {});
+      if (document.fonts) await Promise.race([document.fonts.load('800 64px "Gel Display"').catch(() => {}), new Promise(r => setTimeout(r, 4000))]);
       let displays = [];
       try { displays = await dapi.displays(); } catch (_) { displays = []; }
       const payload = await A.buildPayload({ D, theme, settings, displays, render: (w, h, p) => renderPng(theme, settings, w, h, p) });
@@ -722,7 +724,22 @@
     b.append(dot);
     return b;
   }
+  // A button is down on the island. Meanwhile Gel keeps it clickable, and the dock isn't redrawn:
+  // a tile swapped for a new one between pressing and letting go would lose the click.
+  let pressed = false;
+  function setPressed(on) {
+    if (on === pressed) return;
+    pressed = on;
+    api.press(on);
+    if (!on) setTimeout(() => { if (!pressed && st.dock.waiting) { st.dock.waiting = false; renderDock(); } }, 0);
+  }
+  window.addEventListener('pointerdown', () => setPressed(true), true);
+  for (const ev of ['pointerup', 'pointercancel']) window.addEventListener(ev, () => setPressed(false), true);
+  window.addEventListener('pointermove', e => { if (pressed && !e.buttons) setPressed(false); }, true);
+  window.addEventListener('blur', () => setPressed(false));
+
   function renderDock() {
+    if (pressed) { st.dock.waiting = true; return; }
     const items = st.dock.items;
     const sig = JSON.stringify(items.map(i => [i.id, i.name, i.running, i.front, i.count, i.pinned, !!i.attention, i.icon ? i.icon.length : 0]));
     if (sig !== st.dock.sig) {
@@ -772,7 +789,8 @@
   }
   const dock = $('.face-dock');
   dock.addEventListener('click', async e => {
-    if (st.dock.drag && st.dock.drag.moved) return;
+    // The click that ends moving an app along the dock isn't a click on it
+    if (st.dock.drag && st.dock.drag.moved && st.dock.drag.to != null) return;
     const m = e.target.closest('[data-m]');
     if (m) { await menuAction(m.dataset.m); return; }
     const pv = e.target.closest('[data-pv]');
@@ -953,6 +971,7 @@
   // Drag a pinned app along the row to put it somewhere else
   const tilesBox = $('.tiles');
   tilesBox.addEventListener('pointerdown', e => {
+    st.dock.drag = null; // whatever was left of an earlier one
     const tile = e.button === 0 && e.target.closest('[data-pinned]');
     if (!tile) return;
     st.dock.drag = { id: tile.dataset.app, tile, x: e.clientX, moved: false, to: null, pointer: e.pointerId };
@@ -962,10 +981,11 @@
   tilesBox.addEventListener('pointermove', e => {
     const d = st.dock.drag;
     if (!d || e.pointerId !== d.pointer) return;
+    // The button came up somewhere else: nothing is being dragged any more
+    if (!(e.buttons & 1)) { d.to = null; endDrag(e); return; }
     if (!d.moved) {
-      if (Math.abs(e.clientX - d.x) < 6) return;
+      if (Math.abs(e.clientX - d.x) < 10) return;
       d.moved = true;
-      try { tilesBox.setPointerCapture(e.pointerId); } catch (_) { /* fine without */ }
       d.tile.classList.add('dragging');
       closePanel();
     }
@@ -982,22 +1002,26 @@
     if (slot < tiles.length) tiles[slot].classList.add('drop-before');
     else tiles[tiles.length - 1].classList.add('drop-after');
     d.to = slot > from ? slot - 1 : slot;
+    // Only now is it really being moved: up to here, letting go is still a click on the app
+    if (!d.caught) { d.caught = true; try { tilesBox.setPointerCapture(e.pointerId); } catch (_) { /* fine without */ } }
   });
   async function endDrag(e) {
     const d = st.dock.drag;
-    if (!d || (e && e.pointerId !== d.pointer)) return;
+    if (!d || d.done || (e && e.pointerId !== d.pointer)) return;
+    d.done = true;
     d.tile.classList.remove('dragging');
     clearDropMarks();
+    // The click that ends a drag isn't a click on the app; the next one is, whether or not
+    // Windows has answered about the move yet
+    setTimeout(() => { if (st.dock.drag === d) st.dock.drag = null; }, 0);
     if (d.moved && d.to != null) {
       try { await api.move(d.id, d.to); } catch (_) { /* stays where it was */ }
       st.dock.sig = '';
       loadDock();
     }
-    // The click that ends a drag isn't a click on the app
-    setTimeout(() => { if (st.dock.drag === d) st.dock.drag = null; }, 0);
   }
-  tilesBox.addEventListener('pointerup', endDrag);
-  tilesBox.addEventListener('pointercancel', endDrag);
+  window.addEventListener('pointerup', endDrag); // (also when it's let go of beside the apps)
+  window.addEventListener('pointercancel', e => { if (st.dock.drag) st.dock.drag.to = null; endDrag(e); });
 
   // An app that wants you (Windows flashes it): the island says which, and its tile pulses
   function onAttention(a) {

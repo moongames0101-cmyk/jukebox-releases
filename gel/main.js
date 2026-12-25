@@ -7,6 +7,7 @@ const { autoUpdater } = require('electron-updater');
 const { registerRoblox } = require('./roblox/ipc');
 const { registerYoutube } = require('./youtube/ipc');
 const { registerDesktop, BACKGROUND_ARG } = require('./desktop/ipc');
+const { createPulse } = require('./desktop/pulse');
 const { createGuardian } = require('./desktop/guardian');
 const U = require('./desktop/updates');
 
@@ -407,6 +408,8 @@ const desktop = registerDesktop({
   desktopCapturer,
   preloadIsland: path.join(__dirname, 'preload-island.js'),
   preloadCompanion: path.join(__dirname, 'preload-companion.js'),
+  // One of the island's or Yui's windows says whether it got a new picture (desktop/pulse.js)
+  onDrew: ok => { if (pulse) pulse.drew(ok); },
   openTab: tab => showMainWindow(tab),
   openMain: () => showMainWindow(),
   quit: () => app.quit(),
@@ -462,6 +465,53 @@ function goBack(plan) {
   if (guardian) guardian.goingBack();
   setTimeout(() => app.quit(), 1500);
   return true;
+}
+
+// ---------- Gel's pulse (desktop/pulse.js) ----------
+// Gel's windows are all drawn by one graphics process. If that ends or hangs without Electron
+// putting it right, they stand still and no button seems to work: the pulse notices and mends it.
+const PULSE_WANTED = IS_WIN && !process.argv.includes('--gel-desktop-selftest');
+let pcLocked = false, pcAsleep = false, pcBackAt = Date.now();
+const pulse = PULSE_WANTED ? createPulse({
+  dataDir: desktop.dataDir, log: line => desktop.log(line),
+  graphicsPid: () => { const m = app.getAppMetrics().find(x => x.type === 'GPU'); return m ? m.pid : 0; },
+  running: pid => { try { process.kill(pid, 0); return true; } catch (err) { return err.code === 'EPERM'; } },
+  // Only while somebody is using the PC: nothing has to be drawn for a locked or sleeping one
+  here: () => !pcLocked && !pcAsleep && Date.now() - pcBackAt > 20000 && powerMonitor.getSystemIdleTime() < 15,
+  letGo: () => desktop.freshHelpers('so Gel notices its graphics process has gone'),
+  endGraphics: pid => { try { process.kill(pid); } catch (err) { desktop.log(`graphics: ${err.message}`); } },
+  restartGel: why => restartGel(why),
+}) : null;
+function watchGraphics() {
+  if (!pulse) return;
+  const back = () => { pcBackAt = Date.now(); pulse.fresh(); };
+  powerMonitor.on('lock-screen', () => { pcLocked = true; });
+  powerMonitor.on('unlock-screen', () => { pcLocked = false; back(); });
+  powerMonitor.on('suspend', () => { pcAsleep = true; });
+  powerMonitor.on('resume', () => { pcAsleep = false; back(); });
+  pulse.start();
+  // Gel's own window is asked while it's in front (the island and Yui are asked by their own files)
+  setInterval(() => { if (win && !win.isDestroyed() && win.isFocused() && !win.isMinimized()) win.webContents.send('gel:ping'); }, 10000).unref();
+  ipcMain.on('gel:drew', (e, ok) => { if (win && !win.isDestroyed() && e.sender === win.webContents) pulse.drew(ok === true); });
+}
+// One of the processes Electron runs beside Gel has ended. Electron starts another by itself; what
+// was drawn and kept in the graphics one is gone, so everything is drawn again.
+let redrawSoon = null;
+app.on('child-process-gone', (_e, d) => {
+  if (!d || d.reason === 'clean-exit') return;
+  desktop.log(`Gel's ${d.type === 'GPU' ? 'graphics' : d.name || d.type} process stopped (${d.reason}, ${d.exitCode}); Windows starts another`);
+  if (d.type !== 'GPU') return;
+  clearTimeout(redrawSoon);
+  redrawSoon = setTimeout(() => desktop.redraw(), 3000);
+});
+// The last resort: Gel ends properly and starts itself again, in the background unless its window is open
+function restartGel(why) {
+  if (busy) { setTimeout(() => restartGel(why), 5000); return; } // Spicetify is in the middle of something
+  if (updateState.state === 'ready') { desktop.log('graphics: an update is ready, so that goes in now too'); installUpdate(); return; }
+  const args = process.argv.slice(1).filter(a => a !== BACKGROUND_ARG && !a.startsWith('--gel-recovered='));
+  if (!(win && !win.isDestroyed() && win.isVisible() && !win.isMinimized())) args.push(BACKGROUND_ARG);
+  app.relaunch({ args });
+  app.quit();
 }
 
 // Used by the Windows build check only (test/windows/watchdog-check.js): Gel freezes or crashes
@@ -623,7 +673,28 @@ function createWindow() {
   });
   win.webContents.on('will-navigate', e => e.preventDefault());
   win.on('closed', () => { win = null; });
+  mendWindow(win);
   win.loadFile(path.join(__dirname, 'src', 'index.html'));
+}
+
+// Gel's window whose page crashed or hangs would have nothing but dead buttons: its page is opened
+// again (what you've chosen is saved as you go). At most 3 times in 10 minutes.
+let mended = [];
+function mendWindow(w) {
+  const page = w.webContents;
+  let stuck = null;
+  const mend = why => {
+    clearTimeout(stuck); stuck = null;
+    if (w.isDestroyed()) return;
+    mended = mended.filter(t => Date.now() - t < 600000);
+    if (mended.length >= 3) { desktop.log(`Gel's window ${why} again; left as it is`); return; }
+    mended.push(Date.now());
+    desktop.log(`Gel's window ${why}; opening its page again`);
+    page.reload();
+  };
+  page.on('render-process-gone', (_e, d) => { if (d && d.reason !== 'clean-exit') setTimeout(() => mend(`stopped (${d.reason})`), 300); });
+  w.on('unresponsive', () => { if (!stuck) stuck = setTimeout(() => { stuck = null; if (!w.isDestroyed()) page.forcefullyCrashRenderer(); }, 10000); });
+  w.on('responsive', () => { clearTimeout(stuck); stuck = null; });
 }
 
 // tab: opens on that tab (Yui's menu goes to hers)
@@ -662,6 +733,7 @@ app.whenReady().then(() => {
   const showWindow = !BACKGROUND || startedAs.safe || (startedAs.recovered && !somethingOn);
   if (BACKGROUND && !showWindow && !somethingOn) { app.quit(); return; }
   if (guardian && WATCHDOG_WANTED) guardian.startWatching();
+  watchGraphics();
   if (!startedAs.safe) syncIslandShortcut(desktop.islandSettings());
   if (showWindow) createWindow();
   setupUpdates();

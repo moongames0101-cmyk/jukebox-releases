@@ -1111,3 +1111,38 @@ test("Yui's window can only ask for a few things, and her menu only works from h
   handlers['companion:over']({ sender: c.her }, 'yes'); assert.deepEqual(log[log.length - 1], ['over', false, true]);
   handlers['companion:menu']({ sender: c.her }, 'hide'); assert.equal(desktop.companionOn(), false);
 });
+
+// ---------- Screens Windows has numbered afresh ----------
+test("Yui, the island and now playing stay on the screen you picked after the PC restarts", () => {
+  const { EventEmitter } = require('node:events');
+  const { saveCompanion, loadCompanion } = require('../desktop/companion-settings');
+  const { saveIsland, loadIsland } = require('../desktop/island-settings');
+  const D = (id, label, x) => ({ id, label, bounds: { x, y: 0, width: 1920, height: 1080 }, size: { width: 1920, height: 1080 }, workArea: { x, y: 0, width: 1920, height: 1040 }, scaleFactor: 1 });
+  const screenOf = list => Object.assign(new EventEmitter(), { list, getAllDisplays() { return this.list; }, getPrimaryDisplay() { return this.list[0]; } });
+  const dir = path.join(userData, 'desktop'), files = [path.join(dir, 'companion.json'), path.join(dir, 'island.json')];
+  // Yesterday
+  register({ screen: screenOf([D(11, 'ASUS', 0), D(22, 'LG', 1920)]), companion: { start: async () => {}, stop() {}, refresh() {} } });
+  saveCompanion(files[0], { on: true, screen: '22' }); saveIsland(files[1], { on: true, screen: '22' });
+  desktop.start();
+  // Today, with the second screen switched on a moment after Gel started
+  const s = screenOf([D(901, 'ASUS', 0)]);
+  register({ screen: s, companion: { start: async () => {}, stop() {}, refresh() {} } }); desktop.start();
+  assert.equal(loadCompanion(files[0]).screen, '22', 'not there yet, so not forgotten either');
+  s.list = [D(901, 'ASUS', 0), D(902, 'LG', 1920)]; s.emit('display-added');
+  assert.equal(loadCompanion(files[0]).screen, '902'); assert.equal(loadIsland(files[1]).screen, '902');
+  assert.deepEqual(call('desktop:displays') && s.listenerCount('display-added'), 1);
+});
+
+test('after the graphics start afresh, Yui and the animated wallpaper are drawn again', () => {
+  const did = []; const live = Object.assign(fakeLive(), { rebuild: async () => { did.push('wallpaper'); } });
+  register({ live, companion: { start: async () => {}, stop() {}, refresh() {}, redraw: () => did.push('Yui') } });
+  desktop.redraw(); assert.deepEqual(did, ['Yui'], 'no wallpaper on, none started');
+  liveState = { on: true, running: true }; desktop.redraw(); assert.deepEqual(did, ['Yui', 'Yui', 'wallpaper']);
+  assert.ok(sent.some(([ch, m]) => ch === 'desktop:event' && m.type === 'redraw'));
+});
+
+test("nothing asks about the screens before Gel is ready: Electron stops the whole app for that", () => {
+  const { EventEmitter } = require('node:events'); let ready = false; const real = Object.assign(new EventEmitter(), { getAllDisplays: () => [], getPrimaryDisplay: () => ({ id: 1 }) });
+  const screen = new Proxy(real, { get(t, k) { if (!ready) throw new Error("The 'screen' module can't be used before the app 'ready' event"); return typeof t[k] === 'function' ? t[k].bind(t) : t[k]; } });
+  register({ screen }); ready = true; desktop.start();
+});

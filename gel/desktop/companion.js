@@ -8,7 +8,7 @@ const { VIEW } = require('../src/companion/frames.js');
 
 const HEADROOM = 70;         // pixels above her for what she says
 const HOVER_MS = 60;         // where the pointer is: this often while you're using the PC
-const HOVER_IDLE_MS = 400;   // and this often while you aren't
+const HOVER_IDLE_MS = 150;   // and this often while you aren't
 const COVERED_MS = 2000;
 const COVERED_WATCHING_MS = 8000;
 const DISPLAY_MS = 500;
@@ -21,15 +21,17 @@ const GRAVITY = 2800;        // pixels a second a second
 const PING_MS = 10000;
 const STUCK_MS = 25000;
 const UNRESPONSIVE_MS = 5000;
+const OPEN_MS = 20000;       // a page that hasn't opened after this long is given up on and opened again
+const PRESS_MS = 20000;      // the longest a button held down on her keeps her clickable
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
-function createCompanion({ BrowserWindow, screen, helper, appDir, preload, getSettings, saveSpot = () => {}, idleSeconds = () => 0, log = () => {}, random = Math.random, setTimer = setTimeout, clearTimer = clearTimeout, now = Date.now }) {
+function createCompanion({ BrowserWindow, screen, helper, appDir, preload, getSettings, saveSpot = () => {}, idleSeconds = () => 0, log = () => {}, onDrew = () => {}, random = Math.random, setTimer = setTimeout, clearTimer = clearTimeout, now = Date.now }) {
   let win = null, ready = false, running = false, starting = null;
   let hidden = false, inside = false, away = false, lastPong = 0, stuck = null;
   let at = null;             // { x, y }: the middle of her and the floor under her, on the desktop
   let doing = 'sit';         // 'sit' | 'held' | 'fall' | 'fly'
-  let move = null, mouse = null;
+  let move = null, mouse = null, pressedAt = 0;
   const timers = { hover: null, covered: null, display: null, tick: null, ping: null, soon: null, retry: null };
 
   const alive = () => !!(win && !(win.isDestroyed && win.isDestroyed()));
@@ -129,12 +131,18 @@ function createCompanion({ BrowserWindow, screen, helper, appDir, preload, getSe
       backgroundColor: '#00000000', title: 'Gel companion',
       webPreferences: { preload, contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false },
     });
-    win = w; ready = false; inside = false; hidden = false; doing = 'sit'; mouse = null;
+    win = w; ready = false; inside = false; hidden = false; doing = 'sit'; mouse = null; pressedAt = 0;
     w.on('closed', () => { if (win === w) { win = null; ready = false; } });
     w.on('unresponsive', () => { if (!stuck) stuck = setTimer(() => { stuck = null; replace('is not responding'); }, UNRESPONSIVE_MS); });
     w.on('responsive', () => { if (stuck) { clearTimer(stuck); stuck = null; } });
     if (w.webContents && w.webContents.on) w.webContents.on('render-process-gone', () => { if (win === w) replace('stopped'); });
-    await w.loadFile(path.join(appDir, 'src', 'companion', 'companion.html'));
+    let slow = null;
+    try {
+      await Promise.race([w.loadFile(path.join(appDir, 'src', 'companion', 'companion.html')), new Promise((_r, no) => { slow = setTimer(() => no(new Error('took too long')), OPEN_MS); })]);
+    } catch (err) {
+      if (running && win === w) replace(`didn't open (${err.message})`);
+      return;
+    } finally { if (slow) clearTimer(slow); }
     if (!running || win !== w || !alive()) return;
     w.setAlwaysOnTop(true, 'screen-saver');
     w.setIgnoreMouseEvents(true);
@@ -177,7 +185,7 @@ function createCompanion({ BrowserWindow, screen, helper, appDir, preload, getSe
     if (alive() && ready && !hidden && doing !== 'held') {
       const p = screen.getCursorScreenPoint(), b = win.getBounds(), x = p.x - b.x, y = p.y - b.y;
       const over = x >= 0 && y >= 0 && x < b.width && y < b.height;
-      if (!over) setInside(false);
+      if (!over && !(pressedAt && now() - pressedAt < PRESS_MS)) { pressedAt = 0; setInside(false); }
       const near = over || (Math.abs(p.x - at.x) < NEAR && Math.abs(p.y - at.y) < NEAR);
       if (near) { if (!mouse || mouse.x !== x || mouse.y !== y) { mouse = { x, y }; send('companion:mouse', { x, y, over }); } } else if (mouse) { mouse = null; send('companion:mouse', null); }
     }
@@ -185,6 +193,8 @@ function createCompanion({ BrowserWindow, screen, helper, appDir, preload, getSe
   }
   // From the page: whether the pointer is on her, not just in her window
   function over(on, sender) { if (mine(sender) && doing !== 'held') setInside(!!on && !!mouse && !hidden && !getSettings().through); }
+  // From the page: a mouse button went down on her, or came up
+  function press(on, sender) { if (mine(sender)) pressedAt = on ? now() : 0; }
 
   // ---------- Out of the way of full-screen games and videos ----------
   const sameScreen = (a, b) => !!(a && b && a.left === b.x && a.top === b.y && a.right === b.x + b.width && a.bottom === b.y + b.height);
@@ -202,9 +212,10 @@ function createCompanion({ BrowserWindow, screen, helper, appDir, preload, getSe
       const d = display(), b = screen.dipToScreenRect ? screen.dipToScreenRect(null, d.bounds) : d.bounds;
       // A maximised window isn't full screen, even when there's no taskbar and it fills the screen
       const hide = !!(c && sameScreen(c.screen, b) && !c.zoomed && (c.whole || c.full));
-      if (hide && !hidden) { hidden = true; setInside(false); send('companion:tell', { paused: true }); win.hide(); } else if (!hide) {
-        if (hidden) { hidden = false; settle(); win.showInactive(); send('companion:tell', { paused: false }); }
+      if (hide && !hidden) { hidden = true; mouse = null; pressedAt = 0; setInside(false); send('companion:tell', { paused: true }); win.hide(); } else if (!hide) {
+        if (hidden) { hidden = false; mouse = null; settle(); win.showInactive(); send('companion:tell', { paused: false }); }
         win.setAlwaysOnTop(true, 'screen-saver');
+        win.setIgnoreMouseEvents(!inside); // said again in case Windows lost track of it
       }
     }
     clear('covered');
@@ -234,7 +245,11 @@ function createCompanion({ BrowserWindow, screen, helper, appDir, preload, getSe
     at = null;
   }
   return {
-    start, stop, grab, fly, over,
+    start, stop, grab, fly, over, press,
+    // A page says whether it got a new picture just now (see pulse.js)
+    drew(ok, sender) { if (sender && mine(sender) && ready && !hidden) onDrew(ok); },
+    // The graphics process started afresh: what the page kept ready may be gone
+    redraw() { send('companion:tell', { redraw: true }); },
     // Settings changed: her size, screen, speed and the rest
     refresh() { if (!running || !alive() || !ready) return; if (getSettings().through) setInside(false); if (doing === 'sit') settle(); send('companion:tell', { settings: getSettings(), scale: scale() }); },
     act(what) { send('companion:tell', { act: what }); },
