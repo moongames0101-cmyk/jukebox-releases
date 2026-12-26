@@ -1,65 +1,37 @@
-# Measures how much CPU and memory Gel uses on a Windows machine (see gel/test/windows/resource-check.js).
-# Runs for gel-measure/... branches and by hand. It never builds or publishes anything.
 name: Gel (measure CPU and memory)
-
 on:
   push:
     branches: ['gel-measure/**']
-    paths:
-      - 'gel/**'
-      - '.github/workflows/gel-measure.yml'
-  workflow_dispatch:
-
 permissions:
   contents: read
-
 concurrency:
   group: gel-measure-${{ github.ref }}
   cancel-in-progress: true
-
 jobs:
   measure:
     runs-on: windows-latest
     defaults:
       run:
         shell: bash
-        working-directory: gel
     steps:
       - uses: actions/checkout@v5
-
+        with: { path: new }
+      - uses: actions/checkout@v5
+        with: { path: old, ref: main }
       - uses: actions/setup-node@v5
-        with:
-          node-version: '22'
-          cache: npm
-          cache-dependency-path: gel/package-lock.json
-
-      - name: Install
-        run: npm ci
-
-      - name: Measure Gel's CPU and memory
-        if: ${{ !contains(github.ref, 'parts') }}
-        timeout-minutes: 12
-        run: node test/windows/resource-check.js
-
-      # What each part of the animated wallpaper costs (a minute each, with a song playing)
-      - name: Measure the wallpaper's parts
-        if: ${{ !contains(github.ref, 'quick') }}
-        timeout-minutes: 15
+        with: { node-version: '22' }
+      - run: (cd old/gel && npm ci) && (cd new/gel && npm ci)
+      - name: Old against new
+        timeout-minutes: 25
         env:
           GEL_MEASURE_WARM: '30'
-          GEL_MEASURE_PLAY: '45'
+          GEL_MEASURE_PLAY: '40'
           GEL_MEASURE_IDLE: '0'
         run: |
-          GEL_MEASURE_LABEL="planet and stars" GEL_MEASURE_LIVE='{"scene":"planet","effect":"stars"}' node test/windows/resource-check.js
-          GEL_MEASURE_LABEL="planet and stars, extra smooth" GEL_MEASURE_LIVE='{"scene":"planet","effect":"stars","smooth":true}' node test/windows/resource-check.js
-          GEL_MEASURE_LABEL="petals" GEL_MEASURE_LIVE='{"scene":null,"effect":"petals"}' node test/windows/resource-check.js
-
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: gel-measure
-          path: |
-            ${{ runner.temp }}/gel-measure.json
-            ${{ runner.temp }}/gel-metrics.jsonl
-            ${{ runner.temp }}/gel-screen-*.png
-          if-no-files-found: ignore
+          mkdir -p "$APPDATA/Gel/desktop"; echo '{"on":true,"size":270,"random":false}' > "$APPDATA/Gel/desktop/companion.json"
+          cp new/gel/test/windows/resource-check.js old/gel/test/windows/resource-check.js
+          for n in 1 2; do for v in old new; do
+            (cd $v/gel && GEL_MEASURE_LABEL="$v planet stars $n" GEL_MEASURE_LIVE='{"scene":"planet","effect":"stars","clock":false}' node test/windows/resource-check.js)
+          done; done
+          for v in old new; do (cd $v/gel && GEL_MEASURE_LABEL="$v lanterns petals" GEL_MEASURE_LIVE='{"scene":"lanterns","effect":"petals"}' node test/windows/resource-check.js); done
+          (cd new/gel && GEL_MEASURE_LABEL="new planet stars smooth" GEL_MEASURE_LIVE='{"scene":"planet","effect":"stars","clock":false,"smooth":true}' node test/windows/resource-check.js)
