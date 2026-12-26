@@ -204,7 +204,9 @@ function measure(label, a, b, gelPid, m) {
     '$u.Thumbnail = [Windows.Storage.Streams.RandomAccessStreamReference]::CreateFromFile($t.Result)',
     '$u.Update()',
     "'ready'",
-    'Start-Sleep -Seconds 900',
+    // Somebody is there: Gel's wallpaper stands still after 5 minutes without a hand on the mouse
+    "Add-Type -Name M -Namespace Gel -MemberDefinition '[DllImport(\"user32.dll\")] public static extern void mouse_event(uint f, int x, int y, uint d, System.IntPtr e);'",
+    'for ($i = 0; $i -lt 60; $i++) { [Gel.M]::mouse_event(1, 1 - 2 * ($i % 2), 0, 0, [IntPtr]::Zero); Start-Sleep -Seconds 15 }',
   ].join('\n');
   const player = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', song], { windowsHide: true, stdio: 'ignore' });
 
