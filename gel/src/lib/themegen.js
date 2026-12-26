@@ -412,6 +412,7 @@
       L.push(
         '  // ---- Animated background ----',
         '  var fxCfg = ' + JSON.stringify(fxCfg) + ';',
+        '  var gelFxParticles = ' + FX.gelFxParticles.toString() + ';',
         '  var engine = ' + FX.gelFxEngine.toString() + ';',
         '  function startFx() {',
         '    if (!document.body) return setTimeout(startFx, 200);',

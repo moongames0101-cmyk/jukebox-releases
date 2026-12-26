@@ -561,7 +561,7 @@ test('the glow drifts from the start, on wallpapers with no moving scene and no 
 
 test("the wallpaper's music bars stay smooth without a moving scene, and lanterns behind the card's frost don't jump", () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'desktop', 'live.js'), 'utf8');
-  assert.match(src, /const every = sceneMotion \|\| \(perf\.eq === 'js' && eqOn\) \? 1000 \/ 30/, 'bars: 30 a second whatever else moves');
+  assert.match(src, /if \(eqOn\) fps = Math\.max\(fps, EQ_FPS\)/, 'the bars keep their pace whatever else moves');
   assert.match(src, /const FROST_MS = \{ lanterns: 200 \}/);
   assert.match(src, /now - frostAt >= frostEvery/);
 });

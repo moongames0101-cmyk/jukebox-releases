@@ -87,7 +87,7 @@ async function selftest({ app, BrowserWindow, screen, appDir }) {
         const buf = w.getNativeWindowHandle();
         run.attached.push(await helper.call('is-attached', { hwnd: Number(buf.readBigUInt64LE(0)) }));
         run.pages.push(await w.webContents.executeJavaScript(
-          '({ picture: document.getElementById("pic").classList.contains("ready"), animations: document.getAnimations().length, clock: document.getElementById("time").textContent, visible: document.visibilityState, scene: window.gelLive.sceneMoving, frames: window.gelLive.frames })'));
+          '({ picture: document.getElementById("stage").classList.contains("ready"), animations: document.getAnimations().length, clock: document.getElementById("time").textContent, visible: document.visibilityState, scene: window.gelLive.sceneMoving, frames: window.gelLive.frames })'));
       }
       // The now-playing card shows a song it's given
       run.nowPlaying = await Promise.all(BrowserWindow.getAllWindows().map(async w => {
