@@ -551,6 +551,7 @@
   loadPictures();
   refreshStatus();
   if (ui.getApp() !== 'youtube' && previewFx) previewFx.pause();
+  window.addEventListener('gel:rest', e => { if (previewFx && ui.getApp() === 'youtube') { if (e.detail) previewFx.pause(); else previewFx.resume(); } });
 
   // ---------- Browser stand-in (only used outside the desktop app) ----------
   function mockApi() {

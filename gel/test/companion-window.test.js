@@ -195,3 +195,8 @@ test('carried and never let go of (the page never says so): she is put down once
 test('graphics starting afresh: she is told to draw everything again', async () => {
   const x = setup(); await x.c.start(); x.c.redraw(); assert.equal(x.tells().pop().redraw, true);
 });
+
+test('she stands still while the PC is locked, and carries on afterwards', async () => {
+  const x = setup(); await x.c.start();
+  x.c.rest(true); assert.equal(x.tells().pop().paused, true); x.c.rest(false); assert.equal(x.tells().pop().paused, false);
+});

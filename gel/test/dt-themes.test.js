@@ -129,3 +129,10 @@ test('the main picture is the main screen’s shape, and sizes stay within 4K', 
   assert.deepEqual(D.wallpaperSizes([]), { main: { width: 1920, height: 1080, ids: [] }, others: [] }, 'no screens known: a normal 1080p picture');
   assert.deepEqual(D.wallpaperSizes([{ id: '9', primary: true, width: 100, height: 50 }]).main, { width: 640, height: 320, ids: ['9'] });
 });
+
+test('extra smooth movement is off unless you turn it on, and reaches the wallpaper either way', () => {
+  const D2 = require('../src/lib/desktop-themes.js'), S2 = require('../desktop/settings');
+  const st = D2.sanitizeSettings({}); assert.equal(st.wallpaper.smooth, false); assert.equal(D2.sanitizeSettings({ wallpaper: { smooth: 'yes' } }).wallpaper.smooth, false);
+  const live = on => { const s = D2.sanitizeSettings({ wallpaper: { motion: 'animated', smooth: on } }), cfg = D2.livePlan(D2.fromPreset(D2.THEMES[0]), s); return S2.validateApply({ wallpaper: { still: Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(120, 7)]), motion: 'animated', live: cfg } }).wallpaper.live; };
+  assert.equal(live(true).smooth, true); assert.equal(live(false).smooth, false);
+});

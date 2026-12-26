@@ -60,6 +60,7 @@
     new MutationObserver(check).observe(pane, { attributes: true, attributeFilter: ['hidden'] });
     document.addEventListener('visibilitychange', check);
     const canvas = $('#yuiPreview');
+    window.addEventListener('gel:rest', e => { if (show) { if (e.detail) show.player.stop(); else if (!pane.hidden) show.player.start(); } });
     canvas.addEventListener('click', e => { if (!show || !show.player.touches(e.offsetX, e.offsetY)) return; const f = show.player.face(); show.actor.click(e.offsetY < f.y + f.r); show.player.nudge(); });
     $('#yuiStage').addEventListener('mousemove', e => { if (!show) return; const r = canvas.getBoundingClientRect(); show.actor.mouse((e.clientX - r.left - show.player.face().x) / 180); });
     $('#yuiStage').addEventListener('mouseleave', () => { if (show) show.actor.mouse(null); });

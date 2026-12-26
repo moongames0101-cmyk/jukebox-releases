@@ -183,6 +183,7 @@ function validateApply(p) {
         glow: (Array.isArray(live.glow) ? live.glow : []).map(hex6).filter(Boolean).slice(0, 3),
         amount: clampNum(live.amount, 0.1, 1, 0.5),
         speed: clampNum(live.speed, 0.4, 2.5, 1),
+        smooth: live.smooth === true,
         drift: live.drift !== false,
         clock: live.clock === true,
         clockInk: hex6(live.clockInk) || 'FFFFFF',

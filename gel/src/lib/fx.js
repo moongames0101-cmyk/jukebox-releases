@@ -231,7 +231,7 @@
       if (layer.clientWidth && (Math.abs(layer.clientWidth - W) > 1 || Math.abs(layer.clientHeight - H) > 1)) build();
       if (!parts) return;
       var t = performance.now();
-      timer = setTimeout(frame, 1000 / parts.fps(t));
+      timer = setTimeout(frame, 1000 / Math.min(cfg.most || 60, parts.fps(t)));
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       parts.draw(ctx, t);

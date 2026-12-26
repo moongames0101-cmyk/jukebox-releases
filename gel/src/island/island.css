@@ -90,10 +90,12 @@ svg { display: block; }
 /* Moving bars, in the cover's colour, only while playing */
 .bars { display: flex; align-items: flex-end; gap: 2.5px; height: 14px; }
 .bars i { width: 3px; height: 30%; border-radius: 2px; background: var(--accent); }
-.stage.playing .bars i { animation: bar 900ms ease-in-out infinite alternate; }
-.stage.playing .bars i:nth-child(2) { animation-duration: 700ms; animation-delay: -200ms; }
-.stage.playing .bars i:nth-child(3) { animation-duration: 1100ms; animation-delay: -500ms; }
-.stage.playing .bars i:nth-child(4) { animation-duration: 800ms; animation-delay: -350ms; }
+/* Only where they can be seen (a face that isn't showing is only see-through, and would have the
+   screen drawn again and again for nothing), and in a few steps instead of as often as the monitor can */
+.stage.playing .face.on .bars i { animation: bar 900ms steps(8) infinite alternate; }
+.stage.playing .face.on .bars i:nth-child(2) { animation-duration: 700ms; animation-delay: -200ms; }
+.stage.playing .face.on .bars i:nth-child(3) { animation-duration: 1100ms; animation-delay: -500ms; }
+.stage.playing .face.on .bars i:nth-child(4) { animation-duration: 800ms; animation-delay: -350ms; }
 @keyframes bar { from { height: 20%; } to { height: 100%; } }
 
 .face-pill { justify-content: space-between; padding: 0 14px 0 6px; }
@@ -233,7 +235,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) {
   :root { --spring: ease; --spring-open: ease; --spring-close: ease; --spring-pop: ease; --t-open: 160ms; --t-close: 140ms; }
   .stage.closing { --d: 0ms; }
-  .stage.playing .bars i { animation: none; height: 60%; }
+  .stage.playing .bars i, .stage.playing .face.on .bars i { animation: none; height: 60%; }
   .face .st { transform: none; filter: none; --i: 0 !important; }
   .stage .island, .stage .glow, .face-dock.entering .tile { animation: none !important; }
   .tile:hover > img, .tile:hover > .letter, .tile:hover > svg { transform: none; }
@@ -311,7 +313,7 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     radial-gradient(40% 50% at 30% 40%, rgba(61, 255, 178, 0.55), transparent 70%),
     radial-gradient(35% 45% at 70% 60%, rgba(64, 160, 255, 0.5), transparent 70%),
     radial-gradient(30% 40% at 50% 30%, rgba(170, 110, 255, 0.35), transparent 70%);
-  animation: aurora 16s ease-in-out infinite alternate;
+  animation: aurora 16s steps(80) infinite alternate;
 }
 @keyframes aurora { from { transform: translate(-8%, -4%) rotate(0deg); } to { transform: translate(8%, 6%) rotate(25deg); } }
 [data-skin="gold"] .title, [data-skin="gold"] .ptitle, [data-skin="gold"] .ntitle, [data-skin="gold"] .bclock, [data-skin="gold"] .dclock { color: #E9C46A; }

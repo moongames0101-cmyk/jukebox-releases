@@ -484,10 +484,11 @@ const pulse = PULSE_WANTED ? createPulse({
 }) : null;
 function watchGraphics() {
   if (!pulse) return;
-  const back = () => { pcBackAt = Date.now(); pulse.fresh(); };
-  powerMonitor.on('lock-screen', () => { pcLocked = true; });
+  const back = () => { pcBackAt = Date.now(); pulse.fresh(); rest(); };
+  const rest = () => desktop.rest(pcLocked || pcAsleep);
+  powerMonitor.on('lock-screen', () => { pcLocked = true; rest(); });
   powerMonitor.on('unlock-screen', () => { pcLocked = false; back(); });
-  powerMonitor.on('suspend', () => { pcAsleep = true; });
+  powerMonitor.on('suspend', () => { pcAsleep = true; rest(); });
   powerMonitor.on('resume', () => { pcAsleep = false; back(); });
   pulse.start();
   // Gel's own window is asked while it's in front (the island and Yui are asked by their own files)

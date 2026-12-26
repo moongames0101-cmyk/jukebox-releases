@@ -832,3 +832,30 @@ test("a helper that let go of some of Gel's own lines says so in Gel's log", asy
   const h = createHelper({ dataDir: 'C:\\Gel', name: 'quick', log: l => lines.push(l), spawnImpl: (...a) => { const p = base(...a); p.stdout.read(); p.stdout.write('{"ready":true,"letgo":3}\r\n'); return p; } });
   await h.call('ping'); assert.ok(lines.some(l => /let go of 3/.test(l)), lines.join('|')); h.stop();
 });
+
+// ---------- Not a picture more than somebody can see ----------
+test('the wallpaper stands still on every screen while a full-screen game or video is in front of one of them', async () => {
+  const { BrowserWindow, screen, made } = fakeElectron(); const box = { left: 0, top: 0, right: 1920, bottom: 1080 };
+  let covered = {}; const live = createLive({ BrowserWindow, screen, helper: { call: async cmd => (cmd === 'attach' ? 'raised' : cmd === 'covered' ? covered : true) }, appDir: '/gel' });
+  await live.start({ image: '/x.png', bg: '000000', pauseCovered: true });
+  const look = async c => { covered = Object.assign({ full: false, rect: null, screens: [] }, c); live.pause(false); await new Promise(r => setTimeout(r, 10)); return made.map(w => /pause\(true\)/.test(w.scripts.filter(s => s.includes('.pause(')).at(-1) || '')); };
+  assert.deepEqual(await look({ whole: true, zoomed: false, screen: box, rect: box, screens: [box] }), [true, true], 'a borderless game on screen 1');
+  assert.deepEqual(await look({ whole: true, zoomed: true, screen: box, rect: box, screens: [box] }), [true, false], 'a maximised window only covers its own');
+  assert.deepEqual(await look({}), [false, false]); await live.stop();
+});
+
+test('nothing moves while the PC is locked or asleep, or nobody has been there for 5 minutes', async () => {
+  const { BrowserWindow, screen, made } = fakeElectron(); let idle = 0;
+  const live = createLive({ BrowserWindow, screen, helper: { call: async cmd => (cmd === 'attach' ? 'raised' : cmd === 'covered' ? { screens: [] } : true) }, appDir: '/gel', idleSeconds: () => idle });
+  await live.start({ image: '/x.png', bg: '000000', pauseCovered: false });
+  const still = async () => { await new Promise(r => setTimeout(r, 10)); return made.every(w => /pause\(true\)/.test(w.scripts.filter(s => s.includes('.pause(')).at(-1) || '')); };
+  live.rest(true); assert.equal(await still(), true, 'locked'); live.rest(false); assert.equal(await still(), false);
+  idle = 299; live.look(); assert.equal(await still(), false); idle = 301; live.look(); assert.equal(await still(), true, 'away');
+  idle = 0; live.look(); assert.equal(await still(), false, 'back'); assert.equal(live.state().paused, false, 'which is not the pause you choose yourself');
+  await live.stop();
+});
+
+test('two windows side by side cover a screen just as well as one', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'desktop', 'helper.ps1'), 'utf8'), desk = src.slice(src.indexOf('public static class GelDesk'), src.indexOf('$letGo = 0'));
+  assert.match(desk, /static bool\[\] Grid/, 'it keeps count of what each window hides of a screen');
+});

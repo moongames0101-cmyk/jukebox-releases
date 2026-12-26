@@ -63,14 +63,20 @@ button { cursor: pointer; }
 ::selection { background: rgba(155, 107, 255, .45); }
 
 /* ---------- The living glow behind everything ---------- */
-.ambient { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; background: radial-gradient(120% 90% at 50% 0%, var(--night-2), var(--night) 70%); }
-.ambient i { position: absolute; display: block; border-radius: 50%; filter: blur(70px); opacity: .55; }
-.ambient i:nth-child(1) { width: 46vw; height: 46vw; left: -8vw; top: -14vw; background: var(--amb-a); animation: drift-a 26s ease-in-out infinite alternate; }
-.ambient i:nth-child(2) { width: 38vw; height: 38vw; right: -10vw; top: 6vh; background: var(--amb-b); opacity: .42; animation: drift-b 31s ease-in-out infinite alternate; }
-.ambient i:nth-child(3) { width: 34vw; height: 34vw; left: 30vw; bottom: -20vw; background: var(--cyan); opacity: .28; animation: drift-c 23s ease-in-out infinite alternate; }
-.ambient i:nth-child(4) { width: 22vw; height: 22vw; right: 18vw; bottom: -6vw; background: var(--violet); opacity: .3; animation: drift-a 35s ease-in-out infinite alternate-reverse; }
+/* (lib/pace.js moves the lights, once a second: every move has all the glass above them blurred again) */
+.ambient { will-change: transform; position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; background: radial-gradient(120% 90% at 50% 0%, var(--night-2), var(--night) 70%); }
+/* Each light is painted soft instead of being blurred by the browser on every move: the stops are
+   what a 70px blur makes of a circle's edge */
+.ambient i {
+  position: absolute; display: block; opacity: .55; width: calc(var(--s) + 280px); height: calc(var(--s) + 280px); will-change: transform;
+  background: radial-gradient(closest-side, var(--c) calc(100% - 280px), color-mix(in srgb, var(--c) 97%, transparent) calc(100% - 260px), color-mix(in srgb, var(--c) 84%, transparent) calc(100% - 210px), color-mix(in srgb, var(--c) 69%, transparent) calc(100% - 175px), color-mix(in srgb, var(--c) 50%, transparent) calc(100% - 140px), color-mix(in srgb, var(--c) 31%, transparent) calc(100% - 105px), color-mix(in srgb, var(--c) 16%, transparent) calc(100% - 70px), color-mix(in srgb, var(--c) 6%, transparent) calc(100% - 35px), transparent);
+}
+.ambient i:nth-child(1) { --s: 46vw; --c: var(--amb-a); left: calc(-8vw - 140px); top: calc(-14vw - 140px); animation: drift-a 52s ease-in-out infinite alternate; }
+.ambient i:nth-child(2) { --s: 38vw; --c: var(--amb-b); right: calc(-10vw - 140px); top: calc(6vh - 140px); opacity: .42; animation: drift-b 62s ease-in-out infinite alternate; }
+.ambient i:nth-child(3) { --s: 34vw; --c: var(--cyan); left: calc(30vw - 140px); bottom: calc(-20vw - 140px); opacity: .28; animation: drift-c 46s ease-in-out infinite alternate; }
+.ambient i:nth-child(4) { --s: 22vw; --c: var(--violet); right: calc(18vw - 140px); bottom: calc(-6vw - 140px); opacity: .3; animation: drift-a 70s ease-in-out infinite alternate-reverse; }
 .ambient::after { /* fine grain so the glass reads as glass */
-  content: ''; position: absolute; inset: 0; opacity: .06; mix-blend-mode: overlay;
+  content: ''; position: absolute; inset: 0; opacity: .035;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 @keyframes drift-a { to { transform: translate(8vw, 6vh) scale(1.12); } }
@@ -81,7 +87,8 @@ button { cursor: pointer; }
   background: linear-gradient(180deg, rgba(255,255,255,.085), rgba(255,255,255,.035));
   border: 1px solid var(--glass-line);
   box-shadow: inset 0 1px 0 rgba(255,255,255,.12), 0 24px 60px -28px rgba(0,0,0,.75);
-  backdrop-filter: blur(26px) saturate(150%);
+  /* (no blur: all that's ever behind it are the soft lights, and blurring those again can't be seen) */
+  backdrop-filter: saturate(150%);
   border-radius: var(--r-xl);
 }
 
@@ -152,11 +159,10 @@ button { cursor: pointer; }
   display: inline-flex; align-items: center; gap: 8px;
   border-radius: 999px; padding: 7px 14px 7px 12px; font-size: 13px; font-weight: 600; color: var(--muted);
   border: 1px solid var(--glass-line); background: var(--glass);
-  backdrop-filter: blur(16px);
 }
 .status-pill:hover { color: var(--ink); border-color: var(--glass-line-hi); }
 .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); }
-.status-pill[data-state="ready"] .status-dot { background: var(--mint); box-shadow: 0 0 10px var(--mint); animation: pulse 2.4s ease-in-out infinite; }
+.status-pill[data-state="ready"] .status-dot { background: var(--mint); box-shadow: 0 0 10px var(--mint); animation: pulse 2.4s steps(6) infinite; }
 .status-pill[data-state="attention"] .status-dot { background: var(--gold); box-shadow: 0 0 10px var(--gold); }
 .status-pill[data-state="missing"] .status-dot { background: var(--bad); box-shadow: 0 0 10px var(--bad); }
 @keyframes pulse { 50% { box-shadow: 0 0 2px var(--mint); } }
@@ -562,8 +568,8 @@ input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: var(--focu
 
 /* ---------- Gel, the jelly mascot ---------- */
 .mascot { display: block; overflow: visible; }
-.mascot .m-body { transform-origin: 32px 58px; animation: squish 4.2s ease-in-out infinite; }
-.mascot .m-eyes { transform-origin: 32px 37px; animation: blink 5.5s infinite; }
+.mascot .m-body { transform-origin: 32px 58px; animation: squish 4.2s steps(6) infinite; }
+.mascot .m-eyes { transform-origin: 32px 37px; animation: blink 5.5s steps(3) infinite; }
 .mascot .m-sad { opacity: 0; }
 .mascot.happy .m-body { animation: hop .7s cubic-bezier(.3,1.6,.5,1) 2; }
 .mascot.sad .m-body { animation: wobble .5s ease 2; }

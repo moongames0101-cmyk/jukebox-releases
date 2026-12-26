@@ -15,9 +15,10 @@ const overlaps = (a, r) => !!r && a.x < r.right && a.x + a.width > r.left && a.y
   && Math.min(a.x + a.width, r.right) - Math.max(a.x, r.left) >= a.width * 0.9
   && Math.min(a.y + a.height, r.bottom) - Math.max(a.y, r.top) >= a.height * 0.9;
 
+const AWAY_S = 300;    // nobody there for this long: the wallpaper stands still until they're back
 const OPEN_MS = 20000; // a wallpaper page that hasn't opened after this long is given up on
 
-function createLive({ BrowserWindow, screen, helper, appDir, attachHow = '', onChange = () => {}, log = () => {}, nowId = String, setTimer = setTimeout, clearTimer = clearTimeout, exists = fs.existsSync, now = Date.now }) {
+function createLive({ BrowserWindow, screen, helper, appDir, attachHow = '', onChange = () => {}, log = () => {}, nowId = String, idleSeconds = () => 0, setTimer = setTimeout, clearTimer = clearTimeout, exists = fs.existsSync, now = Date.now }) {
   const page = path.join(appDir, 'src', 'desktop', 'live.html');
   let wins = [];
   let config = null;
@@ -26,6 +27,7 @@ function createLive({ BrowserWindow, screen, helper, appDir, attachHow = '', onC
   let mode = null;
   let error = null;
   let manualPause = false;
+  let resting = false, away = false;
   let failures = 0;
   let retryTimer = null;
   let pollTimer = null;
@@ -197,9 +199,13 @@ function createLive({ BrowserWindow, screen, helper, appDir, attachHow = '', onC
     polling = true;
     try {
       let hidden = { full: false, rect: null };
-      if (!manualPause && config && config.pauseCovered) hidden = await helper.call('covered', {}, { timeout: 8000 });
+      try { away = Number(idleSeconds()) >= AWAY_S; } catch (_) { away = false; }
+      if (!manualPause && !resting && !away && config && config.pauseCovered) hidden = await helper.call('covered', {}, { timeout: 8000 });
       const screens = Array.isArray(hidden.screens) ? hidden.screens : [];
-      for (const w of wins) setPaused(w, manualPause || !!hidden.full || overlaps(w.rect, hidden.rect) || screens.some(r => overlaps(w.rect, r)));
+      // A full-screen game or video in front of any screen has the graphics card to itself (a
+      // maximised window fills its screen too, but the others are still being looked at)
+      const all = manualPause || resting || away || !!hidden.full || (!!hidden.whole && !hidden.zoomed);
+      for (const w of wins) setPaused(w, all || overlaps(w.rect, hidden.rect) || screens.some(r => overlaps(w.rect, r)));
       if (config && config.media && wins.some(w => w.showMedia && !w.covered && w.sentKey === null)) pollMedia(true);
     } catch (_) { /* try again next time */ }
     polling = false;
@@ -210,7 +216,7 @@ function createLive({ BrowserWindow, screen, helper, appDir, attachHow = '', onC
   let ticks = 0;
   function startPolling() {
     stopPolling();
-    pollTimer = setInterval(() => { if (!(helper.watching && helper.watching()) || ++ticks % 3 === 0) poll(); }, 2500);
+    pollTimer = setInterval(() => { if (away || !(helper.watching && helper.watching()) || ++ticks % 3 === 0) poll(); }, 2500);
   }
   if (helper && helper.on) {
     const soon = () => { if (pollTimer) setTimeout(poll, 150); };
@@ -287,6 +293,11 @@ function createLive({ BrowserWindow, screen, helper, appDir, attachHow = '', onC
     mediaTimer = null;
   }
 
+  // The PC is locked or its screens are asleep: nothing to draw for
+  function rest(on) {
+    resting = !!on;
+    if (resting) for (const w of wins) setPaused(w, true); else poll();
+  }
   function pause(on) {
     manualPause = !!on;
     for (const w of wins) setPaused(w, manualPause);
@@ -304,7 +315,7 @@ function createLive({ BrowserWindow, screen, helper, appDir, attachHow = '', onC
     for (const ev of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(ev, onDisplays);
   }
 
-  return { start, stop, dropAll, pause, state, wanted: () => wanted, rebuild: build, nowPlaying: () => media };
+  return { start, stop, dropAll, pause, rest, look: poll, state, wanted: () => wanted, rebuild: build, nowPlaying: () => media };
 }
 
 module.exports = { createLive, overlaps };

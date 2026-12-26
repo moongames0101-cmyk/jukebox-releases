@@ -270,8 +270,10 @@
     if (key === fxKey) return;
     fxKey = key;
     if (fxEngine) fxEngine.destroy();
-    fxEngine = FX.gelFxEngine($('#previewFx'), cfg);
+    fxEngine = FX.gelFxEngine($('#previewFx'), Object.assign({ most: 15 }, cfg)); // (a small preview needn't be as smooth)
+    if (window.Gel.pace && window.Gel.pace.resting) fxEngine.pause();
   }
+  window.addEventListener('gel:rest', e => { if (fxEngine) { if (e.detail) fxEngine.pause(); else fxEngine.resume(); } });
 
   function renderContrast() {
     const { colors } = state.theme;

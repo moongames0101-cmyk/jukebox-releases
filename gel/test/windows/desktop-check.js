@@ -200,6 +200,18 @@ async function checkTaskbar(h) {
     check('says when a window fills its whole screen', typeof cov.whole === 'boolean', JSON.stringify(cov));
     check('says when the window in front is maximised', typeof cov.zoomed === 'boolean', JSON.stringify(cov));
 
+    // Two windows side by side hide the wallpaper between them; one of them alone doesn't
+    const sides = async n => {
+      const p = require('child_process').spawn('powershell.exe', ['-NoProfile', '-STA', '-Command', `Add-Type -AssemblyName System.Windows.Forms; $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $w = [int]($b.Width / 2); 0..${n - 1} | ForEach-Object { $f = New-Object Windows.Forms.Form; $f.FormBorderStyle = 'None'; $f.StartPosition = 'Manual'; $f.Bounds = New-Object Drawing.Rectangle ($b.X + $_ * $w), $b.Y, $w, $b.Height; $f.Show() }; [Windows.Forms.Application]::Run()`], { stdio: 'ignore', windowsHide: true });
+      await new Promise(r => setTimeout(r, 6000));
+      const c = await h.call('covered'); p.kill(); await new Promise(r => setTimeout(r, 1500));
+      return c.screens.length;
+    };
+    if ((await h.call('covered')).screens.length === 0) {
+      const one = await sides(1), two = await sides(2);
+      check('two windows side by side cover a screen, one of them does not', one === 0 && two === 1, `${one} then ${two}`);
+    } else notes.push('note: something already covers the screen of this machine');
+
     // The island's volume pop-up: Windows' main volume, or no sound device on this machine
     const vol = await h.call('volume', {}, { timeout: 30000 });
     if (vol.ok) {

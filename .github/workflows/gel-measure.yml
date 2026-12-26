@@ -50,11 +50,9 @@ jobs:
           GEL_MEASURE_PLAY: '45'
           GEL_MEASURE_IDLE: '0'
         run: |
-          for n in 1; do
-            GEL_MEASURE_LABEL="as before $n" GEL_MEASURE_LIVE='{"perf":{"glow":"css","eq":"css","card":"backdrop","oled":"css","progress":"css"}}' node test/windows/resource-check.js
-            GEL_MEASURE_LABEL="new $n" GEL_MEASURE_LIVE='{}' node test/windows/resource-check.js
-            GEL_MEASURE_LABEL="new, bars by the browser $n" GEL_MEASURE_LIVE='{"perf":{"eq":"css"}}' node test/windows/resource-check.js
-          done
+          GEL_MEASURE_LABEL="planet and stars" GEL_MEASURE_LIVE='{"scene":"planet","effect":"stars"}' node test/windows/resource-check.js
+          GEL_MEASURE_LABEL="planet and stars, extra smooth" GEL_MEASURE_LIVE='{"scene":"planet","effect":"stars","smooth":true}' node test/windows/resource-check.js
+          GEL_MEASURE_LABEL="petals" GEL_MEASURE_LIVE='{"scene":null,"effect":"petals"}' node test/windows/resource-check.js
 
       - uses: actions/upload-artifact@v4
         if: always()

@@ -109,7 +109,7 @@
 
   function defaultSettings() {
     return {
-      wallpaper: { on: true, motion: 'still', amount: 0.5, speed: 1, clock: true, nowPlaying: true, nowPlayingScreen: 'all', words: '', pauseCovered: true, startup: true, photoTint: 0.35, sceneMotion: true },
+      wallpaper: { on: true, motion: 'still', smooth: false, amount: 0.5, speed: 1, clock: true, nowPlaying: true, nowPlayingScreen: 'all', words: '', pauseCovered: true, startup: true, photoTint: 0.35, sceneMotion: true },
       taskbar: { glass: true, look: 'acrylic', tint: 'deep', strength: 0.45, maximised: 'keep', align: 'keep' },
       windows: { mode: 'theme', accent: 'theme', custom: 'FF5FA2', accentBars: false, accentTitles: false },
     };
@@ -138,6 +138,7 @@
         startup: w.startup !== false,
         photoTint: num(w.photoTint, 0, 0.8, 0.35),
         sceneMotion: w.sceneMotion !== false,
+        smooth: w.smooth === true,
       },
       taskbar: {
         glass: tb.glass !== false,
@@ -266,6 +267,7 @@
       glow: [k.accent, k.accent2, C.mix(k.accent, k.accent2, 0.5)],
       amount: w.amount,
       speed: w.speed,
+      smooth: w.smooth === true,
       drift: true,
       clock: w.clock,
       clockInk: k.ink,

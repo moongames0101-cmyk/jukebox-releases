@@ -31,7 +31,7 @@ function createCompanion({ BrowserWindow, screen, helper, appDir, preload, getSe
   let hidden = false, inside = false, away = false, lastPong = 0, stuck = null;
   let at = null;             // { x, y }: the middle of her and the floor under her, on the desktop
   let doing = 'sit';         // 'sit' | 'held' | 'fall' | 'fly'
-  let move = null, mouse = null, pressedAt = 0;
+  let move = null, mouse = null, pressedAt = 0, resting = false;
   const timers = { hover: null, covered: null, display: null, tick: null, ping: null, soon: null, retry: null };
 
   const alive = () => !!(win && !(win.isDestroyed && win.isDestroyed()));
@@ -215,7 +215,7 @@ function createCompanion({ BrowserWindow, screen, helper, appDir, preload, getSe
       // A maximised window isn't full screen, even when there's no taskbar and it fills the screen
       const hide = !!(c && sameScreen(c.screen, b) && !c.zoomed && (c.whole || c.full));
       if (hide && !hidden) { hidden = true; mouse = null; pressedAt = 0; setInside(false); send('companion:tell', { paused: true }); win.hide(); } else if (!hide) {
-        if (hidden) { hidden = false; mouse = null; settle(); win.showInactive(); send('companion:tell', { paused: false }); }
+        if (hidden) { hidden = false; mouse = null; settle(); win.showInactive(); send('companion:tell', { paused: resting }); }
         win.setAlwaysOnTop(true, 'screen-saver');
         win.setIgnoreMouseEvents(!inside); // said again in case Windows lost track of it
       }
@@ -250,6 +250,8 @@ function createCompanion({ BrowserWindow, screen, helper, appDir, preload, getSe
     start, stop, grab, fly, over, press,
     // A page says whether it got a new picture just now (see pulse.js)
     drew(ok, sender) { if (sender && mine(sender) && ready && !hidden) onDrew(ok); },
+    // The PC is locked or its screens are asleep: she needn't move
+    rest(on) { resting = !!on; if (!hidden) send('companion:tell', { paused: resting }); },
     // The graphics process started afresh: what the page kept ready may be gone
     redraw() { send('companion:tell', { redraw: true }); },
     // Settings changed: her size, screen, speed and the rest

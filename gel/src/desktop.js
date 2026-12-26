@@ -209,6 +209,7 @@
     $('#dtMascot').checked = th.mascot;
     $('#dtClock').checked = w.clock;
     $('#dtSceneMotion').checked = w.sceneMotion;
+    $('#dtSmooth').checked = w.smooth;
     $('#dtNowPlaying').checked = w.nowPlaying;
     renderScreens();
     $('#dtPause').checked = w.pauseCovered;
@@ -440,15 +441,16 @@
   let fxEngine = null;
   let fxKey = '';
   // The scene's own moving parts, in the preview (the same code as the animated wallpaper)
-  let sceneMotion = null, sceneKey = '', sceneRaf = 0, sceneLast = 0;
+  let sceneMotion = null, sceneKey = '', sceneRaf = 0;
   const sceneStart = performance.now();
-  function stopScene() { if (sceneRaf) cancelAnimationFrame(sceneRaf); sceneRaf = 0; sceneMotion = null; sceneKey = ''; }
-  function sceneTick(now) {
+  const resting = () => !!(window.Gel.pace && window.Gel.pace.resting);
+  const SCENE_MS = 1000 / 15; // (as often as the wallpaper itself, see desktop/live.js)
+  function stopScene() { clearTimeout(sceneRaf); sceneRaf = 0; sceneMotion = null; sceneKey = ''; }
+  function sceneTick() {
     sceneRaf = 0;
-    if (!sceneMotion || ui.getApp() !== 'desktop' || document.hidden) return;
-    sceneRaf = requestAnimationFrame(sceneTick);
-    if (now - sceneLast < 31) return;
-    sceneLast = now;
+    if (!sceneMotion || ui.getApp() !== 'desktop' || document.hidden || resting()) return;
+    const now = performance.now();
+    sceneRaf = setTimeout(sceneTick, SCENE_MS);
     const cv = $('#dtScene');
     const ctx = cv.getContext('2d');
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -491,7 +493,7 @@
         sc.getContext('2d').clearRect(0, 0, sc.width, sc.height);
         try { sceneMotion = S.motion(th, canvas.width, canvas.height); } catch (_) { sceneMotion = null; }
         sceneKey = sk;
-        if (sceneMotion) sceneRaf = requestAnimationFrame(sceneTick);
+        if (sceneMotion) sceneRaf = setTimeout(sceneTick, 0);
       }
     }
     const glows = [th.colors.accent, th.colors.accent2, C.mix(th.colors.accent, th.colors.accent2, 0.5)];
@@ -502,7 +504,7 @@
       fxKey = key;
       if (fxEngine) { fxEngine.destroy(); fxEngine = null; }
       if (animated && th.effect !== 'none') {
-        fxEngine = FX.gelFxEngine($('#dtFxLayer'), { effect: th.effect, amount: st.wallpaper.amount, speed: st.wallpaper.speed, colors: D.particleColors(th.effect, th.colors).map(hex) });
+        fxEngine = FX.gelFxEngine($('#dtFxLayer'), { most: 15, effect: th.effect, amount: st.wallpaper.amount, speed: st.wallpaper.speed, colors: D.particleColors(th.effect, th.colors).map(hex) });
       }
     }
     const clock = $('#dtMockClock');
@@ -652,6 +654,7 @@
   });
   $('#dtMascot').addEventListener('change', e => { state.theme.mascot = e.target.checked; changed(); });
   $('#dtClock').addEventListener('change', e => { state.settings.wallpaper.clock = e.target.checked; changed(); });
+  $('#dtSmooth').addEventListener('change', e => { state.settings.wallpaper.smooth = e.target.checked; changed(); });
   $('#dtSceneMotion').addEventListener('change', e => { state.settings.wallpaper.sceneMotion = e.target.checked; changed(); });
   $('#dtNowPlaying').addEventListener('change', e => { state.settings.wallpaper.nowPlaying = e.target.checked; changed(); refreshMedia(); });
   $('#dtNpScreens').addEventListener('click', e => {
@@ -964,8 +967,13 @@
     renderStatus();
     refreshStatus();
   }
+  // You're using another window: the preview stands still until you're back (lib/pace.js)
+  window.addEventListener('gel:rest', e => {
+    if (fxEngine) { if (e.detail) fxEngine.pause(); else fxEngine.resume(); }
+    if (!e.detail && sceneMotion && !sceneRaf) sceneRaf = setTimeout(sceneTick, 0);
+  });
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && sceneMotion && !sceneRaf) sceneRaf = requestAnimationFrame(sceneTick);
+    if (!document.hidden && sceneMotion && !sceneRaf) sceneRaf = setTimeout(sceneTick, 0);
   });
   window.addEventListener('gel:app', e => {
     if (e.detail === 'desktop') open();

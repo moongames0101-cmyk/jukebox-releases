@@ -125,7 +125,7 @@ test('every page that paints scenes loads the new scenes after the painter', () 
     assert.ok(at('worlds.js') > at('scenes.js') && at('scenes.js') > 0, `${file} loads worlds.js after scenes.js`);
     if (file.includes('live')) {
       assert.ok(at('glyphs.js') > 0 && at('desktop-themes.js') > 0, 'the wallpaper page has what the scenes need');
-      assert.match(html, /<canvas id="scene"/);
+      assert.match(html, /<canvas id="stage"/);
     }
   }
 });

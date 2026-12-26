@@ -215,8 +215,16 @@ public static class GelDesk {
   // being click-through, never taking focus or drawing without a background; a maximised window
   // is an app even if it draws that way.
   const long WS_EX_TOOLWINDOW = 0x80L, WS_EX_TRANSPARENT = 0x20L, WS_EX_NOACTIVATE = 0x08000000L;
+  // Several windows can cover a screen between them (two side by side, say), so each marks what it
+  // hides on a coarse grid laid over its screen.
+  const int GW = 32, GH = 18;
+  static bool[] Grid(System.Collections.Generic.Dictionary<string, bool[]> all, string screen) {
+    bool[] g; if (!all.TryGetValue(screen, out g)) { g = new bool[GW * GH]; all[screen] = g; }
+    return g;
+  }
   static string CoveredScreens() {
     var found = new System.Collections.Generic.List<string>();
+    var grids = new System.Collections.Generic.Dictionary<string, bool[]>();
     try {
       EnumWindows(delegate (IntPtr h, IntPtr p) {
         try {
@@ -242,13 +250,23 @@ public static class GelDesk {
           int mw = m.Right - m.Left, mh = m.Bottom - m.Top;
           // Most of the screen; a maximised window leaves room for a taskbar
           int need = IsZoomed(h) ? 75 : 90;
+          string s = m.Left + "," + m.Top + "," + m.Right + "," + m.Bottom;
           if (w * 100 >= mw * need && hh * 100 >= mh * need) {
-            string s = m.Left + "," + m.Top + "," + m.Right + "," + m.Bottom;
             if (!found.Contains(s)) found.Add(s);
+          } else if (w > 0 && hh > 0) {
+            bool[] g = Grid(grids, s);
+            for (int j = 0; j < GH; j++) for (int i = 0; i < GW; i++) {
+              int x = m.Left + (2 * i + 1) * mw / (2 * GW), y = m.Top + (2 * j + 1) * mh / (2 * GH);
+              if (x >= wr.Left && x < wr.Right && y >= wr.Top && y < wr.Bottom) g[j * GW + i] = true;
+            }
           }
         } catch (Exception) { }
         return true;
       }, IntPtr.Zero);
+      foreach (var one in grids) {
+        int n = 0; foreach (bool b in one.Value) if (b) n++;
+        if (n * 100 >= GW * GH * 90 && !found.Contains(one.Key)) found.Add(one.Key);
+      }
     } catch (Exception) { }
     return string.Join(";", found.ToArray());
   }

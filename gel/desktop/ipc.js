@@ -140,7 +140,7 @@ function registerDesktop({
   function getLive() {
     if (!live && BrowserWindow && screen) {
       watchWindows();
-      live = createLive({ BrowserWindow, screen, helper: getHelper(), appDir, log, onChange: onLiveChange, nowId });
+      live = createLive({ BrowserWindow, screen, helper: getHelper(), appDir, log, onChange: onLiveChange, nowId, idleSeconds });
     }
     return live;
   }
@@ -1304,6 +1304,11 @@ function registerDesktop({
       problems: recentProblems(),
     };
   }
+  // The PC is locked or its screens are asleep: nothing of Gel's has to move
+  function rest(on) {
+    if (live && live.rest) live.rest(on);
+    if (companion && companion.rest) companion.rest(on);
+  }
   // The graphics process started afresh: what was drawn once and kept is drawn again
   function redraw() {
     if (companion && companion.redraw) companion.redraw();
@@ -1329,6 +1334,7 @@ function registerDesktop({
     fixIt,
     freshHelpers: why => { if (helper && helper.restart) helper.restart(why); },
     redraw,
+    rest,
     beforeQuit,
     shutdown,
     keepsRunning: () => !safeMode && (liveState().on || islandSettings.on || companionSettings.on),
