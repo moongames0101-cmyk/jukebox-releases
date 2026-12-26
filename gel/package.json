@@ -80,7 +80,7 @@
     ]
   },
   "devDependencies": {
-    "electron": "45.3.4",
+    "electron": "45.8.2",
     "electron-builder": "26.18.0",
     "resedit": "^2.0.0"
   },
