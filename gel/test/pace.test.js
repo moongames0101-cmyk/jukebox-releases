@@ -33,3 +33,13 @@ test('what is scrolled out of sight does not move, and does once you get to it',
   assert.equal(blink.playState, 'paused'); assert.equal(short.playState, 'running'); blink.seen = true; s.pass(1100); assert.equal(blink.playState, 'running');
   s.w.focus = false; s.p.changed(); s.pass(3000); s.w.focus = true; s.p.changed(); s.pass(1100); assert.equal(blink.playState, 'running');
 });
+
+// What made a graphics card work hardest: the screen blended or blurred again on every picture
+test('nothing that is always on show is blended, blurred or moved by the browser itself', () => {
+  const fs = require('node:fs'), path = require('node:path'), read = f => fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const wall = read('desktop/live.css'); assert.doesNotMatch(wall, /mix-blend-mode|backdrop-filter|infinite|filter: *(blur|brightness)/);
+  assert.equal((read('desktop/live.html').match(/<canvas/g) || []).length, 1, 'the wallpaper is one canvas');
+  const css = read('styles.css'), rule = sel => { const i = css.indexOf(sel + ' {'); assert.ok(i >= 0, sel); return css.slice(i, css.indexOf('}', i)); };
+  assert.doesNotMatch(rule('.glass'), /blur/); assert.doesNotMatch(rule('.ambient i'), /filter/); assert.doesNotMatch(rule('.ambient::after'), /blend/);
+  assert.match(read('island/island.css'), /\.stage\.playing \.face\.on \.bars i \{ animation/);
+});
