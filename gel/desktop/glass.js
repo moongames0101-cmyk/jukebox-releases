@@ -145,10 +145,11 @@ function createGlass({ BrowserWindow, screen, appDir, preload, getSettings, task
     if (!running) return;
     if (looking) { lookAgain = true; return; }
     looking = true;
-    let list = [], c = null;
-    try { if (!resting) [list, c] = await Promise.all([windows(), covered()]); } catch (_) { list = []; } finally { looking = false; }
+    let list = [], c = null, knows = !resting;
+    try { if (knows) [list, c] = await Promise.all([windows(), covered()]); } catch (_) { knows = false; } finally { looking = false; }
     if (!running) return;
-    if (!resting) {
+    // No answer this time: everything stays as it is, instead of coming out over your window
+    if (!resting && knows) {
       const s = getSettings();
       for (const p of [...panes.values()]) {
         if (!alive(p) || !p.ready) continue;

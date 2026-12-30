@@ -157,7 +157,10 @@
   let told = '';
   function report(list, dock) {
     const box = (e, grow = 0) => { const r = e.getBoundingClientRect(); return { x: Math.floor(r.left - grow), y: Math.floor(r.top - grow), width: Math.ceil(r.width + grow * 2), height: Math.ceil(r.height + grow * 2) }; };
-    const rects = list.filter(e => e && !e.hidden && e.offsetWidth).map(e => box(e, Number(e.dataset.grow) || 0)), main = dock ? box(dock) : null, key = JSON.stringify([rects, main]);
+    // Where the dock lives, even while it has slid away: Gel compares windows with this, and a dock
+    // that said it was below the screen would look free again, come back, and slide away for ever
+    const home = e => { let x = 0, y = 0; for (let n = e; n; n = n.offsetParent) { x += n.offsetLeft; y += n.offsetTop; } return { x, y, width: e.offsetWidth, height: e.offsetHeight }; };
+    const rects = list.filter(e => e && !e.hidden && e.offsetWidth).map(e => box(e, Number(e.dataset.grow) || 0)), main = dock ? home(dock) : null, key = JSON.stringify([rects, main]);
     if (key !== told) { told = key; api.rects(rects, main); }
   }
   const range = i => i.style.setProperty('--val', `${((i.value - i.min) / (i.max - i.min)) * 100}%`);

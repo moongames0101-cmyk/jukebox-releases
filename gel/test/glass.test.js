@@ -139,6 +139,17 @@ test('the dock and bar let clicks through except where they are, and slide away 
   w.g.stop(); assert.ok(dock.dead && bar.dead); assert.equal(w.timers.length, 0);
 });
 
+test('a look that fails leaves the dock where it is, so it never flickers over a window', async () => {
+  let fail = false; const w = world({}, { windows: async () => { if (fail) throw new Error('busy'); return w.list; } });
+  await w.g.start(); await w.pass(400);
+  w.g.heard.rects(w.win('dock').webContents, [DOCK], DOCK);
+  w.list = [{ title: 'Big', rect: { x: 0, y: 0, width: 1920, height: 1080 } }]; await w.pass(1700);
+  const moves = () => w.win('dock').sent.filter(([c, d]) => c === 'glass:update' && d && 'tucked' in d).length, n = moves();
+  assert.equal(w.last('dock', 'tucked'), true);
+  fail = true; await w.pass(6000); fail = false; await w.pass(6000);
+  assert.equal(moves(), n); w.g.stop();
+});
+
 test('Windows is asked to keep the bar\'s strip free, reminded now and then, and told when it goes', async () => {
   const said = []; const w = world({}, { data: { space: l => said.push(l) } }); await w.g.start(); await w.pass(300);
   assert.deepEqual(said[0], [{ x: 0, y: 0, width: 1920, height: 36 }]); const n = said.length; await w.pass(10100); assert.ok(said.length > n);
