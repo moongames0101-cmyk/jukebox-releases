@@ -1,7 +1,7 @@
 // Builds a new version of Gel and puts it in the gel_app folder on the NAS. "Build Gel.bat" runs this.
 //
-//   node scripts/build-gel.js \\192.168.4.60\gel_app              people with early updates now, everyone in a day
-//   node scripts/build-gel.js \\192.168.4.60\gel_app --everyone   everyone at once
+//   node scripts/build-gel.js \\truenas\gel_app              people with early updates now, everyone in a day
+//   node scripts/build-gel.js \\truenas\gel_app --everyone   everyone at once
 //
 // It's tested and built first. releases.json, which says what's newest, goes in last, so nobody is
 // ever given half a version. The version number goes up by itself.
