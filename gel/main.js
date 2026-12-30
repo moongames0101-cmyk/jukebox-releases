@@ -562,7 +562,7 @@ async function glassCheck() {
     const w = page('panel');
     if (v === 'search' && w) { await ask(w, "q.value = 'set'; q.dispatchEvent(new Event('input'));"); await wait(6000); }
     await wait(2500);
-    if (w) quitNote(`glass panel ${v} ${await ask(w, "JSON.stringify({ results: document.querySelectorAll('.res').length, text: document.querySelector('.view:not([hidden])').innerText.slice(0, 220) })")}`);
+    if (w) quitNote(`glass panel ${v} ${await ask(w, "JSON.stringify({ results: document.querySelectorAll('.res').length, text: (document.querySelector('.view:not([hidden])') || { innerText: 'closed' }).innerText.slice(0, 220) })")}`);
     await wait(4000);
     await desktop.glassAct('close');
   }
@@ -781,7 +781,7 @@ app.whenReady().then(() => {
   youtube.refresh();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
   if (ISLAND_CHECK) islandCheck();
-  if (GLASS_CHECK) glassCheck().catch(err => quitNote(`glass failed ${err.message}`));
+  if (GLASS_CHECK) glassCheck().catch(err => { quitNote(`glass failed ${err.message}`); app.quit(); });
   if (STRESS_CHECK) stressCheck();
   if (QUIT_CHECK) {
     quitNote(`started, animated wallpaper saved: ${liveOn}`);

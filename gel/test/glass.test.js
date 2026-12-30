@@ -143,7 +143,8 @@ test('one panel at a time: it opens, its button closes it, and its page goes aft
   assert.equal(await w.g.openPanel('search'), true); assert.equal(w.g.viewOf(), 'search'); assert.equal(w.last('bar', 'panel'), 'search');
   assert.equal(await w.g.openPanel('sound'), true); assert.equal(w.g.viewOf(), 'sound');
   assert.equal(w.wins.filter(x => x.page === 'panel').length, 1);
-  const p = w.win('panel'); p.emit('blur'); assert.equal(w.g.viewOf(), null);
+  const p = w.win('panel'); p.isFocused = () => true; p.emit('blur'); await w.pass(150); assert.equal(w.g.viewOf(), 'sound', 'a late word about an earlier close changes nothing');
+  p.isFocused = () => false; p.emit('blur'); await w.pass(150); assert.equal(w.g.viewOf(), null);
   assert.equal(await w.g.openPanel('sound'), false, 'the click that closed it does not open it again');
   assert.equal(await w.g.openPanel('../x'), false);
   await w.pass(95000); assert.ok(p.dead);

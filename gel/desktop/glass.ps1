@@ -26,7 +26,12 @@ function Initialize-GlassPods {
   $refs = @('Windows.Foundation.winmd', 'Windows.Devices.winmd', 'Windows.Storage.winmd' | ForEach-Object { Join-Path $meta $_ })
   $refs += [System.WindowsRuntimeSystemExtensions].Assembly.Location
   $refs += @('System.Runtime.dll', 'System.Runtime.InteropServices.WindowsRuntime.dll' | ForEach-Object { Join-Path $net $_ } | Where-Object { Test-Path -LiteralPath $_ })
-  Add-Type -ReferencedAssemblies $refs -TypeDefinition (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'win\pods.cs') -Raw)
+  # (not Add-Type: it tries to load the Windows metadata files as programs)
+  $par = New-Object System.CodeDom.Compiler.CompilerParameters
+  $par.GenerateInMemory = $true
+  $par.ReferencedAssemblies.AddRange([string[]](@('System.dll', 'System.Core.dll') + $refs))
+  $made = (New-Object Microsoft.CSharp.CSharpCodeProvider).CompileAssemblyFromSource($par, [string](Get-Content -LiteralPath (Join-Path $PSScriptRoot 'win\pods.cs') -Raw))
+  if ($made.Errors.HasErrors) { throw (($made.Errors | Select-Object -First 4 | ForEach-Object { "$($_.Line): $($_.ErrorText)" }) -join ' / ') }
   $script:GlassPods = $true
 }
 

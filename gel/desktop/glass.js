@@ -210,7 +210,8 @@ function createGlass({ BrowserWindow, screen, appDir, preload, getSettings, task
     if (!alive(p)) {
       p = panel = { key: 'panel', kind: 'panel', displayId: String(d.id), win: windowFor('panel', bounds, true), ready: false, rects: [], lastPong: now(), open: false };
       const w = p.win;
-      w.on('blur', () => { if (panel === p && p.open && !p.moving) closePanel(); });
+      // (checked a moment later: Windows can say so late, about the last time it closed)
+      w.on('blur', () => setTimer(() => { if (panel === p && p.open && !p.moving && alive(p) && !(w.isFocused && w.isFocused())) closePanel(); }, 120));
       p.loading = load(p, 'panel').then(() => { p.ready = true; }, err => { log(`a glass panel didn't open: ${err.message}`); close(p); });
     }
     if (p.timer) { clearTimer(p.timer); p.timer = null; }

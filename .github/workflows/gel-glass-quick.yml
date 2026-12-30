@@ -1,0 +1,13 @@
+name: Glass check (temporary)
+on: { push: { branches: ['gel-check/**'] } }
+permissions: { contents: read }
+jobs:
+  glass:
+    runs-on: windows-latest
+    defaults: { run: { shell: bash, working-directory: gel } }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: node test/windows/glass-check.js

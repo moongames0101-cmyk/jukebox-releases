@@ -20,6 +20,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const problems = [], notes = [];
 const note = (n, v) => { const l = `${n}: ${typeof v === 'string' ? v : JSON.stringify(v)}`.slice(0, 420); notes.push(l); console.log(l); };
 const shot = name => { try { execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `Add-Type -AssemblyName System.Windows.Forms, System.Drawing; $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $i = New-Object Drawing.Bitmap $b.Width, $b.Height; $g = [Drawing.Graphics]::FromImage($i); $g.CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size); $i.Save('${path.join(shots, `${name}.png`)}')`], { timeout: 30000, windowsHide: true }); } catch (err) { note(`shot ${name}`, err.message); } };
+// Into the log, small, so the pictures can be looked at from there
+const print = name => { try { const b = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `Add-Type -AssemblyName System.Drawing; $i = [Drawing.Image]::FromFile('${path.join(shots, `${name}.png`)}'); $m = New-Object IO.MemoryStream; $i.Save($m, [Drawing.Imaging.ImageFormat]::Jpeg); [Convert]::ToBase64String($m.ToArray())`], { timeout: 30000, windowsHide: true, maxBuffer: 1e8 }).toString().replace(/\s/g, ''); for (let i = 0; i < b.length; i += 4000) console.log(`SHOT ${name} ${b.slice(i, i + 4000)}`); } catch (err) { console.log(`no picture of ${name}: ${err.message.slice(0, 200)}`); } };
 const lines = () => { try { return fs.readFileSync(out, 'utf8').split(/\r?\n/).filter(Boolean).map(l => l.slice(l.indexOf(' ') + 1)); } catch (_) { return []; } };
 const said = async (start, ms) => { const end = Date.now() + ms; while (Date.now() < end) { const l = lines().find(x => x.startsWith(start)); if (l) return l; await sleep(250); } return null; };
 
@@ -38,6 +40,8 @@ const said = async (start, ms) => { const end = Date.now() + ms; while (Date.now
   await ask('glass-bin', {}, v => typeof v === 'number');
   await ask('glass-brightness', {}, v => typeof v === 'number');
   await ask('glass-bluetooth', {}, v => v && typeof v.there === 'boolean');
+  // Windows Search is off on the build machine; on, so there's an index to ask
+  try { execFileSync('powershell.exe', ['-NoProfile', '-Command', 'Set-Service WSearch -StartupType Manual; Start-Service WSearch; Start-Sleep 6; (Get-Service WSearch).Status'], { timeout: 60000 }); } catch (err) { note('Windows Search', err.message.slice(0, 200)); }
   await ask('glass-files', { text: "win's 'x", most: 5 }, v => Array.isArray(v));
   await ask('glass-pods', { start: true });
   await ask('glass-pods', {});
@@ -57,7 +61,7 @@ const said = async (start, ms) => { const end = Date.now() + ms; while (Date.now
     if (!dock) problems.push('the dock never showed');
     else { const d = JSON.parse(dock.slice(11)); if (!(d.apps > 0 && d.pictures > 0)) problems.push(`the dock is empty: ${dock}`); if (!d.back) problems.push('the glass has no wallpaper behind it'); }
     shot('1-desktop');
-    for (const v of ['control', 'sound', 'search', 'share']) { const l = await said(`glass panel ${v} `, 25000); note(v, l || 'nothing'); if (!l) problems.push(`${v} never opened`); else if (v === 'search' && !(JSON.parse(l.slice(19)).results > 0)) problems.push(`Search found nothing: ${l}`); shot(`2-${v}`); await sleep(300); }
+    for (const v of ['control', 'sound', 'search', 'share']) { const l = await said(`glass panel ${v} `, 25000); note(v, l || 'nothing'); if (!l) problems.push(`${v} never opened`); else if (l.includes('"closed"')) problems.push(`${v} closed by itself`); else if (v === 'search' && !(JSON.parse(l.slice(19)).results > 0)) problems.push(`Search found nothing: ${l}`); shot(`2-${v}`); await sleep(300); }
     const state = await ask('taskbar-state');
     if (before && before.bars && state && state.visible !== 0) problems.push("Windows' taskbar is still showing");
     const end = await said('glass done', 30000);
@@ -73,6 +77,7 @@ const said = async (start, ms) => { const end = Date.now() + ms; while (Date.now
     h.stop();
   }
   for (const l of lines()) console.log(l);
+  for (const f of fs.readdirSync(shots)) print(f.replace('.png', ''));
   const summary = JSON.stringify({ ok: !problems.length, problems, notes });
   console.log(`::${problems.length ? 'error' : 'notice'} title=Glass desktop::${summary.replace(/%/g, '%25').replace(/\n/g, '%0A')}`);
   setTimeout(() => process.exit(problems.length ? 1 : 0), 300);
