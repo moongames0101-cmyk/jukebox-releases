@@ -8,7 +8,7 @@ services:
     image: node:24-slim
     init: true
     restart: unless-stopped
-    command: ["node", "/gel/serve.js"]
+    command: ["sh", "-c", "until [ -f /gel/serve.js ]; do sleep 10; done; exec node /gel/serve.js"]
     environment:
       NODE_ENV: "production"
     ports:
