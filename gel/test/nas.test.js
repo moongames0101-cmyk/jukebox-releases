@@ -4,7 +4,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { nextVersion, publish } = require('../scripts/build-gel');
+const { nextVersion, publish, publishSite } = require('../scripts/build-gel');
 const { serve } = require('../scripts/serve');
 
 const HOUR = 60 * 60 * 1000;
@@ -68,4 +68,32 @@ test('downloads match their checksum, in parts too, and nothing else can be read
   assert.equal((await fetch(`${url}/Gel-Setup-1.4.0.exe`, { headers: { range: 'bytes=99-' } })).status, 416);
   for (const bad of ['releases.json', 'built.exe', 'downloads/Gel-Setup-1.4.0.exe', '..%2freleases.json', 'serve.js']) assert.equal((await fetch(`${url}/${bad}`)).status, 404, bad);
   assert.equal((await fetch(`${url}/`, { method: 'POST' })).status, 405);
+});
+
+test('the website shows the version that is out, and its videos can be played from any point', async (t) => {
+  const { home, url, put } = await nas(t);
+  const site = path.join(__dirname, '../site');
+  assert.match(await (await fetch(url)).text(), /nothing to download yet/, 'without the website there is still a page');
+  publishSite({ home, site });
+  assert.match(await (await fetch(url)).text(), /nothing to download yet/);
+  put('1.4.0', 0);
+  const html = await (await fetch(url)).text();
+  assert.match(html, /Version 1\.4\.0/);
+  assert.doesNotMatch(html, /\{\{/);
+  const used = new Set([...html.matchAll(/(?:src|poster|href)="(media\/[a-z0-9.-]+)"/g)].map((m) => m[1]));
+  for (const [, id] of html.matchAll(/\['(dt-[a-z-]+)',/g)) used.add(`media/${id}.webp`);
+  assert.ok(used.size > 60);
+  for (const f of used) { const r = await fetch(`${url}/${f}`, { method: 'HEAD' }); assert.equal(r.status, 200, f); }
+  const part = await fetch(`${url}/media/hero.mp4`, { headers: { range: 'bytes=0-9' } });
+  assert.equal(part.status, 206);
+  assert.equal(part.headers.get('content-type'), 'video/mp4');
+  assert.equal((await part.arrayBuffer()).byteLength, 10);
+  for (const bad of ['media/nothing.mp4', 'media/../index.html', 'media/..%2f..%2freleases.json', 'site/index.html', 'media/']) assert.equal((await fetch(`${url}/${bad}`)).status, 404, bad);
+});
+
+test("the website lists Gel's desktop themes as they are in the app", () => {
+  const { THEMES } = require('../src/lib/desktop-themes');
+  const html = fs.readFileSync(path.join(__dirname, '../site/index.html'), 'utf8');
+  const listed = [...html.matchAll(/\['(dt-[a-z-]+)', '([^']+)', '([^']+)'\]/g)].map((m) => m.slice(1));
+  assert.deepEqual(listed, THEMES.map((x) => [x.id, x.name, ['bg', 'deep', 'accent', 'accent2', 'ink'].map((k) => x.colors[k]).join(' ')]));
 });

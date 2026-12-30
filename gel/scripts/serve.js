@@ -2,8 +2,10 @@
 //
 //   /gel/releases.json     the versions that are out, newest first (written last by "Build Gel")
 //   /gel/downloads         their installers
+//   /gel/site              the website: index.html, and its videos and pictures in media
 //
-//   /                      a page with a download button
+//   /                      the website (a plain page with a download button if it isn't there)
+//   /media/<name>          its videos, pictures and fonts
 //   /beta.yml              the newest version, for people who get updates early
 //   /latest.yml            for everyone else: the newest version that has been out for a day
 //   /Gel-Setup.exe         the same version as latest.yml
@@ -33,7 +35,7 @@ sha512: ${v.sha512}
 releaseDate: '${new Date(v.at).toISOString()}'
 `;
 
-const page = (v) => `<!doctype html>
+const plainPage = (v) => `<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Gel</title>
 <style>
@@ -50,8 +52,17 @@ ${v ? `<a href="/Gel-Setup.exe">Download for Windows</a><p>Version ${v.version},
 <p>Windows may say "Windows protected your PC", because Gel isn't code-signed. Choose More info, then Run anyway.</p>` : '<p>There is nothing to download yet.</p>'}
 </main></html>`;
 
-function sendFile(req, res, file, size) {
-  const head = { 'content-type': 'application/octet-stream', 'accept-ranges': 'bytes', 'cache-control': 'public, max-age=31536000, immutable' };
+// The website, with the version that's out filled in
+function page(home, v) {
+  let html;
+  try { html = fs.readFileSync(path.join(home, 'site', 'index.html'), 'utf8'); } catch { return plainPage(v); }
+  if (!v) return html.replace(/<!--gel:download-->[\s\S]*?<!--\/gel:download-->/g, '<p>There is nothing to download yet.</p>');
+  return html.replaceAll('{{version}}', v.version).replaceAll('{{size}}', String(Math.round(v.size / 1e6)));
+}
+const TYPES = { mp4: 'video/mp4', webp: 'image/webp', png: 'image/png', woff2: 'font/woff2' };
+
+function sendFile(req, res, file, size, type = 'application/octet-stream', cache = 'public, max-age=31536000, immutable') {
+  const head = { 'content-type': type, 'accept-ranges': 'bytes', 'cache-control': cache, 'x-content-type-options': 'nosniff' };
   let from = 0;
   let to = size - 1;
   let code = 200;
@@ -81,7 +92,14 @@ function serve({ home, now = Date.now }) {
     const name = req.url.split('?')[0].slice(1);
     const list = releases(home);
     const main = forEveryone(list, now());
-    if (name === '') return text(200, 'text/html', page(main));
+    if (name === '') return text(200, 'text/html', page(home, main));
+    const media = /^media\/([a-z0-9-]+\.(mp4|webp|png|woff2))$/.exec(name);
+    if (media) {
+      const file = path.join(home, 'site', 'media', media[1]);
+      let size;
+      try { size = fs.statSync(file).size; } catch { return text(404, 'text/plain', 'Not found'); }
+      return sendFile(req, res, file, size, TYPES[media[2]], 'public, max-age=3600');
+    }
     if (name === 'health') return text(200, 'application/json', JSON.stringify({ ok: true, newest: list[0]?.version || null, everyone: main?.version || null }));
     if (name === 'beta.yml' && main) return text(200, 'text/yaml', yml(list[0]));
     if (name === 'latest.yml' && main) return text(200, 'text/yaml', yml(main));

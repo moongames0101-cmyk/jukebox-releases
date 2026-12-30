@@ -142,6 +142,15 @@ Their source code is on their GitHub pages above. The YouTube extension is Gel's
 part of Gel too: Gel writes it to `Documents\Gel\YouTube extension`, the folder your browser
 loads it from, so it keeps working across Gel updates.
 
+## The website
+
+`site/` is https://gel.djspringy.co.uk: one page (`index.html`) with its videos and pictures in
+`site/media`. `scripts/serve.js` hands it out and fills in the version. Every "Build Gel" puts it
+on the NAS too; **Update website.bat** puts up only the website, without a new Gel. Changing
+`serve.js` itself also needs the `gel` app on the TrueNAS restarted.
+
+The videos are Gel's own pages (`src/`) filmed in a browser with sample songs and apps.
+
 ## Developing
 
 ```

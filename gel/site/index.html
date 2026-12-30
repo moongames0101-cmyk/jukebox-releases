@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gel for Windows</title>
+<meta name="claude:search" content="Download page for Gel, a Windows app that themes Spotify, YouTube, Roblox and the desktop. Short videos show each part, with steps for installing and using it. Picking one of 48 wallpapers recolours the whole page.">
+<meta name="description" content="Gel is a Windows app that themes Spotify, YouTube, Roblox and your desktop. See it in action, learn how it works and download it.">
+<meta name="theme-color" content="#140F2B">
+<link rel="icon" href="media/icon.png">
+<link rel="preload" href="media/unbounded.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+@font-face { font-family: 'Gel Display'; src: url(media/unbounded.woff2) format('woff2'); font-weight: 200 900; font-display: swap; }
+@font-face { font-family: 'Gel Sans'; src: url(media/outfit.woff2) format('woff2'); font-weight: 100 900; font-display: swap; }
+@property --bg { syntax: '<color>'; inherits: true; initial-value: #140F2B; }
+@property --deep { syntax: '<color>'; inherits: true; initial-value: #0A0816; }
+@property --accent { syntax: '<color>'; inherits: true; initial-value: #FF5FA2; }
+@property --ink { syntax: '<color>'; inherits: true; initial-value: #F5F2FF; }
+:root {
+  --bg: #140F2B; --deep: #0A0816; --accent: #FF5FA2; --on: #1A0713; --ink: #F5F2FF; --link: #FF5FA2;
+  --soft: color-mix(in srgb, var(--ink) 78%, var(--bg)); --line: color-mix(in srgb, var(--ink) 16%, transparent);
+  --spring: linear(0, .0379, .1311, .2544, .3888, .521, .6424, .748, .8358, .9055, .9582, .9961, 1.0214, 1.0367, 1.0442, 1.046, 1.0439, 1.0394, 1.0275, 1.0159, 1.0072, 1.0017, .9989, 1);
+  transition: --bg .8s, --deep .8s, --accent .8s, --ink .8s;
+}
+* { box-sizing: border-box; min-width: 0; }
+html { scroll-behavior: smooth; scroll-padding-top: 84px; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 400 17px/1.6 'Gel Sans', 'Segoe UI', system-ui, sans-serif; overflow-x: clip; -webkit-font-smoothing: antialiased; }
+h1, h2, h3 { font-family: 'Gel Display', 'Segoe UI', sans-serif; line-height: 1.12; letter-spacing: -.02em; margin: 0; text-wrap: balance; }
+h1 { font-size: clamp(32px, 5.4vw, 64px); font-weight: 800; max-width: 15ch; }
+h2 { font-size: clamp(26px, 3.4vw, 42px); font-weight: 750; }
+h3 { font-size: 19px; font-weight: 650; letter-spacing: -.01em; }
+p { margin: 0; text-wrap: pretty; } p + p { margin-top: .8em; }
+a { color: var(--link); text-underline-offset: 3px; }
+:focus-visible { outline: 3px solid var(--link); outline-offset: 3px; }
+button { font: inherit; color: inherit; cursor: pointer; }
+.wrap { width: min(1240px, 100% - 40px); margin-inline: auto; }
+.soft { color: var(--soft); }
+.skip { position: fixed; left: 12px; top: -60px; z-index: 30; padding: 10px 16px; border-radius: 12px; background: #000; color: #fff; } .skip:focus { top: 12px; }
+
+/* The menu is Gel's island: small while you read, open when you reach for it */
+.isle { position: fixed; z-index: 20; top: 10px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; height: 52px; padding: 0 6px 0 8px; border-radius: 26px; background: #000; color: #f5f5f7; box-shadow: 0 0 0 1px rgba(255,255,255,.1), 0 10px 30px rgba(0,0,0,.35); font-weight: 550; font-size: 15.5px; white-space: nowrap; }
+.isle a { color: inherit; text-decoration: none; }
+.isle .home { display: flex; align-items: center; gap: 9px; height: 44px; padding-right: 8px; font: 700 16px 'Gel Display', sans-serif; } .isle img { width: 34px; height: 34px; }
+.isle nav { display: flex; max-width: 520px; overflow: hidden; transition: max-width .52s var(--spring), opacity .25s; }
+.isle nav a { padding: 10px 13px; border-radius: 16px; color: #c9c9d2; } .isle nav a:hover { color: #fff; background: #222228; } .isle nav a:focus-visible { outline-offset: -3px; }
+.isle.rest:not(:hover, :focus-within) nav { max-width: 0; opacity: 0; }
+.isle .get { margin-left: 6px; padding: 0 18px; line-height: 40px; border-radius: 20px; background: var(--accent); color: var(--on); font-weight: 650; }
+
+.btn { display: inline-flex; align-items: center; gap: 12px; min-height: 60px; padding: 8px 28px; border-radius: 30px; background: var(--accent); color: var(--on); font-size: 19px; font-weight: 650; text-decoration: none; transition: transform .3s var(--spring); }
+.btn:hover { transform: scale(1.03); } .btn:active { transform: scale(.98); } .btn svg { width: 22px; height: 22px; fill: currentColor; flex: none; }
+
+/* First screen */
+.top { position: relative; padding: 118px 0 0; background: var(--deep); isolation: isolate; overflow: hidden; }
+.sky { position: absolute; inset: 0; z-index: -1; background: center / cover no-repeat; opacity: .5; filter: blur(26px) saturate(1.3); transform: scale(1.12); transition: opacity .5s; }
+.top::after { content: ''; position: absolute; z-index: -1; inset: 0; background: linear-gradient(color-mix(in srgb, var(--deep) 62%, transparent), color-mix(in srgb, var(--deep) 40%, transparent) 50%, var(--bg)); }
+.lead { display: grid; grid-template-columns: 1.35fr 1fr; gap: 28px 56px; align-items: end; margin-bottom: 40px; }
+.lead p { font-size: 19px; line-height: 1.5; } .lead .btn { margin: 20px 0 12px; } .lead small, .end small { display: block; font-size: 15px; line-height: 1.5; color: var(--soft); }
+
+/* Videos */
+figure { margin: 0; } figcaption { margin-top: 10px; font-size: 14.5px; color: var(--soft); }
+.vid { position: relative; border-radius: 20px; overflow: hidden; background: #000; box-shadow: 0 0 0 1px var(--line), 0 30px 70px -34px rgba(0,0,0,.8); }
+.vid video { display: block; width: 100%; height: auto; }
+.vid button { position: absolute; left: 12px; bottom: 12px; width: 44px; height: 44px; border: 0; border-radius: 50%; background: rgba(0,0,0,.62); color: #fff; display: grid; place-items: center; opacity: 0; transition: opacity .2s; } .vid:hover button, .vid button:focus-visible, .vid.off button { opacity: 1; } @media (hover: none) { .vid button { opacity: .55; } }
+.vid svg { width: 20px; height: 20px; fill: currentColor; } .vid .pl, .vid.off .pa { display: none; } .vid.off .pl { display: block; }
+
+/* Pick a theme */
+.pick { padding: 64px 0 76px; } .pick .head { display: flex; justify-content: space-between; align-items: end; gap: 20px; flex-wrap: wrap; margin-bottom: 22px; } .pick .head p { max-width: 56ch; margin-top: 10px; }
+.arrows { display: flex; gap: 8px; } .arrows button, .reset { min-height: 46px; border-radius: 23px; border: 1px solid var(--line); background: none; } .arrows button { width: 46px; font-size: 20px; } .reset { padding: 0 18px; } .arrows button:hover, .reset:hover { background: var(--line); }
+.strip { display: grid; grid-auto-flow: column; grid-template-rows: repeat(2, auto); grid-auto-columns: 220px; gap: 16px 14px; overflow-x: auto; scroll-snap-type: x proximity; padding: 6px max(20px, (100vw - 1240px) / 2) 14px; scroll-padding-inline: max(20px, (100vw - 1240px) / 2); scrollbar-width: thin; scrollbar-color: var(--accent) transparent; }
+.strip button { scroll-snap-align: start; padding: 0; border: 0; background: none; text-align: left; font-size: 15px; font-weight: 500; } .strip img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: 14px; margin-bottom: 7px; transition: transform .35s var(--spring); box-shadow: 0 0 0 1px var(--line); }
+.strip button:hover img { transform: translateY(-4px); } .strip [aria-pressed=true] img { box-shadow: 0 0 0 3px var(--bg), 0 0 0 6px var(--accent); }
+
+/* Install */
+.start { background: var(--deep); padding: 84px 0; }
+.steps { list-style: none; counter-reset: s; margin: 38px 0 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 30px; }
+.steps li { counter-increment: s; } .steps li::before { content: counter(s); display: block; font: 800 56px/1 'Gel Display', sans-serif; color: var(--link); margin-bottom: 14px; } .steps p { margin-top: 8px; color: var(--soft); }
+
+/* One row for each app */
+.apps { padding: 96px 0 40px; } .apps > .wrap > p { max-width: 62ch; margin-top: 14px; font-size: 19px; }
+.app { display: grid; grid-template-columns: 1.62fr 1fr; gap: 24px 52px; align-items: center; padding: 56px 0; } .app:nth-of-type(even) { grid-template-columns: 1fr 1.62fr; } .app:nth-of-type(even) figure { order: 2; }
+.app h3 { font-size: clamp(24px, 2.6vw, 34px); font-weight: 750; margin-bottom: 14px; }
+.how { margin: 22px 0 0; padding: 20px 0 0; border-top: 1px solid var(--line); } .how b { font-weight: 650; } .how ol { margin: 8px 0 0; padding-left: 1.3em; } .how li { padding: 3px 0 3px 4px; } .how li::marker { color: var(--link); font-weight: 700; }
+
+/* The glass desktop */
+.glass { background: var(--deep); padding: 92px 0; } .glass .in { max-width: 62ch; margin: 14px 0 40px; font-size: 19px; }
+.duo { display: grid; grid-template-columns: repeat(2, 1fr); gap: 46px 36px; } .duo h3 { margin: 20px 0 6px; font-size: 22px; } .duo .big { grid-column: 1 / -1; display: grid; grid-template-columns: 2fr 1fr; gap: 24px 44px; align-items: center; } .duo .big h3 { margin-top: 0; }
+kbd { display: inline-block; padding: 1px 9px; border-radius: 8px; border: 1px solid var(--line); border-bottom-width: 3px; font: 600 .86em 'Gel Sans', sans-serif; white-space: nowrap; }
+.keys { display: flex; flex-wrap: wrap; gap: 14px 40px; margin-top: 46px; padding-top: 26px; border-top: 1px solid var(--line); }
+
+.yui { padding: 92px 0; } .yui .app { padding: 0; }
+.ask { padding: 20px 0 96px; } .ask dl { display: grid; grid-template-columns: repeat(2, 1fr); gap: 36px 52px; margin: 36px 0 0; } .ask dt { font: 650 18px/1.3 'Gel Display', sans-serif; margin-bottom: 8px; } .ask dd { margin: 0; color: var(--soft); }
+.end { background: var(--accent); color: var(--on); padding: 76px 0; } .end .wrap { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 28px 50px; } .end h2 { max-width: 16ch; } .end .btn { background: #000; color: #fff; } .end small { color: inherit; margin-top: 12px; } .end :focus-visible { outline-color: var(--on); }
+footer { background: var(--deep); padding: 30px 0 38px; font-size: 14.5px; color: var(--soft); }
+
+@media (max-width: 1000px) { .lead, .app, .app:nth-of-type(even), .duo .big { grid-template-columns: 1fr; } .app:nth-of-type(even) figure { order: 0; } .steps { grid-template-columns: repeat(2, 1fr); } .app { padding: 38px 0; } .lead { align-items: start; } }
+@media (max-width: 700px) {
+  body { font-size: 16px; } .wrap { width: calc(100% - 32px); } .isle nav { display: none; } .isle .home { padding-right: 60px; } .top { padding-top: 92px; } .lead { margin-bottom: 28px; } .lead p, .apps > .wrap > p, .glass .in { font-size: 17px; } .btn { width: 100%; justify-content: center; }
+  .duo, .ask dl { grid-template-columns: 1fr; } .strip { grid-auto-columns: 164px; } .vid { border-radius: 14px; } .start, .glass, .yui, .apps { padding-block: 64px; } .pick { padding: 48px 0 56px; } .steps { gap: 26px 20px; } .vid button { left: 6px; bottom: 6px; }
+}
+@media (max-width: 440px) { .steps { grid-template-columns: 1fr; } .steps li { display: grid; grid-template-columns: 52px 1fr; } .steps li::before { font-size: 40px; grid-row: 1 / 3; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: .01s !important; } html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the page</a>
+<header class="isle" id="isle">
+  <a class="home" href="#main" aria-label="Gel, top of the page"><img src="media/icon.png" alt="">Gel</a>
+  <nav aria-label="Page"><a href="#themes">Themes</a><a href="#start">Install</a><a href="#apps">What it does</a><a href="#glass">Glass desktop</a><a href="#help">Help</a></nav>
+  <a class="get" href="/Gel-Setup.exe">Download</a>
+</header>
+
+<main id="main">
+<section class="top">
+  <div class="sky" id="sky"></div>
+  <div class="wrap">
+    <div class="lead">
+      <h1>Make your whole PC look the way you want</h1>
+      <div>
+        <p>Gel is a Windows app that gives Spotify, YouTube, Roblox and your desktop a new look. Pick a theme, watch the preview, press Apply.</p>
+        <!--gel:download--><a class="btn" href="/Gel-Setup.exe"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5.500 10.500 4.400v7.100H3zM11.500 4.300 21 3v8.500h-9.500zM3 12.500h7.500v7.100L3 18.500zM11.500 12.500H21V21l-9.500-1.300z"/></svg>Download for Windows</a>
+        <small>Version {{version}}, {{size}} MB. For Windows 10 and 11.</small><!--/gel:download-->
+      </div>
+    </div>
+    <figure><div class="vid"><video data-eager src="media/hero.mp4" poster="media/hero.webp" width="1600" height="900" muted loop playsinline aria-label="Gel's glass desktop: the dock, the island playing a song, the control centre, and the whole desktop changing from blue to red, black and neon"></video></div></figure>
+  </div>
+</section>
+
+<section class="pick" id="themes">
+  <div class="wrap head">
+    <div><h2>Try a theme on this page</h2><p class="soft">These are the 48 desktop themes in Gel. Click one and this page takes its colours, the way your PC would.</p></div>
+    <div class="arrows"><button class="reset" id="reset" hidden>Back to Gel's colours</button><button id="prev" aria-label="Earlier themes">←</button><button id="next" aria-label="More themes">→</button></div>
+  </div>
+  <div class="strip" id="strip" role="group" aria-label="Desktop themes"></div>
+</section>
+
+<section class="start" id="start">
+  <div class="wrap">
+    <h2>Up and running in a few minutes</h2>
+    <ol class="steps">
+      <li><h3>Download and open it</h3><p>Run <b>Gel-Setup.exe</b>. If Windows says it protected your PC, choose <b>More info</b>, then <b>Run anyway</b>. It says that because Gel isn't code-signed.</p></li>
+      <li><h3>Choose what to change</h3><p>The four buttons at the top of Gel are Spotify, Roblox, YouTube and Desktop.</p></li>
+      <li><h3>Click a theme</h3><p>The preview changes straight away. Nothing on your PC does yet, so try as many as you like.</p></li>
+      <li><h3>Press Apply</h3><p>The pink button at the bottom right puts it on. The <b>Back to normal</b> button beside it takes it off again.</p></li>
+    </ol>
+  </div>
+</section>
+
+<section class="apps" id="apps">
+  <div class="wrap">
+    <h2>One app, four places to change</h2>
+    <p class="soft">Use a theme as it comes, or change its colours, fonts, pictures and motion until it's yours, then save it.</p>
+
+    <article class="app">
+      <figure><div class="vid"><video src="media/spotify.mp4" poster="media/spotify.webp" width="1280" height="800" muted loop playsinline preload="none" aria-label="Trying Spotify themes in Gel and pressing Apply"></video></div></figure>
+      <div><h3>Spotify</h3><p>54 themes, with falling petals, frosted glass, your own background picture and logo. The colours can even follow the album cover.</p>
+        <div class="how"><b>How to use it</b><ol><li>Open <b>Setup</b> and check the light at the top is green.</li><li>Pick a theme, or build one in <b>Colours</b> and <b>Style</b>.</li><li>Press <b>Apply to Spotify</b>. Spotify closes and comes back with its new look.</li></ol></div></div>
+    </article>
+
+    <article class="app">
+      <figure><div class="vid"><video src="media/youtube.mp4" poster="media/youtube.webp" width="1280" height="800" muted loop playsinline preload="none" aria-label="Trying YouTube themes in Gel"></video></div></figure>
+      <div><h3>YouTube</h3><p>19 moving themes for youtube.com, from starry skies to retro arcade. It can block ads too, and you can switch that off.</p>
+        <div class="how"><b>Set it up once</b><ol><li>Press <b>Apply to YouTube</b>. Gel makes a folder called <b>YouTube extension</b> in Documents, inside Gel.</li><li>Open your browser's extensions page and turn on <b>Developer mode</b>. It works in Chrome, Edge, Opera and Brave.</li><li>Click <b>Load unpacked</b> and choose that folder.</li></ol><p class="soft">After that, new themes show up within seconds.</p></div></div>
+    </article>
+
+    <article class="app">
+      <figure><div class="vid"><video src="media/roblox.mp4" poster="media/roblox.webp" width="1280" height="800" muted loop playsinline preload="none" aria-label="Trying Roblox fonts, cursors and avatar backgrounds in Gel"></video></div></figure>
+      <div><h3>Roblox</h3><p>Change the font, the cursor, the death sound and the moving background behind your avatar. Use the ones in Gel or add your own font, cursor and sound.</p>
+        <div class="how"><b>How to use it</b><ol><li>Pick a theme, or mix your own in <b>Font</b>, <b>Cursor</b>, <b>Sounds</b> and <b>Avatar</b>.</li><li>Press <b>Apply to Roblox</b>, then start Roblox.</li><li>Leave Gel open. When Roblox updates and wipes the theme, Gel puts it back.</li></ol></div></div>
+    </article>
+
+    <article class="app">
+      <figure><div class="vid"><video src="media/desktop.mp4" poster="media/desktop.webp" width="1280" height="800" muted loop playsinline preload="none" aria-label="Trying desktop themes in Gel and applying one"></video></div></figure>
+      <div><h3>Desktop</h3><p>A wallpaper painted to fit your screen, with the taskbar and Windows' own colours tinted to match. It can also match your Spotify theme.</p>
+        <div class="how"><b>How to use it</b><ol><li>Pick a theme.</li><li>In <b>Wallpaper</b>, choose <b>Still picture</b> or <b>Animated</b>.</li><li>Press <b>Apply to desktop</b>.</li></ol></div></div>
+    </article>
+  </div>
+</section>
+
+<section class="glass" id="glass">
+  <div class="wrap">
+    <h2>Turn Windows into a glass desktop</h2>
+    <p class="in soft">These are extras you switch on yourself. The dock, search and control centre are in <b>Desktop</b>, under <b>Glass</b>. The island has its own tab next to it.</p>
+    <div class="duo">
+      <div class="big"><figure><div class="vid"><video src="media/live.mp4" poster="media/live.webp" width="1280" height="720" muted loop playsinline preload="none" aria-label="Animated wallpapers with a clock and the song that's playing: lanterns, a black hole, blossom and a neon street"></video></div></figure>
+        <div><h3>Wallpapers that move</h3><p class="soft">Lanterns drift, rain falls and petals blow past behind your icons. Add a big clock and the song that's playing. It pauses by itself behind games and full-screen windows.</p></div></div>
+      <div><figure><div class="vid"><video src="media/search.mp4" poster="media/search.webp" width="1120" height="704" muted loop playsinline preload="none" aria-label="Typing in Gel's Search and moving through the results"></video></div></figure><h3>Dock and Search</h3><p class="soft">Your apps in a glass dock that slides away when you need the space. Search finds apps, files and settings in one place.</p></div>
+      <div><figure><div class="vid"><video src="media/sound.mp4" poster="media/sound.webp" width="1120" height="704" muted loop playsinline preload="none" aria-label="The control centre, the volume of each app, and a card showing headphone battery"></video></div></figure><h3>Control centre and sound</h3><p class="soft">Bluetooth, brightness and volume from the top bar. Set how loud each app is, switch speakers, and see the battery when your AirPods connect.</p></div>
+      <div class="big"><figure><div class="vid"><video src="media/island.mp4" poster="media/island.webp" width="1200" height="700" muted loop playsinline preload="none" aria-label="The island opening into a music player, showing the volume and changing its look"></video></div></figure>
+        <div><h3>The island</h3><p class="soft">A small pill at the top of your screen. It shows what's playing, and opens into a player when you point at it. It pops up for a new song, the volume and notifications, and has 11 looks of its own.</p></div></div>
+    </div>
+    <div class="keys"><span><kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Space</kbd> opens Search</span><span><kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>G</kbd> opens the island</span></div>
+  </div>
+</section>
+
+<section class="yui">
+  <div class="wrap"><article class="app">
+    <figure><div class="vid"><video src="media/yui.mp4" poster="media/yui.webp" width="1120" height="784" muted loop playsinline preload="none" aria-label="Yui waving, blushing at a compliment and standing up"></video></div></figure>
+    <div><h2>Meet Yui</h2><p style="margin-top:14px">She lives on your desktop if you want the company. Click her and she reacts, pick her up and move her, or leave your PC for four minutes and she falls asleep.</p><p class="soft">Turn her on in <b>Desktop</b>, under <b>Yui</b>.</p></div>
+  </article></div>
+</section>
+
+<section class="ask" id="help">
+  <div class="wrap">
+    <h2>Good to know</h2>
+    <dl>
+      <div><dt>Can I undo it?</dt><dd>Yes. Spotify, YouTube, Roblox and Desktop each have a <b>Back to normal</b> button at the bottom of Gel. Your desktop and Roblox files are saved before Gel changes them.</dd></div>
+      <div><dt>How do updates work?</dt><dd>Gel looks for new versions by itself and downloads them in the background. Restart Gel when it says one is ready.</dd></div>
+      <div><dt>My Spotify theme disappeared</dt><dd>Spotify updated itself. Open Gel and press <b>Apply to Spotify</b> again.</dd></div>
+      <div><dt>I have Spotify from the Microsoft Store</dt><dd>That version only partly works with themes. <b>Setup</b> in Gel shows you how to switch to Spotify's own installer.</dd></div>
+      <div><dt>YouTube didn't change</dt><dd>Check that you chose the <b>YouTube extension</b> folder itself, not the Gel folder around it. After some Gel updates you need to press reload on <b>Gel for YouTube</b> on the extensions page.</dd></div>
+      <div><dt>The wallpaper stopped moving</dt><dd>Animated wallpapers need Gel running. Turn on <b>Start with Windows</b> in the Wallpaper tab. A still picture stays even when Gel is closed.</dd></div>
+    </dl>
+  </div>
+</section>
+
+<section class="end"><div class="wrap"><h2>Give your PC a new look</h2><div><!--gel:download--><a class="btn" href="/Gel-Setup.exe">Download for Windows</a><small>Version {{version}}, {{size}} MB</small><!--/gel:download--></div></div></section>
+</main>
+<footer><div class="wrap"><p>The videos show Gel's own screens with sample songs, apps and files. Gel isn't made by or connected to Spotify, YouTube, Roblox, Apple or Microsoft. It comes with two free programs, <a href="https://github.com/spicetify/cli">Spicetify</a> and <a href="https://github.com/TranslucentTB/TranslucentTB">TranslucentTB</a>.</p></div></footer>
+
+<script>
+{
+// Gel's desktop themes: file, name, then background, deep, accent, second accent and text colours
+const THEMES = [
+  ['dt-gel-glass', 'Gel Glass', '140F2B 0A0816 FF5FA2 9B6BFF F5F2FF'],
+  ['dt-jelly-pop', 'Jelly Pop', '1B1035 0C0820 FF5FA2 3EE0FF F5F2FF'],
+  ['dt-aurora', 'Aurora Night', '0A1A2A 040B14 5CF2B5 3EE0FF E6FFF6'],
+  ['dt-sunset', 'Sunset Haze', '2A1230 140818 FF8A3D FF4F8B FFF1E8'],
+  ['dt-glass-ring', 'Glass Ring', 'DDE5F8 A9C6EE 2F6BC9 BFE0FA 10204A'],
+  ['dt-red-ribbon', 'Red Ribbon', 'F8D9D8 F0B5B8 C8102E FFB3B8 4A0714'],
+  ['dt-dark-tubes', 'Smoke', '17171B 08080A D8D8E0 8A8A96 F4F4F6'],
+  ['dt-sakura-moon', 'Sakura Moon', '2A1534 120A1C FF8FB8 C69BFF FDEFF5'],
+  ['dt-sakura-day', 'Sakura Day', 'FFEAF1 F7B8CE E0567A FFB38A 3B1F2B'],
+  ['dt-neo-tokyo', 'Neo Tokyo', '120F2E 070612 FF2E88 3EE0FF E6F1FF'],
+  ['dt-shonen', 'Shonen Spirit', '2A120A 0F0705 FF6A00 FFC21A FFF4EA'],
+  ['dt-spirit-forest', 'Spirit Forest', '12302A 06140F 7FE3B0 DFFFE9 E3F4EA'],
+  ['dt-shrine', 'Moonlit Shrine', '1A1C46 0A0B22 E8452C FFB36B F4EEDF'],
+  ['dt-magical', 'Magical Girl', 'FFEFF8 FFC6E4 FF4FA3 9B6BFF 4A1D3F'],
+  ['dt-arcade', 'Arcade', '1A0838 07010F FF3EC8 3EE0FF F2E9FF'],
+  ['dt-cyber', 'Cyber Lime', '0C1A14 030806 B6FF3B 3EE0FF EFFFE0'],
+  ['dt-mecha', 'Mecha Pilot', '22272F 0E1115 FFC21A FF5F3D E6E9ED'],
+  ['dt-ocean', 'Deep Sea', '062A3D 02101A 2FE0D0 3E8BFF E6FAFF'],
+  ['dt-midnight', 'Midnight', '1A1D26 0B0C10 8EA2FF 6EE7F9 E8ECF8'],
+  ['dt-ramune', 'Ramune Soda', 'E4F5FF A9DCFF 1E9BFF 5CF2B5 0F2E4A'],
+  ['dt-snow', 'Snow Day', 'EAF1FA B9CCE6 4A7BD8 9EC1FF 1B2A44'],
+  ['dt-peach', 'Peach Glass', 'FFF1E8 FFC9B0 FF7A59 FFB3D1 3A1F18'],
+  ['dt-event-horizon', 'Event Horizon', '0B0812 030205 FFB347 FF5A1F FFF3E6'],
+  ['dt-cold-singularity', 'Cold Singularity', '070B18 02040A 6FD3FF B26BFF EAF6FF'],
+  ['dt-crimson-void', 'Crimson Void', '12060C 050103 FF4D6D 8A3CFF FFE9EE'],
+  ['dt-ringworld', 'Ringworld', '0E0A1E 05030C FF9EC4 8B6BFF F4EEFF'],
+  ['dt-jade-giant', 'Jade Giant', '071612 020806 5CF2B5 3EC6FF E6FFF6'],
+  ['dt-alpine-dusk', 'Alpine Dusk', '2A1838 120A1C FF9A6B 9B7BFF FFF1EA'],
+  ['dt-glacier', 'Glacier Morning', 'E8F1FB B5CBE6 3E7BD6 8FB8FF 15243D'],
+  ['dt-desert-night', 'Desert Night', '1A1024 0A0610 FFB27A B48CFF FFF2E6'],
+  ['dt-dune-sea', 'Dune Sea', 'FFEAD6 F3C49A E0763A F2A65A 3D1F10'],
+  ['dt-skyward', 'Skyward', 'E3F3FF A8D8F5 2F9BE0 7FD6B8 0F2D45'],
+  ['dt-dream-isles', 'Dream Isles', '241433 0F0818 FF8FB8 8B7BFF FBEFFF'],
+  ['dt-golden-hour', 'Golden Hour', '2B1A1E 120A0C FFB35C FF7A8A FFF0E0'],
+  ['dt-summer-field', 'Summer Field', 'E6F4FF A9D3F2 3FA34D 6FB7F0 14301C'],
+  ['dt-misty-forest', 'Misty Forest', '12251F 06100C 9BE7B8 6FC2A0 E4F6EC'],
+  ['dt-frost-wood', 'Frost Wood', 'E9EFF6 B9C8DC 5579B5 A8C4EE 172338'],
+  ['dt-city-lights', 'City Lights', '120E2A 06040F FF5FA2 5AC8FF EEF0FF'],
+  ['dt-harbour-day', 'Harbour Day', 'E7F2FA B4D2EA 2D7FD3 7CC8E8 122638'],
+  ['dt-neon-alley', 'Neon Alley', '0F0B1E 05030C FF3E9A 3EE0FF F0EAFF'],
+  ['dt-night-market', 'Night Market', '1C0E10 0A0405 FF8A3D FF4F6E FFF0E6'],
+  ['dt-rainy-window', 'Rainy Window', '140F24 07050F FF6FAE 6FB7FF F2EEFF'],
+  ['dt-soft-rain', 'Soft Rain', 'E9EDF3 BAC5D6 6A7FA8 A4B7D9 1E2638'],
+  ['dt-lantern-night', 'Lantern Night', '140C1E 07040C FFA94D FF6B6B FFF1E2'],
+  ['dt-sea-gate', 'Sea Gate', '2A1426 12080F FF8A4C C46BFF FFF0E8'],
+  ['dt-morning-gate', 'Morning Gate', 'FFE9EC F5BBC8 D9455B FF9EAE 3A1520'],
+  ['dt-coral-light', 'Coral Light', '062538 020E18 3EE0D0 4FA8FF E6FBFF'],
+  ['dt-lagoon', 'Lagoon', 'DFF8F6 9FE3DE 1E9E9A 4FC3F7 0E3133'],
+];
+const $ = id => document.getElementById(id), root = document.documentElement, calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// ---------- Colours ----------
+const rgb = h => [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16));
+const lum = h => { const [r, g, b] = rgb(h).map(v => (v /= 255) <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * r + .7152 * g + .0722 * b; };
+const contrast = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); };
+const mix = (a, b, t) => rgb(a).map((v, i) => Math.round(v + (rgb(b)[i] - v) * t).toString(16).padStart(2, '0')).join('');
+// Text always has to be readable, whatever the theme
+const read = (c, grounds, to, min) => { let out = c; for (let t = .1; t <= 1 && grounds.some(g => contrast(out, g) < min); t += .1) out = mix(c, to, t); return out; };
+function wear(id) {
+  const [file, , colours] = THEMES.find(t => t[0] === id) || THEMES[0], [bg, deep, accent, , ink] = colours.split(' ');
+  const end = lum(bg) > .3 ? '000000' : 'FFFFFF';
+  const set = { bg, deep, accent, ink: read(ink, [bg, deep], end, 8), link: read(accent, [bg, deep], end, 4.5), on: contrast(accent, '14101F') > contrast(accent, 'FFFFFF') ? '14101F' : 'FFFFFF' };
+  for (const k in set) root.style.setProperty(`--${k}`, `#${set[k]}`);
+  root.style.colorScheme = lum(bg) > .3 ? 'light' : 'dark';
+  document.querySelector('meta[name=theme-color]').content = `#${bg}`;
+  $('sky').style.backgroundImage = `url(media/${file}.webp)`;
+  for (const b of $('strip').children) b.setAttribute('aria-pressed', String(b.dataset.id === file));
+  $('reset').hidden = file === THEMES[0][0];
+}
+$('strip').innerHTML = THEMES.map(([id, name]) => `<button data-id="${id}" aria-pressed="false"><img src="media/${id}.webp" width="480" height="270" alt="" loading="lazy">${name}</button>`).join('');
+$('strip').addEventListener('click', e => { const b = e.target.closest('button'); if (b) wear(b.dataset.id); });
+$('reset').addEventListener('click', () => { wear(THEMES[0][0]); $('strip').firstChild.focus({ preventScroll: true }); });
+const slide = d => $('strip').scrollBy({ left: d * $('strip').clientWidth * .8, behavior: calm ? 'auto' : 'smooth' });
+$('prev').addEventListener('click', () => slide(-1)); $('next').addEventListener('click', () => slide(1));
+wear(THEMES[0][0]);
+
+// ---------- Videos play while you can see them ----------
+const eye = new IntersectionObserver(list => { for (const { target: v, isIntersecting: on } of list) { if (!on) v.pause(); else if (!v.held) v.play().catch(() => {}); } }, { threshold: .25 });
+for (const v of document.querySelectorAll('video')) {
+  const box = v.parentElement, b = document.createElement('button');
+  b.innerHTML = '<svg class="pa" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.600v14H7zM13.400 5H17v14h-3.600z"/></svg><svg class="pl" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>';
+  const show = () => { box.classList.toggle('off', v.paused); b.setAttribute('aria-label', v.paused ? 'Play video' : 'Pause video'); };
+  b.addEventListener('click', () => { v.held = !v.paused; if (v.paused) v.play().catch(() => {}); else v.pause(); });
+  v.addEventListener('play', show); v.addEventListener('pause', show);
+  v.held = calm; v.muted = true; box.append(b); show(); eye.observe(v);
+}
+
+// ---------- The island ----------
+let was = 0;
+addEventListener('scroll', () => { const y = scrollY; if (Math.abs(y - was) < 6) return; $('isle').classList.toggle('rest', y > was && y > 200); was = y; }, { passive: true });
+}
+</script>
+</body>
+</html>

@@ -2,6 +2,7 @@
 //
 //   node scripts/build-gel.js \\truenas\gel_app              people with early updates now, everyone in a day
 //   node scripts/build-gel.js \\truenas\gel_app --everyone   everyone at once
+//   node scripts/build-gel.js \\truenas\gel_app --website    only the website, no new version
 //
 // It's tested and built first. releases.json, which says what's newest, goes in last, so nobody is
 // ever given half a version. The version number goes up by itself.
@@ -47,12 +48,19 @@ function filesIn(dir, base = dir) {
   });
 }
 
-function publish({ home, version, setup, serveJs, code, everyone = false, at = new Date() }) {
+// The website (gel/site). Its page goes in after its videos and pictures, so it never asks for one that isn't there.
+function publishSite({ home, site }) {
+  const files = filesIn(site).filter((f) => f !== 'index.html');
+  for (const f of [...files, 'index.html']) copyIn(path.join(site, f), path.join(home, 'site', f));
+}
+
+function publish({ home, version, setup, serveJs, code, site, everyone = false, at = new Date() }) {
   const list = readList(home);
   if (list.some((v) => v.version === version)) throw new Error(`${version} is already out.`);
   const file = `Gel-Setup-${version}.exe`;
   copyIn(setup, path.join(home, 'downloads', file));
-  if (code) for (const f of filesIn(code)) copyIn(path.join(code, f), path.join(home, 'code', version, f));
+  if (code) for (const f of filesIn(code).filter((n) => !n.startsWith('site/media/'))) copyIn(path.join(code, f), path.join(home, 'code', version, f));
+  if (site) publishSite({ home, site });
   copyIn(serveJs, path.join(home, 'serve.js'));
   const mine = { version, file, size: fs.statSync(setup).size, sha512: sum(setup, 'sha512', 'base64'), at: at.toISOString(), ...(everyone && { everyone: true }) };
   const all = [mine, ...list];
@@ -107,6 +115,14 @@ async function main() {
   const args = process.argv.slice(2);
   const home = args.find((a) => !a.startsWith('--'));
   if (!home || !fs.existsSync(home)) throw new Error("The Gel folder on the NAS isn't there. Is the NAS on?");
+  const site = path.join(root, 'site');
+  const serveJs = path.join(root, 'scripts', 'serve.js');
+  if (args.includes('--website')) {
+    publishSite({ home, site });
+    copyIn(serveJs, path.join(home, 'serve.js'));
+    console.log('\nDone. The website is updated.');
+    return;
+  }
   const version = nextVersion(readList(home));
   const step = (words, cmd) => {
     console.log(`\n=== ${words} ===`);
@@ -122,9 +138,9 @@ async function main() {
   const yml = fs.readFileSync(path.join(root, 'dist', 'latest.yml'), 'utf8');
   if (!yml.includes(`version: ${version}`) || !yml.includes(sum(setup, 'sha512', 'base64'))) throw new Error("The installer isn't the one that was just built. Build again.");
   console.log(`\n=== Putting ${version} on the NAS ===`);
-  publish({ home, version, setup, code: root, serveJs: path.join(root, 'scripts', 'serve.js'), everyone: args.includes('--everyone') });
+  publish({ home, version, setup, code: root, serveJs, site, everyone: args.includes('--everyone') });
   console.log(`\nDone. Gel ${version} is out.`);
 }
 
-module.exports = { nextVersion, publish, readList };
+module.exports = { nextVersion, publish, publishSite, readList };
 if (require.main === module) main().catch((e) => { console.error(`\n${e.message}`); process.exit(1); });
