@@ -38,6 +38,7 @@ test('every look is readable, and its wallpaper exists', () => {
   }
   for (const t of D.THEMES) { const r = L.resolve('theme', t); assert.ok(C.contrast(r.icons[0], r.icons[1]) >= 3 && C.contrast(r.ink, r.tint) >= 4.5, t.id); }
   assert.equal(L.resolve('nope').id, 'clear');
+  assert.deepEqual([L.resolve('clear', null, 0.8).dark, L.resolve('clear', null, 0.2).dark], [false, true]); const d = L.resolve('clear', null, 0.2); assert.ok(C.contrast(d.ink, d.tint) >= 4.5);
 });
 
 test('AirPods: how full each one is, and nothing from strangers', () => {
@@ -136,6 +137,12 @@ test('the dock and bar let clicks through except where they are, and slide away 
   w.covered = { screen: { left: 0, top: 0, right: 1920, bottom: 1080 }, whole: true, full: true, zoomed: false }; await w.pass(1700); assert.equal(dock.shown, false);
   w.covered = null; await w.pass(1700); assert.equal(dock.shown, true);
   w.g.stop(); assert.ok(dock.dead && bar.dead); assert.equal(w.timers.length, 0);
+});
+
+test('Windows is asked to keep the bar\'s strip free, reminded now and then, and told when it goes', async () => {
+  const said = []; const w = world({}, { data: { space: l => said.push(l) } }); await w.g.start(); await w.pass(300);
+  assert.deepEqual(said[0], [{ x: 0, y: 0, width: 1920, height: 36 }]); const n = said.length; await w.pass(10100); assert.ok(said.length > n);
+  w.settings.bar = false; await w.g.refresh(); assert.deepEqual(said.pop(), []); w.settings.bar = true; await w.g.refresh(); w.g.stop(); assert.deepEqual(said.pop(), []);
 });
 
 test('one panel at a time: it opens, its button closes it, and its page goes after a while', async () => {

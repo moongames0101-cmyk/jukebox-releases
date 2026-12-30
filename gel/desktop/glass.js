@@ -52,6 +52,13 @@ function createGlass({ BrowserWindow, screen, appDir, preload, getSettings, task
     for (const d of list) { if (s.dock) out.push(['dock', d]); if (s.bar) out.push(['bar', d]); }
     return out;
   }
+  // Windows keeps the bar's strip free (desktop icons and maximised windows start below it). Asked
+  // again now and then: a helper that had to start afresh has forgotten
+  function space() {
+    if (!data.space) return;
+    const list = running ? wanted().filter(([k]) => k === 'bar').map(([, d]) => { const r = { x: d.bounds.x, y: d.bounds.y, width: d.bounds.width, height: BAR_H }; return screen.dipToScreenRect ? screen.dipToScreenRect(null, r) : r; }) : [];
+    data.space(list);
+  }
   function windowFor(kind, bounds, focusable) {
     return new BrowserWindow(Object.assign({}, bounds, {
       frame: false, transparent: true, resizable: false, movable: false, minimizable: false, maximizable: false, fullscreenable: false,
@@ -108,6 +115,7 @@ function createGlass({ BrowserWindow, screen, appDir, preload, getSettings, task
   }
   function sync() {
     if (!running) return Promise.resolve();
+    space();
     const want = wanted(), keys = want.map(([k, d]) => `${k}:${d.id}`), opening = [];
     for (const p of [...panes.values()]) if (!keys.includes(p.key)) close(p);
     for (const [k, d] of want) { const p = panes.get(`${k}:${d.id}`); if (alive(p)) p.win.setBounds(boundsFor(k, d)); else opening.push(openPane(k, d)); }
@@ -127,7 +135,8 @@ function createGlass({ BrowserWindow, screen, appDir, preload, getSettings, task
     // The dock itself, not the empty room above it
     const zone = p.kind === 'bar' ? b : { x: b.x + b.width * 0.2, y: b.y + b.height - getSettings().size - 34, width: b.width * 0.6, height: getSettings().size + 34 };
     const own = p.kind === 'dock' && p.dockRect ? { x: b.x + p.dockRect.x, y: b.y + p.dockRect.y, width: p.dockRect.width, height: p.dockRect.height } : zone;
-    return list.some(w => !w.minimized && w.rect && !/^Gel (glass|island|animated)/.test(w.title) && meets(own, toDip(w.rect)));
+    const inner = r => ({ x: r.x + 2, y: r.y + 2, width: r.width - 4, height: r.height - 4 }); // touching isn't over
+    return list.some(w => !w.minimized && w.rect && !/^Gel (glass|island|animated)/.test(w.title) && meets(own, toDip(inner(w.rect))));
   }
   const sameScreen = (c, d) => { const r = screen.dipToScreenRect ? screen.dipToScreenRect(null, d.bounds) : d.bounds; return !!c && c.left === r.x && c.top === r.y && c.right === r.x + r.width && c.bottom === r.y + r.height; };
   function lookSoon() { if (running) { clear('look'); timers.look = setTimer(look, 60); } }
@@ -195,7 +204,7 @@ function createGlass({ BrowserWindow, screen, appDir, preload, getSettings, task
   function placeFor(view, d, from) {
     const v = PANELS[view], a = taskbarHidden() ? d.bounds : d.workArea || d.bounds, w = Math.min(v.w, a.width), h = Math.min(v.h, a.height);
     if (v.at === 'middle') return { x: Math.round(a.x + (a.width - w) / 2), y: Math.round(a.y + (a.height - h) * 0.32), width: w, height: h };
-    const y = from === 'dock' ? a.y + a.height - h - getSettings().size - 36 : a.y + BAR_H;
+    const y = from === 'dock' ? a.y + a.height - h - getSettings().size - 36 : d.bounds.y + BAR_H;
     return { x: a.x + a.width - w - 6, y: Math.max(a.y, y), width: w, height: h };
   }
   async function openPanel(view, { sender = null, from = '' } = {}) {
@@ -244,7 +253,7 @@ function createGlass({ BrowserWindow, screen, appDir, preload, getSettings, task
   // ---------- Cards ----------
   async function showCard(info) {
     const d = screen.getPrimaryDisplay(), a = d.workArea || d.bounds, w = Math.min(420, a.width);
-    const bounds = { x: a.x + a.width - w - 6, y: a.y + BAR_H, width: w, height: 330 };
+    const bounds = { x: a.x + a.width - w - 6, y: d.bounds.y + BAR_H, width: w, height: 330 };
     let p = card;
     if (!alive(p)) {
       p = card = { key: 'card', kind: 'card', displayId: String(d.id), win: windowFor('card', bounds, false), ready: false, rects: [], inside: false, lastPong: now() };
@@ -278,6 +287,7 @@ function createGlass({ BrowserWindow, screen, appDir, preload, getSettings, task
       if (!alive(p) || !p.ready) continue;
       if (t - p.lastPong > STUCK_MS && !resting) lost(p, 'stopped answering'); else send(p, 'glass:ping', t);
     }
+    if (!resting) space();
     timers.ping = setTimer(ping, PING_MS);
   }
   // Said by the pages, and only listened to from Gel's own
@@ -306,6 +316,7 @@ function createGlass({ BrowserWindow, screen, appDir, preload, getSettings, task
     for (const n of Object.keys(timers)) clear(n);
     for (const e of EVENTS) screen.removeListener(e, onDisplays);
     for (const p of all()) close(p);
+    space();
   }
   async function refresh() { if (!running) return; await sync(); toAll({ settings: getSettings() }); lookSoon(); }
   return {

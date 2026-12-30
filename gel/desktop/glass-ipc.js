@@ -34,7 +34,7 @@ function createGlassDesktop(o) {
   const { ipcMain, app, shell, nativeImage, screen, BrowserWindow, appDir, dataDir, appData, isWin, log, getHelper, getTaskbar, taskbarOn } = o;
   const setTimer = o.setTimer || setTimeout, clearTimer = o.clearTimer || clearTimeout, now = o.now || Date.now;
   const file = path.join(dataDir, 'glass.json');
-  let settings = loadGlass(file), glass = null, safe = false;
+  let settings = loadGlass(file), glass = null, safe = false, spaced = false;
   const wantsTaskbar = () => settings.on && settings.dock && settings.hideTaskbar;
   const helper = (cmd, args, opts) => getHelper().call(cmd, args || {}, opts);
   const quietly = p => Promise.resolve(p).catch(err => { log(`glass: ${err.message}`); return null; });
@@ -72,7 +72,7 @@ function createGlassDesktop(o) {
   // ---------- The wallpaper behind the glass ----------
   // Windows can't blur what's behind a see-through window, so the glass shows the wallpaper itself,
   // made tiny (which blurs it) once each time it changes. Nothing is blurred while you use the PC.
-  let backdrop = { stamp: '', url: '', top: 0.5, bottom: 0.5 }, looked = -Infinity;
+  let backdrop = { stamp: '', url: '', top: 0.5, bottom: 0.5, middle: 0.5 }, looked = -Infinity;
   const wallpaperFile = () => path.join(appData || '', 'Microsoft', 'Windows', 'Themes', 'TranscodedWallpaper');
   const stampOf = () => { try { const s = fs.statSync(wallpaperFile()); return `${s.mtimeMs}:${s.size}`; } catch (_) { return ''; } };
   const lightness = (img, from, to) => {
@@ -84,12 +84,12 @@ function createGlassDesktop(o) {
   function readBackdrop() {
     const stamp = stampOf();
     if (stamp === backdrop.stamp) return backdrop;
-    backdrop = { stamp, url: '', top: 0.5, bottom: 0.5 };
+    backdrop = { stamp, url: '', top: 0.5, bottom: 0.5, middle: 0.5 };
     try {
       const img = stamp && nativeImage.createFromBuffer(fs.readFileSync(wallpaperFile()));
       if (img && !img.isEmpty()) {
         const small = img.resize({ width: 56, quality: 'good' });
-        backdrop = { stamp, url: small.toDataURL(), top: lightness(small, 0, 0.06), bottom: lightness(small, 0.85, 1) };
+        backdrop = { stamp, url: small.toDataURL(), top: lightness(small, 0, 0.06), bottom: lightness(small, 0.88, 1), middle: lightness(small, 0, 1) };
       }
     } catch (err) { log(`glass: the wallpaper couldn't be read: ${err.message}`); }
     return backdrop;
@@ -255,7 +255,7 @@ function createGlassDesktop(o) {
     try { return await fn(r && typeof r === 'object' ? r : {}, e.sender); } catch (err) { log(`${ch}: ${err.message}`); return { ok: false }; }
   });
   on('glass:ready', (_r, s) => { sent.clear(); barsTold = null; glass.lookSoon(); return { ok: true, settings, theme: o.theme ? o.theme() : null, front: frontName, share: share.state().on, view: glass.viewOf() }; });
-  on('glass:backdrop', (_r, s) => { const b = readBackdrop(); return { ok: true, url: b.url, top: b.top, bottom: b.bottom, screen: glass.screenOf(s) }; });
+  on('glass:backdrop', (_r, s) => { const b = readBackdrop(); return { ok: true, url: b.url, top: b.top, bottom: b.bottom, middle: b.middle, screen: glass.screenOf(s) }; });
   on('glass:app', (r, s) => {
     if (typeof r.id !== 'string' || !DOCK_ID.test(r.id) || !APP_ACTIONS.includes(r.action)) return { ok: false };
     const withIndex = r.action === 'focus' || r.action === 'close';
@@ -312,7 +312,7 @@ function createGlassDesktop(o) {
         BrowserWindow, screen, appDir, preload: path.join(appDir, 'preload-glass.js'), getSettings: () => settings, log, onDrew: o.onDrew, idleSeconds: o.idleSeconds, onDevices,
         taskbarHidden: () => wantsTaskbar() || taskbarOn(),
         windows: async () => parseWindows(await helper('windows')), covered: () => helper('covered'),
-        data: { dockChanged, panelClosed: () => { asking++; } },
+        data: { space: list => { const places = list.map(r => [r.x, r.y, r.width, r.height].join(',')).join(';'); if (places || spaced) { spaced = !!places; quietly(helper('bar-space', { places }, { timeout: 15000 })); } }, dockChanged, panelClosed: () => { asking++; } },
       });
       if (h.on) for (const ev of ['windows-changed', 'covered-maybe']) h.on(ev, () => glass.lookSoon());
       if (h.onMedia) h.onMedia(m => { if (glass.viewOf() === 'control') quietly(part('media').then(v => glass.tell({ media: v }))); void m; });

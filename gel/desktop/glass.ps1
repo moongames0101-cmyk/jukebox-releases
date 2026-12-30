@@ -11,6 +11,11 @@ function Initialize-GlassShell {
   Add-Type -ReferencedAssemblies 'System.Drawing' -TypeDefinition (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'win\shell.cs') -Raw)
   $script:GlassShell = $true
 }
+function Initialize-GlassBar {
+  if ($script:GlassBar) { return }
+  Add-Type -TypeDefinition (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'win\bar.cs') -Raw)
+  $script:GlassBar = $true
+}
 function Initialize-GlassWinRt {
   if ($script:AsTaskOp) { return }
   Add-Type -AssemblyName System.Runtime.WindowsRuntime

@@ -1,6 +1,6 @@
 body { --size: 52px; }
-.dock { --r: calc(var(--size) * .42); --solid: .82; position: absolute; left: 50%; bottom: 10px; display: flex; align-items: center; gap: 6px; padding: 8px 10px 11px; transform: translateX(-50%); transition: transform .34s var(--out); max-width: calc(100% - 20px); }
-body.tucked .dock { transform: translate(-50%, 160%); }
+.dock { --r: calc(var(--size) * .42); --solid: .82; position: absolute; left: 0; right: 0; width: max-content; margin: 0 auto; bottom: 10px; display: flex; align-items: center; gap: 6px; padding: 8px 10px 11px; transition: transform .34s var(--out); max-width: calc(100% - 20px); }
+body.tucked .dock { transform: translateY(160%); }
 body.tucked .tip, body.tucked .menu { display: none; }
 .row { display: flex; align-items: center; gap: 7px; }
 .sep { width: 1px; height: calc(var(--size) * .62); background: var(--line); margin: 0 3px; flex: none; }

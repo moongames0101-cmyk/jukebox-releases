@@ -748,6 +748,7 @@ public static class GelBar {
     } finally { CloseHandle(p); }
   }
   // One line per app window, the way Alt+Tab picks them: hwnd, title, exe, aumid, minimised, in front
+  [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")] static extern int DwmFrame(IntPtr h, int a, out RECT v, int size);
   public static string Windows() {
     var lines = new List<string>();
     IntPtr front = GetForegroundWindow();
@@ -770,11 +771,12 @@ public static class GelBar {
       }
       string exe, aumid; ProcInfo(pid, out exe, out aumid);
       RECT r; GetWindowRect(h, out r);
+      RECT f; if (DwmFrame(h, 9, out f, 16) != 0) f = r; // what you see of it, in real pixels
       GelHook.Seen(h.ToInt64(), tb.ToString());
       bool wants = h != front && GelHook.Flashing(h.ToInt64());
       lines.Add(h.ToInt64() + "\t" + Clean(tb.ToString()) + "\t" + Clean(exe) + "\t" + Clean(aumid) + "\t" + (IsIconic(h) ? "1" : "0") + "\t" + (h == front ? "1" : "0")
         + "\t" + (wants ? "1" : "0") + "\t" + ((r.L + r.R) / 2) + "," + ((r.T + r.B) / 2)
-        + "\t" + r.L + "," + r.T + "," + r.R + "," + r.B);
+        + "\t" + f.L + "," + f.T + "," + f.R + "," + f.B);
       return true;
     }, IntPtr.Zero);
     return string.Join("\n", lines.ToArray());
@@ -1207,6 +1209,7 @@ function Invoke-Gel([string]$cmd, $a) {
       }
       throw "Gel couldn't find TranslucentTB to open it."
     }
+    'bar-space' { Initialize-GlassBar; return [GelGlass.TopBar]::Set([string]$a.places) }
     default {
       if ($cmd -like 'glass-*') { return ,(Invoke-Glass $cmd $a) }
       throw "Unknown request $cmd"
@@ -1236,3 +1239,5 @@ while ($true) {
   [Console]::Out.WriteLine(($answer | ConvertTo-Json -Compress -Depth 8))
   [Console]::Out.Flush()
 }
+# Gel has gone: the room for the glass bar goes back
+if ($script:GlassBar) { $null = [GelGlass.TopBar]::Set('') }

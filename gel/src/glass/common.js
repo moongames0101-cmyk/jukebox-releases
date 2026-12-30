@@ -39,7 +39,7 @@
 
   // ---------- Colours ----------
   function paintLook() {
-    const l = state.look = L.resolve(state.settings && state.settings.look, state.theme), s = root.style;
+    const l = state.look = L.resolve(state.settings && state.settings.look, state.theme, state.back ? state.back[state.where || 'middle'] : null), s = root.style;
     root.classList.toggle('dark', l.dark);
     s.setProperty('--ink', `#${l.ink}`); s.setProperty('--tint', C.rgbString(l.tint)); s.setProperty('--accent', `#${l.accent}`);
     s.setProperty('--on-accent', C.contrast('FFFFFF', l.accent) >= 3 ? '#fff' : '#10182c');
@@ -52,6 +52,7 @@
     const b = await api.backdrop();
     if (!b || !b.ok) return;
     state.back = b;
+    paintLook();
     const sc = b.screen;
     if (sc) { root.style.setProperty('--sw', `${sc.width}px`); root.style.setProperty('--sh', `${sc.height}px`); }
     if (b.url && sc) {

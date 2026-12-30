@@ -2,7 +2,7 @@
 (async function () {
   const { api, $, el, state, icon, tile, drawn, report, place, clock } = G;
   const dock = $('#dock'), apps = $('#apps'), fixed = $('#fixed'), end = $('#end'), tip = $('#tip'), menu = $('#menu'), items = menu.querySelector('.items');
-  let list = [], menuFor = null, drag = null, inside = false, first = true;
+  let begun = false, list = [], menuFor = null, drag = null, inside = false, first = true;
   const tiles = new Map();
   const all = () => [...dock.querySelectorAll('.tile')];
   const rects = () => requestAnimationFrame(() => { dock.dataset.grow = '0'; report([dock, ...all().filter(t => t.classList.contains('up')), menu], dock); });
@@ -151,11 +151,13 @@
     for (const i of list) { const b = tiles.get(i.id); if (b) face(b, i); }
     fit();
   }
+  state.where = 'bottom';
   await G.begin(m => {
     if (m.settings || 'theme' in m) restyle();
     if (m.items) show(m.items);
     if ('tucked' in m) { document.body.classList.toggle('tucked', m.tucked); if (m.tucked) closeMenu(); setTimeout(rects, 380); }
-  });
+  }, () => { if (begun) restyle(); });
+  begun = true;
   clock(d => { time.textContent = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); date.textContent = d.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' }); rects(); });
   restyle(); lookAtBin(); setInterval(lookAtBin, 5 * 60 * 1000);
   window.addEventListener('resize', fit);

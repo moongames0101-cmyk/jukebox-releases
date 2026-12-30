@@ -22,6 +22,7 @@ const note = (n, v) => { const l = `${n}: ${typeof v === 'string' ? v : JSON.str
 const shot = name => { try { execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `Add-Type -AssemblyName System.Windows.Forms, System.Drawing; $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $i = New-Object Drawing.Bitmap $b.Width, $b.Height; $g = [Drawing.Graphics]::FromImage($i); $g.CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size); $i.Save('${path.join(shots, `${name}.png`)}')`], { timeout: 30000, windowsHide: true }); } catch (err) { note(`shot ${name}`, err.message); } };
 // Into the log, small, so the pictures can be looked at from there
 const print = name => { try { const b = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `Add-Type -AssemblyName System.Drawing; $i = [Drawing.Image]::FromFile('${path.join(shots, `${name}.png`)}'); $m = New-Object IO.MemoryStream; $i.Save($m, [Drawing.Imaging.ImageFormat]::Jpeg); [Convert]::ToBase64String($m.ToArray())`], { timeout: 30000, windowsHide: true, maxBuffer: 1e8 }).toString().replace(/\s/g, ''); for (let i = 0; i < b.length; i += 4000) console.log(`SHOT ${name} ${b.slice(i, i + 4000)}`); } catch (err) { console.log(`no picture of ${name}: ${err.message.slice(0, 200)}`); } };
+const area = () => { try { return execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', 'Add-Type -AssemblyName System.Windows.Forms; $w = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea; "$($w.X),$($w.Y),$($w.Width),$($w.Height)"'], { timeout: 30000, windowsHide: true }).toString().trim(); } catch (err) { return err.message.slice(0, 100); } };
 const lines = () => { try { return fs.readFileSync(out, 'utf8').split(/\r?\n/).filter(Boolean).map(l => l.slice(l.indexOf(' ') + 1)); } catch (_) { return []; } };
 const said = async (start, ms) => { const end = Date.now() + ms; while (Date.now() < end) { const l = lines().find(x => x.startsWith(start)); if (l) return l; await sleep(250); } return null; };
 
@@ -32,6 +33,7 @@ const said = async (start, ms) => { const end = Date.now() + ms; while (Date.now
     try { const t = Date.now(), v = await h.call(cmd, args, { timeout: 60000 }); note(`${cmd} (${Date.now() - t}ms)`, typeof v === 'string' && v.length > 200 ? `${v.length} characters` : v); if (!ok(v)) problems.push(`${cmd} answered ${JSON.stringify(v).slice(0, 200)}`); return v; } catch (err) { problems.push(`${cmd}: ${err.message.slice(0, 700)}`); return null; }
   };
   const before = await ask('taskbar-state');
+  const free = area(); note('free part of the screen before', free);
   const win = process.env.WINDIR;
   await ask('glass-sound', {}, v => v && typeof v.outputs === 'string' && typeof v.apps === 'string');
   await ask('glass-icon', { what: path.join(win, 'explorer.exe'), size: 128 }, v => typeof v === 'string' && v.startsWith('iVBOR'));
@@ -60,6 +62,8 @@ const said = async (start, ms) => { const end = Date.now() + ms; while (Date.now
     note('dock', dock || 'never said anything');
     if (!dock) problems.push('the dock never showed');
     else { const d = JSON.parse(dock.slice(11)); if (!(d.apps > 0 && d.pictures > 0)) problems.push(`the dock is empty: ${dock}`); if (!d.back) problems.push('the glass has no wallpaper behind it'); }
+    const during = area(); note('with the bar', during);
+    if (Number(during.split(',')[1]) < 30) problems.push(`Windows didn't make room for the bar: ${during}`);
     shot('1-desktop');
     for (const v of ['control', 'sound', 'search', 'share']) { const l = await said(`glass panel ${v} `, 25000); note(v, l || 'nothing'); if (!l) problems.push(`${v} never opened`); else if (l.includes('"closed"')) problems.push(`${v} closed by itself`); else if (v === 'search' && !(JSON.parse(l.slice(19)).results > 0)) problems.push(`Search found nothing: ${l}`); shot(`2-${v}`); await sleep(300); }
     const state = await ask('taskbar-state');
@@ -70,6 +74,18 @@ const said = async (start, ms) => { const end = Date.now() + ms; while (Date.now
     await sleep(1500);
     const after = await ask('taskbar-state');
     if (before && before.bars && after && after.visible !== before.visible) problems.push(`Windows' taskbar didn't come back: ${JSON.stringify(after)}`);
+    const back = area(); note('after Gel quit', back);
+    if (back !== free) problems.push(`the room for the bar wasn't given back: ${back}, was ${free}`);
+    // Again, and this time Gel is ended on the spot
+    fs.unlinkSync(out);
+    const again = spawn(electron, [path.join(__dirname, '..', '..'), '--gel-background', '--gel-glass-check'], { env: Object.assign({}, process.env, { GEL_QUIT_CHECK_OUT: out }), stdio: 'ignore' });
+    await said('glass dock ', 45000); await sleep(1500);
+    note('second time', area());
+    execFileSync('taskkill.exe', ['/F', '/PID', String(again.pid)]);
+    await sleep(9000);
+    const killed = area(), bars = await ask('taskbar-state'); note('after Gel was ended', killed);
+    if (killed !== free) problems.push(`ending Gel left the room for the bar: ${killed}, was ${free}`);
+    if (before && before.bars && bars && bars.visible !== before.visible) problems.push(`ending Gel left the taskbar hidden: ${JSON.stringify(bars)}`);
   } catch (err) { problems.push(err.message); } finally {
     try { gel.kill(); } catch (_) { /* gone */ }
     try { notepad.kill(); } catch (_) { /* gone */ }

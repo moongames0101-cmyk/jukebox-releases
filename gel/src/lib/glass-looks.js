@@ -13,8 +13,10 @@
     { id: 'theme', name: 'Match my desktop', note: "Your desktop theme's colours.", theme: null, dark: true, tint: '140F2B', accent: 'FF5FA2', icons: ['FF5FA2', 'FFF4FA'] },
   ];
   const IDS = LOOKS.map(l => l.id);
-  function resolve(id, theme) {
+  // light: how light the wallpaper is behind the glass (0 to 1), when that's known
+  function resolve(id, theme, light) {
     const l = Object.assign({}, LOOKS.find(x => x.id === id) || LOOKS[0]);
+    if (l.id === 'clear' && light != null && light < 0.5) { l.dark = true; l.tint = '1A2136'; l.accent = '6FB2FF'; }
     if (l.id === 'theme' && theme && theme.colors) {
       const k = theme.colors;
       l.dark = C.luminance(k.bg) < 0.35; l.tint = k.bg; l.accent = k.accent;
