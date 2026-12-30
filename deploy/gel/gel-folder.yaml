@@ -1,0 +1,17 @@
+# Gel's downloads and updates on TrueNAS, run straight from a folder, the same way as VYRO.
+#
+# In TrueNAS: Apps > Discover Apps > the ⋮ button next to "Custom App" > Install via YAML.
+# Name it gel and paste in this whole file. "Build Gel" fills the gel_app folder.
+# In Cloudflare, the home-server tunnel sends gel.djspringy.co.uk to http://192.168.4.60:30300.
+services:
+  gel:
+    image: node:24-slim
+    init: true
+    restart: unless-stopped
+    command: ["node", "/gel/serve.js"]
+    environment:
+      NODE_ENV: "production"
+    ports:
+      - "30300:8080"
+    volumes:
+      - /mnt/time_machine/gel_app:/gel:ro

@@ -66,7 +66,7 @@
     "publish": [
       {
         "provider": "generic",
-        "url": "https://git.djspringy.co.uk/djspringy/gel/releases/download/gel",
+        "url": "https://gel.djspringy.co.uk",
         "channel": "latest"
       }
     ],
@@ -87,9 +87,5 @@
   },
   "dependencies": {
     "electron-updater": "^6.8.11"
-  },
-  "repository": {
-    "type": "git",
-    "url": "https://git.djspringy.co.uk/djspringy/gel.git"
   }
 }

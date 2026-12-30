@@ -2,7 +2,7 @@
 
 A Windows app that themes **Spotify**, **Roblox**, **YouTube** and your **Windows desktop**.
 
-**Download:** [Gel-Setup.exe](https://git.djspringy.co.uk/djspringy/gel/releases/download/gel/Gel-Setup.exe)
+**Download:** [Gel-Setup.exe](https://gel.djspringy.co.uk/Gel-Setup.exe)
 
 Install it once. Gel checks for new versions when it opens (and every few hours),
 downloads them in the background and installs them when you restart it.
