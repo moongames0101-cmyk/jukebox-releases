@@ -66,7 +66,7 @@
     "publish": [
       {
         "provider": "generic",
-        "url": "https://github.com/moongames0101-cmyk/jukebox-releases/releases/download/gel",
+        "url": "https://git.djspringy.co.uk/djspringy/gel/releases/download/gel",
         "channel": "latest"
       }
     ],
@@ -90,6 +90,6 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/moongames0101-cmyk/jukebox-releases.git"
+    "url": "https://git.djspringy.co.uk/djspringy/gel.git"
   }
 }
