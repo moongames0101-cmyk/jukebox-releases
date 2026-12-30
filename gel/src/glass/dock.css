@@ -1,0 +1,43 @@
+body { --size: 52px; }
+.dock { --r: calc(var(--size) * .42); --solid: .82; position: absolute; left: 50%; bottom: 10px; display: flex; align-items: center; gap: 6px; padding: 8px 10px 11px; transform: translateX(-50%); transition: transform .34s var(--out); max-width: calc(100% - 20px); }
+body.tucked .dock { transform: translate(-50%, 160%); }
+body.tucked .tip, body.tucked .menu { display: none; }
+.row { display: flex; align-items: center; gap: 7px; }
+.sep { width: 1px; height: calc(var(--size) * .62); background: var(--line); margin: 0 3px; flex: none; }
+.tile { position: relative; width: var(--size); height: var(--size); flex: none; transition: transform .22s var(--spring); }
+.tile::before { content: ''; position: absolute; inset: 0 -4px -12px; }
+.tile .face { position: relative; display: block; width: 100%; height: 100%; }
+.tile img, .tile .plate { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 23.5%; }
+.tile img { filter: drop-shadow(0 3px 4px rgba(8, 18, 44, .26)); -webkit-user-drag: none; }
+.plate { background: var(--field); box-shadow: inset 0 1px 0 var(--rim), inset 0 0 0 1px var(--rim-low); }
+.plate svg.i { width: 48%; height: 48%; }
+.start .plate { background: linear-gradient(#5aa9ff, #1f62ee); color: #fff; }
+.tinted .start .plate { background: var(--icon-a); color: var(--icon-b); }
+.tile.up { transform: translateY(calc(var(--size) * -.2)) scale(1.16); }
+.tile.near { transform: translateY(calc(var(--size) * -.07)) scale(1.05); }
+.tile:active .face { transform: scale(.93); }
+.tile .dot { position: absolute; left: 50%; bottom: -8px; width: 4px; height: 4px; margin-left: -2px; border-radius: 2px; background: var(--ink); opacity: 0; transition: opacity .2s, width .2s, margin .2s; }
+.tile.running .dot { opacity: .55; }
+.tile.front .dot { opacity: 1; width: 12px; margin-left: -6px; background: var(--accent); }
+.tile.up .dot, .tile.near .dot { opacity: 0; }
+.tile.drag { opacity: .35; }
+.tile.hop .face { animation: hop .62s ease-in-out 2; }
+.tile.attention .face { animation: hop .62s ease-in-out 3; }
+.tile.attention .dot { opacity: 1; background: #ff9f0a; }
+.tile.new .face { animation: arrive .35s var(--spring); }
+@keyframes hop { 0%, 100% { transform: none; } 45% { transform: translateY(-46%); animation-timing-function: ease-in; } }
+@keyframes arrive { from { transform: scale(.3); opacity: 0; } }
+.when { height: var(--size); padding: 0 8px; border-radius: 12px; text-align: right; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.when:hover { background: var(--faint); }
+.when b { display: block; font-size: 15px; font-weight: 650; }
+.when span { font-size: 11.5px; color: var(--soft); white-space: nowrap; }
+/* The bin: a frosted bucket */
+.bin svg { width: 86%; height: 100%; display: block; margin: auto; overflow: visible; }
+.tip { position: absolute; padding: 5px 11px; border-radius: 10px; background: rgba(18, 22, 34, .92); color: #fff; font-weight: 600; font-size: 12.5px; white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis; opacity: 0; transform: translate(-50%, 4px); transition: opacity .12s, transform .16s var(--out); pointer-events: none; }
+.tip.on { opacity: 1; transform: translate(-50%, 0); }
+.menu { --r: 16px; position: absolute; min-width: 190px; max-width: 300px; padding: 6px; animation: rise .16s var(--out); }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+.menu .items { display: grid; max-height: 250px; overflow: auto; }
+.menu button { padding: 7px 11px; border-radius: 10px; text-align: left; font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.menu button:hover { background: var(--accent); color: var(--on-accent); }
+.menu hr { border: 0; height: 1px; background: var(--line); margin: 5px 9px; }

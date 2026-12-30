@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:">
+  <title>Gel glass panel</title>
+  <link rel="stylesheet" href="glass.css">
+  <link rel="stylesheet" href="panel.css">
+</head>
+<body>
+  <section id="search" class="view sheet panel-sheet" hidden><div class="pane"></div>
+    <label class="find"><span data-i="search"></span><input id="q" type="text" placeholder="Search" aria-label="Search" spellcheck="false" autocomplete="off" maxlength="120"><i id="ghost"></i></label>
+    <div class="chips" id="chips" role="radiogroup" aria-label="Where to look"></div>
+    <div class="list" id="results" role="listbox" aria-label="Results"></div>
+  </section>
+  <section id="control" class="view free" hidden></section>
+  <section id="sound" class="view sheet panel-sheet" hidden><div class="pane"></div><div class="scroll" id="soundBody"></div></section>
+  <section id="share" class="view sheet panel-sheet" hidden><div class="pane"></div><div class="scroll" id="shareBody"></div></section>
+  <script src="../lib/color.js"></script>
+  <script src="../lib/glass-looks.js"></script>
+  <script src="qr.js"></script>
+  <script src="common.js"></script>
+  <script src="panel.js"></script>
+</body>
+</html>

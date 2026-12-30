@@ -21,6 +21,7 @@ const reply = require('./reply');
 const { loadIsland, saveIsland } = require('./island-settings');
 const { createCompanion } = require('./companion');
 const { loadCompanion, saveCompanion } = require('./companion-settings');
+const { createGlassDesktop } = require('./glass-ipc');
 
 const TTB_STORE = 'ms-windows-store://pdp/?ProductId=9PF4KZ2VN4W9';
 const TTB_WEB = 'https://apps.microsoft.com/detail/9PF4KZ2VN4W9';
@@ -53,7 +54,7 @@ function registerDesktop({
   openMain = () => {}, quit = () => {}, setTimer = setTimeout, clearTimer = clearTimeout,
   onRestartUpdate = () => {}, getUpdate = () => null, onIslandSettings = () => {}, onIslandEvent = () => {},
   createNotes = createNotesDefault, idleSeconds = () => 0, desktopCapturer = null, now = Date.now,
-  keeper = () => 'none', onDrew = () => {},
+  keeper = () => 'none', onDrew = () => {}, onGlassSettings = () => {}, glass: injectedGlass = null, share: injectedShare = null,
 }) {
   const isWin = platform === 'win32';
   const build = Number(String(osRelease).split('.')[2]) || 0;
@@ -157,12 +158,12 @@ function registerDesktop({
   function liveWantsStartup() {
     const saved = readJson(startupPath, null);
     if (saved && typeof saved.live === 'boolean') return saved.live;
-    return getStartup() && !islandSettings.on && !companionSettings.on; // from before the island: only the wallpaper used it
+    return getStartup() && !islandSettings.on && !companionSettings.on && !glass.settings().on; // from before the island: only the wallpaper used it
   }
   function syncStartup(liveWants = liveWantsStartup()) {
     if (!isWin || !app.setLoginItemSettings) return false;
     writeJson(startupPath, { live: !!liveWants });
-    app.setLoginItemSettings(Object.assign({ openAtLogin: !!liveWants || islandSettings.on || companionSettings.on }, loginOpts()));
+    app.setLoginItemSettings(Object.assign({ openAtLogin: !!liveWants || islandSettings.on || companionSettings.on || glass.settings().on }, loginOpts()));
     return getStartup();
   }
   const setStartup = on => syncStartup(!!on);
@@ -211,7 +212,7 @@ function registerDesktop({
       taskbar = createTaskbar({
         helper: getHelper(), shell, nativeImage, spawn: require('child_process').spawn, dataDir, log,
         getFileIcon: (file, opts) => app.getFileIcon(file, opts),
-        loadOriginal: () => loadOriginal(), saveOriginal: o => saveOriginal(o), setTimer, clearTimer, keeper,
+        loadOriginal: () => loadOriginal(), saveOriginal: o => saveOriginal(o), setTimer, clearTimer, keeper, shellIcon: what => glass.shellIcon(what),
         // Over the bottom of a screen, where Windows' taskbar comes up
         pointerNearBottom: () => {
           if (!screen || !screen.getCursorScreenPoint) return false;
@@ -224,7 +225,29 @@ function registerDesktop({
     return taskbar;
   }
   const taskbarOn = () => !!(taskbar && taskbar.on());
-  const wantsTaskbar = () => islandSettings.on && islandSettings.taskbar;
+  const islandWantsTaskbar = () => islandSettings.on && islandSettings.taskbar;
+  const wantsTaskbar = () => islandWantsTaskbar() || glass.wantsTaskbar();
+
+  // ---------- The glass desktop: the dock, the bar, Search, the control centre (glass-ipc.js) ----------
+  const glass = createGlassDesktop({
+    ipcMain, app, shell, nativeImage, screen, BrowserWindow, appDir, dataDir, appData, isWin, log, send, setTimer, clearTimer, now,
+    getHelper: () => { const h = getHelper(); watchWindows(); return h; }, getTaskbar: () => getTaskbar(), taskbarOn: () => taskbarOn(),
+    openMain, openTab, onDrew, idleSeconds, glass: injectedGlass, share: injectedShare,
+    theme: () => { const a = readJson(appliedPath, null); return a && a.colors ? { colors: a.colors } : null; },
+    setMode: async mode => { const orig = loadOriginal(); await applyColours({ mode }, orig); },
+  });
+  // Returns what went wrong, if anything, in words for the Glass tab
+  async function setGlass(patch) {
+    const was = glass.settings();
+    const next = glass.set(patch);
+    // One thing at a time does the taskbar's job. The island stays at the top for music and messages
+    if (next.on && glass.wantsTaskbar() && islandSettings.taskbar) islandSettings = saveIsland(islandPath, { taskbar: false });
+    if (next.on && !was.on && !islandSettings.on) islandSettings = saveIsland(islandPath, { on: true });
+    const problem = safeMode ? null : await applyIsland();
+    await glass.apply();
+    try { onGlassSettings(glass.settings()); } catch (_) { /* not important */ }
+    return problem;
+  }
 
   // Returns what went wrong, if anything, in words for the Island tab
   async function applyIsland() {
@@ -234,7 +257,7 @@ function registerDesktop({
       let back = false;
       try { back = await taskbar.disable(); } catch (err) { log(`taskbar: ${err.message}`); }
       if (!back) {
-        islandSettings = saveIsland(islandPath, { taskbar: true });
+        if (!glass.settings().on) islandSettings = saveIsland(islandPath, { taskbar: true });
         problem = "Windows didn't take its taskbar back just now, so the island is still your taskbar. Try again in a moment.";
       }
     }
@@ -247,6 +270,7 @@ function registerDesktop({
         await getTaskbar().enable();
       } catch (err) {
         islandSettings = saveIsland(islandPath, { taskbar: false });
+        if (glass.wantsTaskbar()) glass.set({ hideTaskbar: false });
         if (island) island.refresh();
         problem = `Gel couldn't hide the taskbar: ${err.message}`;
       }
@@ -272,7 +296,7 @@ function registerDesktop({
     if (!taskbarOn() || attnBusy) return;
     attnBusy = true;
     try {
-      for (const a of await taskbar.attention()) if (island) island.tell({ attention: { name: a.name, icon: a.icon || '' } });
+      for (const a of await taskbar.attention()) if (island && !glass.quiet()) island.tell({ attention: { name: a.name, icon: a.icon || '' } });
     } catch (err) { log(`attention: ${err.message}`); } finally { attnBusy = false; }
     if (taskbarOn() && !attnTimer) attnTimer = setTimer(checkAttention, attentionEvery());
   }
@@ -373,7 +397,7 @@ function registerDesktop({
         isMuted: app => islandSettings.notes.off.includes(app),
         onNew: async n => {
           const note = await forPage(n);
-          if (island && islandSettings.on && islandSettings.notes.on) island.tell({ note });
+          if (island && islandSettings.on && islandSettings.notes.on && !glass.quiet()) island.tell({ note });
         },
       });
     }
@@ -392,7 +416,7 @@ function registerDesktop({
   // ---------- The little jelly by the clock while the animated wallpaper runs ----------
   function updateTray() {
     const st = liveState();
-    if (!st.on && !islandSettings.on && !companionSettings.on) {
+    if (!st.on && !islandSettings.on && !companionSettings.on && !glass.settings().on) {
       if (tray) { try { tray.destroy(); } catch (_) { /* gone */ } tray = null; }
       return;
     }
@@ -412,8 +436,9 @@ function registerDesktop({
       );
     }
     if (wantsTaskbar()) {
-      items.push({ label: 'Bring back the taskbar', click: () => { islandSettings = saveIsland(islandPath, { taskbar: false }); applyIsland().catch(() => {}); } });
+      items.push({ label: 'Bring back the taskbar', click: () => { islandSettings = saveIsland(islandPath, { taskbar: false }); (glass.wantsTaskbar() ? setGlass({ hideTaskbar: false }) : applyIsland()).catch(() => {}); } });
     }
+    if (glass.settings().on) items.push({ label: 'Turn off the glass desktop', click: () => { setGlass({ on: false }).catch(() => {}); } });
     if (islandSettings.on) {
       items.push({ label: 'Turn off the island', click: () => { islandSettings = saveIsland(islandPath, { on: false }); applyIsland().catch(() => {}); } });
     }
@@ -714,7 +739,8 @@ function registerDesktop({
       if (p.windows) steps.push(await step('colours', () => applyColours(p.windows, orig)));
       if (p.taskbar && p.taskbar.align) steps.push(await step('align', () => applyAlign(p.taskbar.align, orig)));
       if (p.taskbar) steps.push(await step('taskbar', () => applyTaskbar(p.taskbar, orig)));
-      writeJson(appliedPath, { name: p.name, at: Date.now() });
+      writeJson(appliedPath, { name: p.name, at: Date.now(), colors: p.colors || null });
+      glass.themeChanged();
       const failed = steps.filter(s => !s.ok && !s.waiting);
       const waiting = steps.find(s => s.waiting);
       let message = `"${p.name}" is on your desktop.`;
@@ -737,6 +763,7 @@ function registerDesktop({
       stopTtbWatch();
       await turnOffLive();
       const problems = [];
+      if (glass.settings().on && await setGlass({ on: false })) problems.push('taskbar (Windows didn\'t take it back yet)');
       if (islandSettings.taskbar) {
         islandSettings = saveIsland(islandPath, { taskbar: false });
         if (await applyIsland()) problems.push('taskbar (Windows didn\'t take it back yet)');
@@ -906,10 +933,20 @@ function registerDesktop({
       const wasCare = islandSettings.oled;
       islandSettings = saveIsland(islandPath, r.patch);
       if (islandSettings.oled !== wasCare) await careChanged();
+      // The island has just taken the taskbar's job: the dock lets go of it
+      if (islandSettings.taskbar && glass.wantsTaskbar()) { glass.set({ dock: false }); await glass.apply(); }
       const problem = await applyIsland();
       if (problem) return { ok: false, message: problem, settings: islandSettings };
     }
     return { ok: true, settings: islandSettings };
+  });
+  ipcMain.handle('glass:settings', async (_e, req) => {
+    const r = req && typeof req === 'object' ? req : {};
+    try {
+      if (r.action === 'set') { const problem = await setGlass(r.patch); return { ok: !problem, message: problem || '', settings: glass.settings() }; }
+      if (r.action === 'try' && ['search', 'control', 'sound', 'share'].includes(r.name) && glass.settings().on) await glass.act(r.name);
+    } catch (err) { log(`glass: ${err.message}`); return { ok: false, message: err.message, settings: glass.settings() }; }
+    return { ok: true, settings: glass.settings() };
   });
   ipcMain.handle('island:ready', async () => ({ ok: true, settings: islandSettings, live: liveState(), update: getUpdate() }));
   if (ipcMain.on) {
@@ -1205,6 +1242,7 @@ function registerDesktop({
   let safeMode = false;
   function start({ safe = false } = {}) {
     safeMode = !!safe;
+    glass.setSafe(safeMode);
     // (before the island and Yui, so they go to the right screen, and hear of changes after this)
     watchScreens();
     settleScreens();
@@ -1217,7 +1255,7 @@ function registerDesktop({
     if (islandSettings.on && isWin) {
       const isl = getIsland();
       const up = isl ? isl.start().catch(err => log(`the island didn't start: ${err.message}`)) : Promise.resolve();
-      if (wantsTaskbar()) {
+      if (islandWantsTaskbar()) {
         up.then(() => getTaskbar().enable()).catch(err => {
           log(`the taskbar wasn't hidden: ${err.message}`);
           // Windows may still be starting: try once more
@@ -1225,6 +1263,14 @@ function registerDesktop({
         });
       }
       applyNotes();
+      updateTray();
+    }
+    if (glass.settings().on && isWin) {
+      if (glass.wantsTaskbar() && !islandWantsTaskbar()) {
+        const hide = again => getTaskbar().enable().catch(err => { log(`the taskbar wasn't hidden: ${err.message}`); if (again) setTimer(() => { if (wantsTaskbar() && !taskbarOn()) hide(false); }, 10000); });
+        hide(true).then(() => applyAttention());
+      }
+      glass.apply().catch(err => log(`the glass desktop didn't start: ${err.message}`));
       updateTray();
     }
     const saved = readJson(livePath, null);
@@ -1241,6 +1287,7 @@ function registerDesktop({
   let repaintOnQuit = false;
   function beforeQuit() {
     if (companion) { try { companion.stop(); } catch (_) { /* quitting anyway */ } }
+    try { glass.stop(); } catch (_) { /* quitting anyway */ }
     if (island) { try { island.drop(); } catch (_) { /* quitting anyway */ } }
     if (notes) { try { notes.stop(); } catch (_) { /* quitting anyway */ } }
     if (!live || !live.dropAll) return;
@@ -1308,6 +1355,7 @@ function registerDesktop({
   function rest(on) {
     if (live && live.rest) live.rest(on);
     if (companion && companion.rest) companion.rest(on);
+    glass.rest(on);
   }
   // The graphics process started afresh: what was drawn once and kept is drawn again
   function redraw() {
@@ -1325,6 +1373,9 @@ function registerDesktop({
     if (companion && companionSettings.on && !safeMode) {
       try { companion.stop(); await companion.start(); } catch (err) { log(`Fix it: the companion: ${err.message}`); }
     }
+    if (glass.settings().on && !safeMode) {
+      try { glass.stop(); await glass.apply(); } catch (err) { log(`Fix it: the glass desktop: ${err.message}`); }
+    }
     return health();
   }
 
@@ -1337,8 +1388,11 @@ function registerDesktop({
     rest,
     beforeQuit,
     shutdown,
-    keepsRunning: () => !safeMode && (liveState().on || islandSettings.on || companionSettings.on),
+    keepsRunning: () => !safeMode && (liveState().on || islandSettings.on || companionSettings.on || glass.settings().on),
     companionOn: () => companionSettings.on,
+    glassOn: () => glass.settings().on,
+    glassSettings: () => glass.settings(),
+    glassAct: name => glass.act(name),
     companionState: () => (companion ? companion.state() : null),
     safeMode: () => safeMode,
     dataDir,

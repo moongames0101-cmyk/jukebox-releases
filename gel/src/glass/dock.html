@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:">
+  <title>Gel glass dock</title>
+  <link rel="stylesheet" href="glass.css">
+  <link rel="stylesheet" href="dock.css">
+</head>
+<body>
+  <div id="dock" class="dock sheet" role="toolbar" aria-label="Dock"><div class="pane"></div>
+    <div class="row" id="fixed"></div>
+    <span class="sep"></span>
+    <div class="row" id="apps"></div>
+    <span class="sep"></span>
+    <div class="row" id="end"></div>
+  </div>
+  <div id="tip" class="tip" aria-hidden="true"></div>
+  <div id="menu" class="menu sheet panel-sheet" role="menu" hidden><div class="pane"></div><div class="items"></div></div>
+  <script src="../lib/color.js"></script>
+  <script src="../lib/glass-looks.js"></script>
+  <script src="common.js"></script>
+  <script src="dock.js"></script>
+</body>
+</html>

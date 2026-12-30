@@ -105,6 +105,7 @@ or **Match my Spotify theme**, then press **Apply to desktop**.
 - **Colours**: Windows' own dark or light mode and accent colour, optionally on Start, the
   taskbar and title bars.
 - **Island**: a little black pill at the top centre of one screen (off until you turn it on).
+- **Glass** (Desktop > Glass): a glass dock and top bar either side of the island, Search, a control centre, sound outputs and app volumes, a card when headphones connect, files from your phone over your own Wi-Fi, and five looks. Off until you turn it on. Code: `desktop/glass*.js`, `desktop/glass.ps1`, `desktop/win/`, `src/glass/`.
   - While music plays it shows the cover and moving bars. Otherwise it's a thin line, or
     nothing.
   - Hover over it and it opens a bit into a player: cover, song, progress (click to jump, if

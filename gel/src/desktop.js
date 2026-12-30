@@ -259,6 +259,23 @@
   // Yui's own tab (yui-tab.js)
   const yui = window.Gel.yuiTab ? window.Gel.yuiTab({ api, toast, react, escapeHtml, screenName }) : null;
 
+  // The glass desktop's own tab (glass-tab.js)
+  const glass = window.Gel.glassTab ? window.Gel.glassTab({
+    api, toast, react, theme: () => state.theme,
+    async wallpaper(th) {
+      if (state.applying) return;
+      state.applying = true;
+      try {
+        loadTheme(th);
+        const payload = await buildPayload();
+        payload.taskbar = null; // the dock is the taskbar
+        const res = await api.apply(payload);
+        toast(res.message, !res.ok);
+        if (res.ok) react('happy');
+      } catch (err) { toast(`Something went wrong: ${err.message}`, true); } finally { state.applying = false; refreshStatus(); }
+    },
+  }) : null;
+
   // ---------- The island ----------
   const ISLAND_OFF = { on: false, screen: 'main', idle: 'line', popups: { song: true, volume: true, gel: true }, shortcut: true, taskbar: false, motion: 'bouncy', notes: { on: true, off: [] }, oled: false, skin: 'midnight', custom: { bg: '1A1033', glow: 'FF2E88' } };
   async function loadIsland() {
@@ -920,6 +937,7 @@
   api.onEvent(msg => {
     if (!msg) return;
     if (msg.type === 'show-tab') { ui.showTab(msg.tab); return; }
+    if (msg.type === 'glass') { if (glass) glass.update(msg.settings); loadIsland(); return; }
     if (msg.type === 'companion') { if (yui) yui.update(msg.settings); return; }
     // Windows started its graphics afresh, which wipes what was painted: paint it all again
     if (msg.type === 'redraw') {
@@ -961,6 +979,7 @@
     clockTimer = setInterval(tickMockClock, 15000);
     loadDisplays();
     loadIsland();
+    if (glass) glass.load();
     refreshMedia();
     clearInterval(mediaTimer);
     mediaTimer = setInterval(refreshMedia, 5000);
@@ -1018,6 +1037,10 @@
           }
           return { ok: true, settings: isl };
         };
+      })(),
+      glass: (() => {
+        let g = { on: false, dock: true, bar: true, hideTaskbar: true, screens: 'all', size: 52, hide: 'smart', bounce: true, clock: true, look: 'clear', shortcut: true, pods: true, quiet: false };
+        return async r => { if (r.action === 'set') g = Object.assign({}, g, r.patch); return { ok: true, settings: g }; };
       })(),
       openSettings: async () => ({ ok: true }),
       savePhoto: async ({ bytes }) => {

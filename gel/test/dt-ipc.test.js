@@ -1146,3 +1146,48 @@ test("nothing asks about the screens before Gel is ready: Electron stops the who
   const screen = new Proxy(real, { get(t, k) { if (!ready) throw new Error("The 'screen' module can't be used before the app 'ready' event"); return typeof t[k] === 'function' ? t[k].bind(t) : t[k]; } });
   register({ screen }); ready = true; desktop.start();
 });
+
+// ---------- The glass desktop ----------
+const glassFile = () => path.join(userData, 'desktop', 'glass.json');
+function fakeGlass(log) {
+  let on = false;
+  return { start: async () => { log.push('start'); on = true; }, stop: () => { if (on) log.push('stop'); on = false; }, refresh: async () => { log.push('refresh'); }, running: () => on, tell() {}, rest() {}, owns: () => false, viewOf: () => null, count: () => (on ? 2 : 0), lookSoon() {}, docks: () => [], heard: {} };
+}
+test('the glass desktop takes the taskbar over from the island, and gives it back when it goes', async () => {
+  tbLog = []; const log = [];
+  register({ taskbar: fakeTaskbar(), glass: fakeGlass(log), BrowserWindow: class {}, screen: {} });
+  await call('island:settings', { action: 'set', patch: { taskbar: true } });
+  let r = await call('glass:settings', { action: 'set', patch: { on: true } });
+  assert.equal(r.ok, true); assert.equal(startup, true);
+  const isl = (await call('island:settings', { action: 'get' })).settings;
+  assert.deepEqual([isl.on, isl.taskbar], [true, false], 'the island stays at the top, without the taskbar job');
+  assert.deepEqual(tbLog, ['enable'], 'the taskbar stays hidden the whole time');
+  assert.deepEqual(log, ['start']);
+  r = await call('glass:settings', { action: 'set', patch: { hideTaskbar: false } }); assert.deepEqual(tbLog, ['enable', 'disable']);
+  await call('glass:settings', { action: 'set', patch: { hideTaskbar: true } });
+  await call('glass:settings', { action: 'set', patch: { on: false } });
+  assert.equal(desktop.taskbarOn(), false); assert.equal(log.pop(), 'stop'); assert.equal(JSON.parse(fs.readFileSync(glassFile(), 'utf8')).on, false);
+});
+test('making the island the taskbar again takes the dock away', async () => {
+  tbLog = []; const log = [];
+  register({ taskbar: fakeTaskbar(), glass: fakeGlass(log), BrowserWindow: class {}, screen: {} });
+  await call('glass:settings', { action: 'set', patch: { on: true } });
+  await call('island:settings', { action: 'set', patch: { taskbar: true } });
+  const g = (await call('glass:settings', { action: 'get' })).settings;
+  assert.deepEqual([g.on, g.dock], [true, false]); assert.equal(desktop.taskbarOn(), true);
+});
+test('a taskbar that will not hide leaves the dock above it, and says so', async () => {
+  const tb = fakeTaskbar(); tb.enable = async () => { throw new Error('no'); };
+  register({ taskbar: tb, glass: fakeGlass([]), BrowserWindow: class {}, screen: {} });
+  const r = await call('glass:settings', { action: 'set', patch: { on: true } });
+  assert.equal(r.ok, false); assert.match(r.message, /couldn't hide/); assert.deepEqual([r.settings.on, r.settings.hideTaskbar], [true, false]);
+});
+test('the glass desktop is back when Gel starts, and stays off in safe mode', async () => {
+  write(glassFile(), JSON.stringify({ on: true }));
+  let log = []; tbLog = [];
+  register({ taskbar: fakeTaskbar(), glass: fakeGlass(log), BrowserWindow: class {}, screen: {} });
+  desktop.start(); await new Promise(r => setImmediate(r)); assert.deepEqual(log, ['start']); assert.ok(tbLog.includes('enable')); assert.equal(desktop.keepsRunning(), true);
+  log = []; tbLog = [];
+  register({ taskbar: fakeTaskbar(), glass: fakeGlass(log), BrowserWindow: class {}, screen: {} });
+  desktop.start({ safe: true }); await new Promise(r => setImmediate(r)); assert.deepEqual([log, tbLog], [[], []]);
+});

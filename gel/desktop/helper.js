@@ -222,7 +222,10 @@ function createHelpers(opts = {}) {
   // The slow helper's jobs (wallpaper, colours, pins, app icons, replies) come now and then, so
   // it closes after 2 minutes with nothing to do and starts again when it's next needed
   const slow = createHelper(Object.assign({}, opts, { name: 'slow', idleMs: 120_000, tidyMs: TIDY }));
-  const pick = cmd => (QUICK_CMDS.includes(cmd) ? quick : slow);
+  // The glass desktop's own (sound outputs, app pictures, brightness, Search): never in the way of
+  // a click or of the wallpaper, and only there while they're used
+  const glass = createHelper(Object.assign({}, opts, { name: 'glass', idleMs: 120_000, tidyMs: TIDY }));
+  const pick = cmd => (cmd.startsWith('glass-') ? glass : QUICK_CMDS.includes(cmd) ? quick : slow);
   // News from Windows (see 'watch' in helper.ps1): while it works, Gel asks less often
   let watching = false;
   let watchAsked = null;
@@ -302,10 +305,10 @@ function createHelpers(opts = {}) {
     onMedia: fn => { mediaListeners.push(fn); },
     keep: (cmd, args) => pick(cmd).keep(cmd, args),
     on: (event, fn) => quick.on(event, fn),
-    stop() { watching = false; watchAsked = null; quick.stop(); slow.stop(); },
-    restart(why) { quick.restart(why); slow.restart(why); },
-    status: () => ({ quick: quick.status(), slow: slow.status() }),
-    running: () => quick.running() || slow.running(),
+    stop() { watching = false; watchAsked = null; quick.stop(); slow.stop(); glass.stop(); },
+    restart(why) { quick.restart(why); slow.restart(why); if (glass.running()) glass.restart(why); },
+    status: () => Object.assign({ quick: quick.status(), slow: slow.status() }, glass.running() ? { glass: glass.status() } : {}),
+    running: () => quick.running() || slow.running() || glass.running(),
   };
 }
 

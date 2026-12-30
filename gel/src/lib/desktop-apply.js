@@ -6,7 +6,7 @@
   async function buildPayload({ D, theme, settings, displays, render }) {
     const th = theme;
     const st = settings;
-    const payload = { name: th.name, taskbar: D.taskbarPlan(th, st), windows: D.windowsPlan(th, st) };
+    const payload = { name: th.name, colors: th.colors, taskbar: D.taskbarPlan(th, st), windows: D.windowsPlan(th, st) };
     if (!st.wallpaper.on) return payload;
     // A picture painted for each screen shape, so every screen shows the whole scene
     const sizes = D.wallpaperSizes(displays || []);

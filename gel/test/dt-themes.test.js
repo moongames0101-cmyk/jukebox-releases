@@ -14,7 +14,7 @@ test('every desktop theme is complete and uses things Gel has', () => {
     assert.ok(scenes.includes(p.scene), `${p.id} scene`);
     assert.ok(p.scene !== 'photo', 'built-in themes never need your own picture');
     assert.ok(D.EFFECTS.includes(p.effect), `${p.id} effect`);
-    assert.ok(G.GLYPHS[p.emblem], `${p.id} emblem`);
+    assert.ok(p.emblem === null || G.GLYPHS[p.emblem], `${p.id} emblem`);
     for (const k of ['bg', 'deep', 'accent', 'accent2', 'ink']) assert.match(p.colors[k], /^[0-9A-F]{6}$/, `${p.id} ${k}`);
     assert.ok(C.contrast(p.colors.ink, p.colors.bg) >= 4.5, `${p.id} text is readable on its background`);
     assert.deepEqual(D.sanitizeTheme(D.fromPreset(p)), D.fromPreset(p), `${p.id} survives a round trip`);

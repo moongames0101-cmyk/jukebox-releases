@@ -392,11 +392,14 @@ const QUIT_CHECK = process.argv.includes('--gel-quit-check');
 // Used by the Windows build check only (test/windows/island-click-check.js): notes what the island
 // sees and does while a pretend mouse hovers over it and clicks its buttons.
 const ISLAND_CHECK = process.argv.includes('--gel-island-check');
+// Used by the Windows build check only (test/windows/glass-check.js): opens each part of the glass
+// desktop and notes what its pages show
+const GLASS_CHECK = process.argv.includes('--gel-glass-check');
 // Used by the Windows build check only (test/windows/stress-check.js): notes how quickly Gel
 // answers, what the island shows and how its parts are doing, for as long as it runs
 const STRESS_CHECK = process.argv.includes('--gel-stress-check');
 const quitNote = line => {
-  if ((!QUIT_CHECK && !ISLAND_CHECK && !STRESS_CHECK) || !process.env.GEL_QUIT_CHECK_OUT) return;
+  if ((!QUIT_CHECK && !ISLAND_CHECK && !STRESS_CHECK && !GLASS_CHECK) || !process.env.GEL_QUIT_CHECK_OUT) return;
   try { fs.appendFileSync(process.env.GEL_QUIT_CHECK_OUT, `${Date.now()} ${line}\n`); } catch (_) { /* nowhere to write */ }
 };
 const desktop = registerDesktop({
@@ -416,6 +419,7 @@ const desktop = registerDesktop({
   onRestartUpdate: () => installUpdate(),
   getUpdate: () => Object.assign({ current: app.getVersion() }, updateState),
   onIslandSettings: s => syncIslandShortcut(s),
+  onGlassSettings: s => syncGlassShortcut(s),
   onIslandEvent: (name, data) => quitNote(`${name} ${JSON.stringify(data)}`),
   // The watchdog gives the taskbar back too, so there's one watcher instead of two
   keeper: () => { try { return guardian ? guardian.keeper() : 'none'; } catch (_) { return 'none'; } },
@@ -532,6 +536,40 @@ function syncIslandShortcut(s) {
   } catch (_) { islandShortcut = false; }
 }
 
+// Ctrl+Alt+Space opens Search, while the glass desktop is on (and the shortcut is wanted)
+const SEARCH_SHORTCUT = 'Control+Alt+Space';
+let glassShortcut = false;
+function syncGlassShortcut(s) {
+  const want = !!(s && s.on && s.shortcut);
+  if (want === glassShortcut) return;
+  try {
+    if (want) glassShortcut = globalShortcut.register(SEARCH_SHORTCUT, () => { desktop.glassAct('search').catch(() => {}); });
+    else { globalShortcut.unregister(SEARCH_SHORTCUT); glassShortcut = false; }
+  } catch (_) { glassShortcut = false; }
+}
+
+async function glassCheck() {
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  const page = name => BrowserWindow.getAllWindows().find(w => w.webContents.getURL().endsWith(`/glass/${name}.html`));
+  const ask = (w, js) => w.webContents.executeJavaScript(js);
+  const LOOK = "JSON.stringify({ apps: document.querySelectorAll('#apps .tile').length, pictures: document.querySelectorAll('#apps .tile img').length, back: getComputedStyle(document.documentElement).getPropertyValue('--back').length > 100 })";
+  let dock = '{}';
+  for (let i = 0; i < 80; i++) { const w = page('dock'); if (w) { dock = await ask(w, LOOK); if (JSON.parse(dock).pictures > 0) break; } await wait(500); }
+  quitNote(`glass dock ${dock}`);
+  await wait(4000);
+  for (const v of ['control', 'sound', 'search', 'share']) {
+    await desktop.glassAct(v);
+    const w = page('panel');
+    if (v === 'search' && w) { await ask(w, "q.value = 'set'; q.dispatchEvent(new Event('input'));"); await wait(6000); }
+    await wait(2500);
+    if (w) quitNote(`glass panel ${v} ${await ask(w, "JSON.stringify({ results: document.querySelectorAll('.res').length, text: document.querySelector('.view:not([hidden])').innerText.slice(0, 220) })")}`);
+    await wait(4000);
+    await desktop.glassAct('close');
+  }
+  quitNote('glass done');
+  app.quit();
+}
+
 // ---------- Updates ----------
 // Gel checks the "gel" release on GitHub, downloads new versions in the background
 // and installs them when you restart (or the next time you close Gel).
@@ -622,6 +660,7 @@ ipcMain.handle('gel:health-safe', () => {
   if (desktop.safeMode()) {
     desktop.start({ safe: false });
     syncIslandShortcut(desktop.islandSettings());
+    syncGlassShortcut(desktop.glassSettings());
   }
   return healthNow();
 });
@@ -730,18 +769,19 @@ app.whenReady().then(() => {
   const liveOn = desktop.start({ safe: startedAs.safe });
   // Safe mode shows Gel's window, so you know why the island and the wallpaper are off; so does a
   // Gel the watchdog started again when there's nothing else of Gel's to show
-  const somethingOn = liveOn || desktop.islandOn() || desktop.companionOn();
+  const somethingOn = liveOn || desktop.islandOn() || desktop.companionOn() || desktop.glassOn();
   const showWindow = !BACKGROUND || startedAs.safe || (startedAs.recovered && !somethingOn);
   if (BACKGROUND && !showWindow && !somethingOn) { app.quit(); return; }
   if (guardian && WATCHDOG_WANTED) guardian.startWatching();
   watchGraphics();
-  if (!startedAs.safe) syncIslandShortcut(desktop.islandSettings());
+  if (!startedAs.safe) { syncIslandShortcut(desktop.islandSettings()); syncGlassShortcut(desktop.glassSettings()); }
   if (showWindow) createWindow();
   setupUpdates();
   roblox.startWatching();
   youtube.refresh();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
   if (ISLAND_CHECK) islandCheck();
+  if (GLASS_CHECK) glassCheck().catch(err => quitNote(`glass failed ${err.message}`));
   if (STRESS_CHECK) stressCheck();
   if (QUIT_CHECK) {
     quitNote(`started, animated wallpaper saved: ${liveOn}`);

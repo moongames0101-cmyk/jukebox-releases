@@ -116,6 +116,18 @@ jobs:
       - name: Check the desktop helper on Windows
         run: node test/windows/desktop-check.js
 
+      # The glass dock, bar, Search and controls: every part answers, and the taskbar always comes back.
+      - name: Check the glass desktop
+        timeout-minutes: 8
+        run: node test/windows/glass-check.js
+      - name: Keep the glass desktop's pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: glass-shots
+          path: ${{ runner.temp }}/gel-glass-shots
+          if-no-files-found: ignore
+
       # Gel starts its own updates. The installer's clean-up has to close that Gel too, or it keeps
       # running from a temporary folder after the update and every newly opened Gel hands over to it.
       - name: Check an update closes the Gel that started it

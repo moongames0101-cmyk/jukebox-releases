@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:">
+  <title>Gel glass bar</title>
+  <link rel="stylesheet" href="glass.css">
+  <link rel="stylesheet" href="bar.css">
+</head>
+<body>
+  <div id="left" class="side"><button id="gel" aria-label="Open Gel"></button><b id="front"></b></div>
+  <div id="right" class="side">
+    <button data-act="tray" data-i="up" aria-label="Tray icons"></button>
+    <button data-act="share" data-i="share" aria-label="Share"></button>
+    <button data-act="sound" data-i="sound" aria-label="Sound"></button>
+    <button data-act="search" data-i="search" aria-label="Search"></button>
+    <button data-act="control" data-i="control" aria-label="Control centre"></button>
+    <button data-act="notifications" id="clock" aria-label="Calendar and notifications"></button>
+  </div>
+  <script src="../lib/color.js"></script>
+  <script src="../lib/glass-looks.js"></script>
+  <script src="common.js"></script>
+  <script src="bar.js"></script>
+</body>
+</html>

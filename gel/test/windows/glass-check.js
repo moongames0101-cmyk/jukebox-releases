@@ -1,0 +1,79 @@
+// The glass desktop on the Windows build machine, with Windows itself:
+//   - its parts get ready and answer: sound outputs, app volumes, app pictures, Start's apps, files,
+//     brightness, Bluetooth and the listener for AirPods (there may be no speakers or Bluetooth
+//     here: then they have to say so, not fail)
+//   - Gel starts with it on: Windows' taskbar goes, the dock and bar show, Search opens an app list,
+//     and the taskbar is back once Gel has gone
+// Pictures of the screen are kept for looking at afterwards.
+const { spawn, execFileSync } = require('child_process');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const electron = require('electron');
+const { createHelper } = require('../../desktop/helper');
+
+const tmp = process.env.RUNNER_TEMP || os.tmpdir();
+const shots = path.join(tmp, 'gel-glass-shots');
+const out = path.join(tmp, 'gel-glass-check.txt');
+const dataDir = path.join(process.env.APPDATA, 'Gel', 'desktop');
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const problems = [], notes = [];
+const note = (n, v) => { const l = `${n}: ${typeof v === 'string' ? v : JSON.stringify(v)}`.slice(0, 420); notes.push(l); console.log(l); };
+const shot = name => { try { execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `Add-Type -AssemblyName System.Windows.Forms, System.Drawing; $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $i = New-Object Drawing.Bitmap $b.Width, $b.Height; $g = [Drawing.Graphics]::FromImage($i); $g.CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size); $i.Save('${path.join(shots, `${name}.png`)}')`], { timeout: 30000, windowsHide: true }); } catch (err) { note(`shot ${name}`, err.message); } };
+const lines = () => { try { return fs.readFileSync(out, 'utf8').split(/\r?\n/).filter(Boolean).map(l => l.slice(l.indexOf(' ') + 1)); } catch (_) { return []; } };
+const said = async (start, ms) => { const end = Date.now() + ms; while (Date.now() < end) { const l = lines().find(x => x.startsWith(start)); if (l) return l; await sleep(250); } return null; };
+
+(async () => {
+  fs.mkdirSync(shots, { recursive: true });
+  const h = createHelper({ dataDir: tmp });
+  const ask = async (cmd, args = {}, ok = () => true) => {
+    try { const t = Date.now(), v = await h.call(cmd, args, { timeout: 60000 }); note(`${cmd} (${Date.now() - t}ms)`, typeof v === 'string' && v.length > 200 ? `${v.length} characters` : v); if (!ok(v)) problems.push(`${cmd} answered ${JSON.stringify(v).slice(0, 200)}`); return v; } catch (err) { problems.push(`${cmd}: ${err.message.slice(0, 700)}`); return null; }
+  };
+  const before = await ask('taskbar-state');
+  const win = process.env.WINDIR;
+  await ask('glass-sound', {}, v => v && typeof v.outputs === 'string' && typeof v.apps === 'string');
+  await ask('glass-icon', { what: path.join(win, 'explorer.exe'), size: 128 }, v => typeof v === 'string' && v.startsWith('iVBOR'));
+  const apps = await ask('glass-apps', {}, v => Array.isArray(v) && v.length > 5 && v.every(a => a.id && a.name));
+  if (apps && apps.length) { note('apps', apps.length); await ask('glass-icon', { what: `shell:AppsFolder\\${apps[0].id}`, size: 128 }, v => typeof v === 'string' && v.startsWith('iVBOR')); }
+  await ask('glass-bin', {}, v => typeof v === 'number');
+  await ask('glass-brightness', {}, v => typeof v === 'number');
+  await ask('glass-bluetooth', {}, v => v && typeof v.there === 'boolean');
+  await ask('glass-files', { text: "win's 'x", most: 5 }, v => Array.isArray(v));
+  await ask('glass-pods', { start: true });
+  await ask('glass-pods', {});
+  await ask('glass-pods', { stop: true });
+  await ask('windows', {}, v => typeof v === 'string');
+
+  // The real Gel with it on
+  const files = ['glass.json', 'island.json', 'gel-runs.json'].map(f => path.join(dataDir, f)), saved = files.map(f => (fs.existsSync(f) ? fs.readFileSync(f) : null));
+  fs.mkdirSync(dataDir, { recursive: true });
+  fs.writeFileSync(files[0], JSON.stringify({ on: true })); fs.writeFileSync(files[1], JSON.stringify({ on: true })); try { fs.unlinkSync(files[2]); } catch (_) { /* none */ }
+  try { fs.unlinkSync(out); } catch (_) { /* first run */ }
+  const notepad = spawn('notepad.exe', [], { stdio: 'ignore' });
+  const gel = spawn(electron, [path.join(__dirname, '..', '..'), '--gel-background', '--gel-glass-check'], { env: Object.assign({}, process.env, { GEL_QUIT_CHECK_OUT: out }), stdio: 'inherit' });
+  try {
+    const dock = await said('glass dock ', 45000);
+    note('dock', dock || 'never said anything');
+    if (!dock) problems.push('the dock never showed');
+    else { const d = JSON.parse(dock.slice(11)); if (!(d.apps > 0 && d.pictures > 0)) problems.push(`the dock is empty: ${dock}`); if (!d.back) problems.push('the glass has no wallpaper behind it'); }
+    shot('1-desktop');
+    for (const v of ['control', 'sound', 'search', 'share']) { const l = await said(`glass panel ${v} `, 25000); note(v, l || 'nothing'); if (!l) problems.push(`${v} never opened`); else if (v === 'search' && !(JSON.parse(l.slice(19)).results > 0)) problems.push(`Search found nothing: ${l}`); shot(`2-${v}`); await sleep(300); }
+    const state = await ask('taskbar-state');
+    if (before && before.bars && state && state.visible !== 0) problems.push("Windows' taskbar is still showing");
+    const end = await said('glass done', 30000);
+    if (!end) problems.push('the check in Gel never finished');
+    await Promise.race([new Promise(r => gel.once('exit', r)), sleep(25000)]);
+    await sleep(1500);
+    const after = await ask('taskbar-state');
+    if (before && before.bars && after && after.visible !== before.visible) problems.push(`Windows' taskbar didn't come back: ${JSON.stringify(after)}`);
+  } catch (err) { problems.push(err.message); } finally {
+    try { gel.kill(); } catch (_) { /* gone */ }
+    try { notepad.kill(); } catch (_) { /* gone */ }
+    files.forEach((f, i) => { try { if (saved[i]) fs.writeFileSync(f, saved[i]); else fs.unlinkSync(f); } catch (_) { /* tidy-up only */ } });
+    h.stop();
+  }
+  for (const l of lines()) console.log(l);
+  const summary = JSON.stringify({ ok: !problems.length, problems, notes });
+  console.log(`::${problems.length ? 'error' : 'notice'} title=Glass desktop::${summary.replace(/%/g, '%25').replace(/\n/g, '%0A')}`);
+  setTimeout(() => process.exit(problems.length ? 1 : 0), 300);
+})();

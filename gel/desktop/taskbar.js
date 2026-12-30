@@ -157,10 +157,12 @@ function parseWindows(text) {
     const p = line.split('\t');
     if (p.length < 6 || !/^\d+$/.test(p[0])) continue;
     const at = /^(-?\d+),(-?\d+)$/.exec(p[7] || '');
+    const r = /^(-?\d+),(-?\d+),(-?\d+),(-?\d+)$/.exec(p[8] || '');
     out.push({
       hwnd: Number(p[0]), title: p[1], exe: p[2], aumid: p[3], minimized: p[4] === '1', front: p[5] === '1',
       attention: p[6] === '1', at: at ? { x: Number(at[1]), y: Number(at[2]) } : null,
     });
+    if (r) out[out.length - 1].rect = { x: Number(r[1]), y: Number(r[2]), width: r[3] - r[1], height: r[4] - r[2] };
   }
   return out;
 }
@@ -228,6 +230,8 @@ function createTaskbar({
   pointerNearBottom = () => false, exists = p => { try { return fs.existsSync(p); } catch (_) { return false; } },
   // Gel's watchdog: 'ready' (it gives the taskbar back too), 'starting', 'gone' or 'none'
   keeper = () => 'none',
+  // Bigger pictures of apps, for the glass dock (undefined: not wanted just now)
+  shellIcon = null,
 }) {
   let on = false;
   let guard = null;
@@ -464,6 +468,12 @@ function createTaskbar({
     const tries = [];
     const own = ownIcon(item.aumid, item.exe, item.pin && item.pin.target, item.pin && item.pin.path);
     if (own) tries.push(['picture', own.file]);
+    if (shellIcon) {
+      if (item.aumid) tries.push(['shell', `shell:AppsFolder\\${item.aumid}`]);
+      if (item.pin && item.pin.target) tries.push(['shell', item.pin.target]);
+      if (item.pin && item.pin.kind === 'lnk') tries.push(['shell', item.pin.path]);
+      if (item.exe) tries.push(['shell', item.exe]);
+    }
     if (item.aumid) tries.push(['logo', item.aumid]);
     if (item.pin && item.pin.kind === 'lnk') {
       // An icon library (.dll) would give the library's own icon, so only .ico and programs
@@ -481,7 +491,11 @@ function createTaskbar({
       let url = null;
       try {
         // A file that has gone gets Windows' blank page, so it isn't asked for
-        if (how !== 'logo' && !exists(what)) url = null;
+        if (how === 'shell') {
+          if (!what.startsWith('shell:') && !exists(what)) continue;
+          url = await shellIcon(what);
+          if (url === undefined) continue; // not remembered: it may be wanted later
+        } else if (how !== 'logo' && !exists(what)) url = null;
         else if (how === 'picture') {
           const img = nativeImage.createFromPath(what);
           url = img && !img.isEmpty() ? img.toDataURL() : null;
@@ -501,11 +515,11 @@ function createTaskbar({
   }
 
   // near: the screen the island asking is on (pixels), so its windows come first
-  async function dock({ near = null } = {}) {
+  async function dock({ near = null, wins: known = null } = {}) {
     let p = [];
     try { p = await knownPins(); } catch (err) { log(`pins: ${err.message}`); }
     let w = [];
-    try { w = parseWindows(await helper.call('windows')); } catch (err) { log(`windows: ${err.message}`); }
+    try { w = known || parseWindows(await helper.call('windows')); } catch (err) { log(`windows: ${err.message}`); }
     const list = buildDock(p, w, appNames, near);
     items = new Map(list.map(i => [i.id, i]));
     wins = new Map(w.map(x => [x.hwnd, x]));

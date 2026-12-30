@@ -220,6 +220,9 @@ function validateApply(p) {
       align: ALIGNS.includes(t.align) ? t.align : null,
     };
   }
+  // The theme's colours, for the glass desktop's "Match my desktop"
+  const k = p.colors && typeof p.colors === 'object' ? p.colors : null;
+  if (k && ['bg', 'accent'].every(n => hex6(k[n]))) out.colors = { bg: hex6(k.bg), accent: hex6(k.accent) };
   if (!out.wallpaper && !out.windows && !out.taskbar) throw new Error('Pick something to change first.');
   return out;
 }

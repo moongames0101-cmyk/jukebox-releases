@@ -1294,6 +1294,18 @@ body:not([data-app="desktop"]) [data-only="desktop"] { display: none !important;
 .isl-custom label { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .isl-custom input[type="color"] { width: 34px; height: 26px; border: 0; padding: 0; background: none; cursor: pointer; }
 
+/* The Glass tab's looks: each on its own wallpaper */
+#glsBits { margin-top: 20px; }
+.gls-looks { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
+.gls-look { display: flex; flex-direction: column; gap: 3px; padding: 7px 7px 11px; border-radius: 16px; background: rgba(255, 255, 255, .04); border: 1px solid rgba(255, 255, 255, .08); text-align: left; transition: border-color .15s, background .15s; }
+.gls-look:hover { background: rgba(255, 255, 255, .08); }
+.gls-look[aria-checked="true"] { border-color: var(--accent, #ff5fa2); background: rgba(255, 255, 255, .09); }
+.gls-look b { font-size: 13.5px; padding: 6px 5px 0; } .gls-look small { font-size: 11.5px; opacity: .65; line-height: 1.35; padding: 0 5px; }
+.gls-pic { position: relative; display: block; border-radius: 11px; overflow: hidden; } .gls-pic canvas { display: block; width: 100%; }
+.gls-mini { position: absolute; left: 50%; bottom: 7px; transform: translateX(-50%); display: flex; gap: 4px; padding: 4px 5px; border-radius: 9px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .4); }
+.gls-mini i { width: 15px; height: 15px; border-radius: 4.5px; display: grid; place-items: center; } .gls-mini i::after { content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.gls-try { display: flex; flex-wrap: wrap; gap: 8px; }
+
 /* ---------- Gel health (Desktop > Setup) ---------- */
 .health-list, .health-problems { list-style: none; margin: 8px 0 14px; padding: 0; display: grid; gap: 6px; }
 .health-list li { display: grid; grid-template-columns: 12px 150px 1fr; gap: 10px; align-items: baseline; font-size: 13px; }

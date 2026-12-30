@@ -2779,5 +2779,94 @@
     },
   });
 
+  // ======================================================================
+  // Bent glass: big smooth tubes catching the light. Still pictures, made for the glass desktop
+  // ======================================================================
+  // One tube bent round an ellipse. across(t, side) is its colour from the inside edge (0) to the
+  // outside (1); side 0 is the left of the picture and 1 the right, so the light changes along it.
+  function bend(ctx, W, x, y, rIn, rOut, flat, across) {
+    const step = Math.max(1, (rOut - rIn) / 260);
+    ctx.lineWidth = step + 1.2;
+    for (let q = rIn; q <= rOut; q += step) {
+      const t = clamp((q - rIn) / (rOut - rIn), 0, 1), g = ctx.createLinearGradient(0, 0, W, 0);
+      for (const o of [0, 0.25, 0.5, 0.75, 1]) g.addColorStop(o, across(t, o));
+      ctx.strokeStyle = g;
+      ctx.beginPath(); ctx.ellipse(x, y, q, q * flat, 0, 0, TAU); ctx.stroke();
+    }
+  }
+  // Colours at places along 0..1, blended smoothly between
+  function ramp(stops) {
+    return t => {
+      for (let i = 1; i < stops.length; i++) if (t <= stops[i][0]) { const [a, c] = stops[i - 1], [b, d] = stops[i]; return mix(c, d, smooth(clamp((t - a) / Math.max(1e-6, b - a), 0, 1))); }
+      return stops[stops.length - 1][1];
+    };
+  }
+  const blendRamps = (a, b) => (t, o) => { const m = 0.5 - 0.5 * Math.cos(o * Math.PI * 2); return hex(mix(a(t), b(t), m)); };
+
+  S.world('ring', {
+    emblemTop: true,
+    paint(ctx, W, H, k, _L, r, s) {
+      const light = isLight(k), white = light ? 'FFFFFF' : mix(k.accent2, 'FFFFFF', 0.55), sky = k.bg, low = mix(k.bg, k.accent2, light ? 0.35 : 0.2);
+      const dark = light ? mix(k.accent, k.ink, 0.45) : mix(k.deep, '000000', 0.3), mid = light ? mix(k.accent, k.deep, 0.35) : mix(k.accent, k.deep, 0.45), pale = light ? mix(k.deep, 'FFFFFF', 0.45) : mix(k.deep, k.accent, 0.25);
+      vgrad(ctx, W, H, [[0, hex(sky)], [0.6, hex(mix(sky, white, light ? 0.3 : 0.04))], [1, hex(low)]]);
+      glow(ctx, W * 0.2, H * 0.1, H * 0.9, white, light ? 0.45 : 0.08);
+      const x = W * 0.5, y = H * 1.24, R = Math.max(H * 0.94, W * 0.42);
+      // its shadow on the wall behind
+      glow(ctx, x, H * 0.72, R * 1.15, mid, 0.22);
+      const a = ramp([[0, dark], [0.03, white], [0.06, mid], [0.2, dark], [0.34, mid], [0.46, pale], [0.53, white], [0.62, white], [0.7, pale], [0.8, mid], [0.88, pale], [0.93, white], [0.97, white], [0.985, dark], [1, mid]]);
+      const b = ramp([[0, mid], [0.03, white], [0.08, pale], [0.18, mid], [0.3, dark], [0.42, mid], [0.5, white], [0.6, pale], [0.68, mid], [0.78, pale], [0.87, white], [0.93, pale], [0.96, white], [0.985, mid], [1, pale]]);
+      bend(ctx, W, x, y, R * 0.6, R, 1, blendRamps(a, b));
+      const c = ramp([[0, white], [0.08, mid], [0.3, dark], [0.5, mid], [0.66, white], [0.8, pale], [0.94, mid], [1, white]]);
+      bend(ctx, W, x, y, R * 0.36, R * 0.5, 1, blendRamps(c, a));
+      vignette(ctx, W, H, dark, light ? 0.1 : 0.4);
+      void r; void s;
+    },
+  });
+
+  S.world('ribbon', {
+    emblemTop: true,
+    paint(ctx, W, H, k) {
+      const light = isLight(k), white = light ? 'FFFFFF' : mix(k.accent, 'FFFFFF', 0.7), red = k.accent, dark = mix(k.accent, '000000', 0.55), pink = mix(k.accent, white, 0.55);
+      vgrad(ctx, W, H, [[0, hex(k.bg)], [1, hex(mix(k.bg, light ? 'FFFFFF' : k.accent2, light ? 0.35 : 0.1))]]);
+      glow(ctx, W * 0.85, H * 0.05, H * 1.1, k.accent2, light ? 0.22 : 0.16);
+      const x = W * 0.05, y = -H * 1.5, R = Math.hypot(W * 0.5, H * 2.5);
+      glow(ctx, W * 0.75, H * 0.95, H * 0.8, red, 0.2);
+      const one = ramp([[0, dark], [0.06, red], [0.2, pink], [0.27, white], [0.33, red], [0.55, dark], [0.74, red], [0.86, pink], [0.93, white], [1, red]]);
+      const two = ramp([[0, red], [0.1, dark], [0.3, red], [0.42, pink], [0.5, white], [0.56, red], [0.76, dark], [0.9, red], [0.96, white], [1, dark]]);
+      const w = H * 0.62;
+      bend(ctx, W, x, y, R - w * 0.52, R, 1, blendRamps(one, two));
+      bend(ctx, W, x, y, R - w * 0.68, R - w * 0.55, 1, blendRamps(two, one));
+      bend(ctx, W, x, y, R - w * 0.72, R - w * 0.705, 1, blendRamps(one, one));
+      vignette(ctx, W, H, dark, light ? 0.08 : 0.35);
+    },
+  });
+
+  S.world('tubes', {
+    emblemTop: true,
+    paint(ctx, W, H, k, _L, _r, s) {
+      const light = isLight(k), shine = light ? 'FFFFFF' : mix(k.accent, 'FFFFFF', 0.35);
+      ctx.fillStyle = hex(light ? k.bg : mix(k.deep, '000000', 0.4)); ctx.fillRect(0, 0, W, H);
+      const pill = (x, y, w, h, rad) => {
+        const path = () => { ctx.beginPath(); ctx.moveTo(x + rad, y); ctx.arcTo(x + w, y, x + w, y + h, rad); ctx.arcTo(x + w, y + h, x, y + h, rad); ctx.arcTo(x, y + h, x, y, rad); ctx.arcTo(x, y, x + w, y, rad); ctx.closePath(); };
+        ctx.save(); path(); ctx.clip();
+        const g = ctx.createLinearGradient(x, y, x + w * 0.2, y + h);
+        g.addColorStop(0, hex(light ? mix(k.bg, k.deep, 0.35) : mix(k.deep, k.bg, 0.6))); g.addColorStop(1, hex(light ? k.bg : mix(k.deep, '000000', 0.6)));
+        ctx.fillStyle = g; ctx.fillRect(x, y, w, h);
+        // Light along the inside of the edge: many thin strokes, wider and fainter
+        for (let i = 34; i >= 1; i--) { ctx.lineWidth = Math.pow(i / 34, 1.7) * 190 * s; ctx.strokeStyle = rgba(shine, light ? 0.05 : 0.032); path(); ctx.stroke(); }
+        ctx.restore();
+        ctx.lineWidth = 1.5 * s; ctx.strokeStyle = rgba(shine, light ? 0.8 : 0.35); path(); ctx.stroke();
+      };
+      const u = H * 0.36, gap = H * 0.05;
+      pill(-W * 0.3, -u * 0.55, W * 0.92, u, u * 0.5);
+      pill(-W * 0.3, u * 0.45 + gap, W * 0.68, u, u * 0.5);
+      pill(-W * 0.3, u * 1.45 + gap * 2, W * 0.92, u * 1.4, u * 0.55);
+      pill(W * 0.38 + gap * 1.4, u * 0.45 + gap, W * 0.9, u, u * 0.5);
+      pill(W * 0.62 + gap * 1.4, -u * 0.55, W * 0.7, u, u * 0.5);
+      pill(W * 0.62 + gap * 1.4, u * 1.45 + gap * 2, W * 0.7, u * 1.4, u * 0.55);
+      vignette(ctx, W, H, light ? k.deep : '000000', light ? 0.12 : 0.5);
+    },
+  });
+
   root.Gel.worlds = { noise1, field, fieldCanvas };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -1,0 +1,41 @@
+/* The glass desktop: shared by the dock, the bar, the panels and the cards.
+   The glass is a picture of the wallpaper, blurred once when it changes (common.js), so nothing
+   here is blurred or blended while you use the PC. Nothing moves unless you do something. */
+@font-face { font-family: 'Gel Sans'; src: url('../fonts/outfit.woff2') format('woff2'); font-weight: 100 900; }
+:root {
+  --ink: #10182c; --soft: rgba(16, 24, 44, .64); --faint: rgba(16, 24, 44, .1); --line: rgba(16, 24, 44, .12);
+  --tint: 255, 255, 255; --accent: #2f6bff; --on-accent: #fff;
+  --rim: rgba(255, 255, 255, .75); --rim-low: rgba(255, 255, 255, .28); --shade: rgba(12, 28, 66, .28);
+  --veil: .5; --veil-panel: .66; --field: rgba(255, 255, 255, .34);
+  --back: none; --sx: 0px; --sy: 0px; --sw: 1920px; --sh: 1080px;
+  --spring: cubic-bezier(.3, 1.5, .5, 1); --out: cubic-bezier(.2, .8, .2, 1);
+}
+:root.dark {
+  --soft: rgba(247, 248, 252, .68); --faint: rgba(255, 255, 255, .13); --line: rgba(255, 255, 255, .14);
+  --rim: rgba(255, 255, 255, .34); --rim-low: rgba(255, 255, 255, .1); --shade: rgba(0, 0, 0, .5); --field: rgba(255, 255, 255, .12);
+}
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; overflow: hidden; background: transparent; user-select: none; -webkit-user-select: none; cursor: default; }
+body { font: 500 13px/1.3 'Gel Sans', 'Segoe UI', sans-serif; color: var(--ink); -webkit-font-smoothing: antialiased; }
+button, input { font: inherit; color: inherit; border: 0; background: none; padding: 0; outline: none; }
+button:focus-visible, input[type=range]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+[hidden] { display: none !important; }
+svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; display: block; }
+svg.i .f { fill: currentColor; stroke: none; }
+
+/* A sheet of glass: the blurred wallpaper, its tint, then light along the edges */
+.sheet { position: relative; border-radius: var(--r, 24px); box-shadow: 0 14px 34px -10px var(--shade), 0 2px 6px -2px var(--shade); }
+.sheet > .pane { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; pointer-events: none; }
+.sheet > .pane::before { content: ''; position: absolute; inset: 0; opacity: var(--solid, 1); background: linear-gradient(rgba(var(--tint), var(--veil)), rgba(var(--tint), var(--veil))), var(--back) calc(var(--sx) * -1) calc(var(--sy) * -1) / var(--sw) var(--sh) no-repeat, rgb(var(--tint)); }
+.sheet > .pane::after { content: ''; position: absolute; inset: 0; border-radius: inherit;
+  background: linear-gradient(180deg, var(--rim-low), transparent 34%, transparent 78%, var(--rim-low));
+  box-shadow: inset 0 1px 0 var(--rim), inset 1px 0 0 var(--rim-low), inset -1px 0 0 var(--rim-low), inset 0 -1px 0 var(--rim), inset 0 0 14px var(--rim-low); }
+.sheet > :not(.pane) { position: relative; }
+.panel-sheet { --veil: var(--veil-panel); }
+
+/* Sliders: the filled part takes the accent */
+input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 20px; --val: 50%; border-radius: 10px; }
+input[type=range]::-webkit-slider-runnable-track { height: 5px; border-radius: 3px; background: linear-gradient(90deg, var(--fill, var(--accent)) var(--val), var(--faint) var(--val)); }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; margin-top: -6.5px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .35); transition: transform .15s var(--out); }
+input[type=range]:active::-webkit-slider-thumb { transform: scale(1.18); }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01s !important; transition-duration: .01s !important; } }

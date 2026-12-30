@@ -67,6 +67,21 @@ test('the new scenes paint and move without errors, at a card, a screen and a 4K
   }
 });
 
+test('the glass scenes paint in light and dark colours, and stay still', () => {
+  for (const id of ['ring', 'ribbon', 'tubes']) {
+    const own = D.THEMES.filter(t => t.scene === id).map(D.fromPreset);
+    assert.ok(own.length, id);
+    for (const th of own.concat(['dt-ramune', 'dt-neo-tokyo'].map(p => Object.assign(D.fromPreset(D.presetOf(p)), { scene: id })))) {
+      for (const [W, H] of [[320, 180], [1920, 1080], [3440, 1440], [1080, 1920]]) {
+        bad.length = 0;
+        S.paint(fakeCanvas(W, H), th, { particles: true, amount: 0.5 });
+        assert.deepEqual(bad.slice(0, 3), [], `${th.name} / ${id} at ${W}x${H}`);
+      }
+      assert.equal(S.motion(th, 1920, 1080), null);
+    }
+  }
+});
+
 test('a scene is laid out the same every time, so the motion lines up with the picture', () => {
   const th = D.fromPreset(D.presetOf('dt-city-lights'));
   // the motion for the same theme and size starts from the same layout: run two and compare what they draw

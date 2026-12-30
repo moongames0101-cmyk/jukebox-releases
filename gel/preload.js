@@ -86,6 +86,7 @@ contextBridge.exposeInMainWorld('desktopApi', {
   healthLog: () => ipcRenderer.invoke('gel:health-log'),
   photoData: id => ipcRenderer.invoke('desktop:photo-data', id),
   island: (action, patch) => ipcRenderer.invoke('island:settings', { action, patch }),
+  glass: req => ipcRenderer.invoke('glass:settings', req),
   companion: req => ipcRenderer.invoke('companion:settings', req),
   tabWanted: () => ipcRenderer.invoke('gel:tab-wanted'),
   islandApps: () => ipcRenderer.invoke('island:notes', { action: 'apps' }),

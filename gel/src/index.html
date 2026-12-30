@@ -82,6 +82,7 @@
         <button class="tab" role="tab" data-tab="dt-wallpaper" data-only="desktop" aria-selected="false">Wallpaper</button>
         <button class="tab" role="tab" data-tab="dt-taskbar" data-only="desktop" aria-selected="false">Taskbar</button>
         <button class="tab" role="tab" data-tab="dt-colours" data-only="desktop" aria-selected="false">Colours</button>
+        <button class="tab" role="tab" data-tab="dt-glass" data-only="desktop" aria-selected="false">Glass</button>
         <button class="tab" role="tab" data-tab="dt-island" data-only="desktop" aria-selected="false">Island</button>
         <button class="tab" role="tab" data-tab="dt-yui" data-only="desktop" aria-selected="false">Yui</button>
         <button class="tab" role="tab" data-tab="dt-setup" data-only="desktop" aria-selected="false">Setup</button>
@@ -594,6 +595,67 @@
         </div>
 
         <!-- DESKTOP: SETUP -->
+        <!-- DESKTOP: GLASS -->
+        <div class="pane" data-pane="dt-glass" hidden>
+          <h2 class="pane-title">Glass</h2>
+          <p class="pane-lede">A glass dock along the bottom, a bar along the top with your island in the middle, and Search, controls and sound a click away.</p>
+          <div class="toggles">
+            <label class="switch"><input type="checkbox" id="glsOn"><span class="switch-track" aria-hidden="true"></span><span>Turn on the glass desktop<small>The dock takes over from Windows' taskbar, which comes back whenever Gel isn't running. The island turns on too.</small></span></label>
+          </div>
+          <div id="glsBits">
+            <div class="field">
+              <span class="label">Look</span>
+              <div class="gls-looks" id="glsLooks" role="radiogroup" aria-label="Glass look"></div>
+              <p class="help" id="glsWallHelp"><button class="btn ghost" id="glsWall">Use this look's wallpaper too</button></p>
+            </div>
+            <div class="field">
+              <span class="label">What shows</span>
+              <div class="toggles">
+                <label class="switch"><input type="checkbox" id="glsDock"><span class="switch-track" aria-hidden="true"></span><span>The dock<small>Your apps, Search, controls and the bin. Right-click an app for more, and drag pinned apps to put them in order.</small></span></label>
+                <label class="switch"><input type="checkbox" id="glsBar"><span class="switch-track" aria-hidden="true"></span><span>The top bar<small>The app you’re using on the left; icons and the time on the right. It goes while a window is over it.</small></span></label>
+                <label class="switch"><input type="checkbox" id="glsHide"><span class="switch-track" aria-hidden="true"></span><span>Hide Windows’ taskbar<small>Off: the dock sits just above it.</small></span></label>
+                <label class="switch"><input type="checkbox" id="glsClock"><span class="switch-track" aria-hidden="true"></span><span>The time on the dock</span></label>
+              </div>
+            </div>
+            <div class="field">
+              <span class="label">When a window is over the dock</span>
+              <div class="segmented" role="radiogroup" aria-label="When a window is over the dock" id="glsHides">
+                <button role="radio" data-gls-hide="smart" aria-checked="true">Slide away</button>
+                <button role="radio" data-gls-hide="never" aria-checked="false">Stay</button>
+                <button role="radio" data-gls-hide="always" aria-checked="false">Always hidden</button>
+              </div>
+              <p class="help">Move to the bottom edge of the screen to bring it back.</p>
+            </div>
+            <div class="field">
+              <label class="label" for="glsSize">Size</label>
+              <input type="range" id="glsSize" min="36" max="76" step="2">
+            </div>
+            <div class="field">
+              <span class="label">Show it on</span>
+              <div class="segmented" role="radiogroup" aria-label="Show the glass desktop on" id="glsScreens">
+                <button role="radio" data-gls-screens="all" aria-checked="true">Every screen</button>
+                <button role="radio" data-gls-screens="main" aria-checked="false">Main screen</button>
+              </div>
+            </div>
+            <div class="toggles">
+              <label class="switch"><input type="checkbox" id="glsBounce"><span class="switch-track" aria-hidden="true"></span><span>Apps bounce when you open them</span></label>
+              <label class="switch"><input type="checkbox" id="glsPods"><span class="switch-track" aria-hidden="true"></span><span>Show a card when headphones connect<small>With AirPods it shows how full each one is, if they say so.</small></span></label>
+              <label class="switch"><input type="checkbox" id="glsQuiet"><span class="switch-track" aria-hidden="true"></span><span>Do Not Disturb<small>Nothing pops up on the island. Windows’ own notifications have their own switch in Windows’ settings.</small></span></label>
+              <label class="switch"><input type="checkbox" id="glsShortcut"><span class="switch-track" aria-hidden="true"></span><span>Ctrl + Alt + Space opens Search</span></label>
+            </div>
+            <div class="field">
+              <span class="label">Have a look</span>
+              <div class="gls-try"><button class="btn ghost" data-gls-try="search">Search</button><button class="btn ghost" data-gls-try="control">Controls</button><button class="btn ghost" data-gls-try="sound">Sound</button><button class="btn ghost" data-gls-try="share">Share</button></div>
+            </div>
+          </div>
+          <div class="about">
+            <h3 class="section-title">Good to know</h3>
+            <p class="help">Everything hides during full-screen games and videos.</p>
+            <p class="help">Share gets photos and files from your phone, iPhone or Android, over your own Wi-Fi: nothing goes over the internet. Point the phone's camera at the code and choose what to send.</p>
+            <p class="help">Brightness works on laptops, and on screens that let Windows change it.</p>
+          </div>
+        </div>
+
         <!-- DESKTOP: ISLAND -->
         <div class="pane" data-pane="dt-island" hidden>
           <h2 class="pane-title">Island</h2>
@@ -1181,6 +1243,8 @@
   <script type="text/gel" src="lib/desktop-themes.js"></script>
   <script type="text/gel" src="lib/desktop-apply.js"></script>
   <script type="text/gel" src="lib/island-skins.js"></script>
+  <script type="text/gel" src="lib/glass-looks.js"></script>
+  <script type="text/gel" src="glass-tab.js"></script>
   <script type="text/gel" src="yui-tab.js"></script>
   <script type="text/gel" src="lib/scenes.js"></script>
   <script type="text/gel" src="lib/worlds.js"></script>

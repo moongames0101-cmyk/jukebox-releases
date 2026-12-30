@@ -773,7 +773,8 @@ public static class GelBar {
       GelHook.Seen(h.ToInt64(), tb.ToString());
       bool wants = h != front && GelHook.Flashing(h.ToInt64());
       lines.Add(h.ToInt64() + "\t" + Clean(tb.ToString()) + "\t" + Clean(exe) + "\t" + Clean(aumid) + "\t" + (IsIconic(h) ? "1" : "0") + "\t" + (h == front ? "1" : "0")
-        + "\t" + (wants ? "1" : "0") + "\t" + ((r.L + r.R) / 2) + "," + ((r.T + r.B) / 2));
+        + "\t" + (wants ? "1" : "0") + "\t" + ((r.L + r.R) / 2) + "," + ((r.T + r.B) / 2)
+        + "\t" + r.L + "," + r.T + "," + r.R + "," + r.B);
       return true;
     }, IntPtr.Zero);
     return string.Join("\n", lines.ToArray());
@@ -802,9 +803,12 @@ public static class GelBar {
   public static bool Minimize(long hwnd) { var h = new IntPtr(hwnd); return IsWindow(h) && ShowWindow(h, 6); }
   static void Key(byte vk, bool up) { keybd_event(vk, 0, (uint)((vk == 0x5B ? 1 : 0) | (up ? 2 : 0)), UIntPtr.Zero); }
   // The Windows key, alone or with a letter: Start, Win+A, Win+N, Win+D
-  public static void Win(byte letter) {
+  public static void Win(byte letter) { Win(letter, false); }
+  public static void Win(byte letter, bool shift) {
     Key(0x5B, false);
+    if (shift) Key(0x10, false);
     if (letter != 0) { Key(letter, false); Key(letter, true); }
+    if (shift) Key(0x10, true);
     Key(0x5B, true);
   }
 }
@@ -1089,10 +1093,10 @@ function Invoke-Gel([string]$cmd, $a) {
     'watch' { Initialize-Bar; [GelHook]::Events = $true; return @{ registered = [GelHook]::Registered; appbar = [GelHook]::AppBar } }
     'keys' {
       Initialize-Bar
-      $letters = @{ start = 0; quick = 0x41; notifications = 0x4E; desktop = 0x44; search = 0x53; taskview = 0x09; tray = 0x42; taskbar = 0x54 }
+      $letters = @{ start = 0; quick = 0x41; notifications = 0x4E; desktop = 0x44; search = 0x53; taskview = 0x09; tray = 0x42; taskbar = 0x54; project = 0x50; screenshot = 0x53; record = 0x52 }
       $name = [string]$a.name
       if (-not $letters.ContainsKey($name)) { throw "Unknown keys $name" }
-      [GelBar]::Win([byte]$letters[$name])
+      [GelBar]::Win([byte]$letters[$name], (@('screenshot', 'record') -contains $name))
       return $true
     }
     'foreground' { Initialize-Type; return [GelType]::Foreground() }
@@ -1203,9 +1207,15 @@ function Invoke-Gel([string]$cmd, $a) {
       }
       throw "Gel couldn't find TranslucentTB to open it."
     }
-    default { throw "Unknown request $cmd" }
+    default {
+      if ($cmd -like 'glass-*') { return ,(Invoke-Glass $cmd $a) }
+      throw "Unknown request $cmd"
+    }
   }
 }
+
+# The glass dock, search and control centre
+. (Join-Path $PSScriptRoot 'glass.ps1')
 
 [Console]::Out.WriteLine(('{"ready":true,"letgo":' + $letGo + '}'))
 [Console]::Out.Flush()
