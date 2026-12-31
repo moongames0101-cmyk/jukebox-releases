@@ -592,7 +592,7 @@ async function glassCheck() {
   const panel = page('panel'), seen = [], began = Date.now();
   if (panel) for (const ev of ['show', 'hide', 'focus', 'blur']) panel.on(ev, () => seen.push(`${ev} ${Date.now() - began}`));
   // The fifth waits for the key's fresh hook (one a minute); Win+R then opens Windows' Run box, still in front for the rest
-  const steps = [['first', 'settings'], ['second', 'closed'], ['third', 'settings'], ['fourth', 'closed'], ['fifth', 'settings', 62000], ['sixth', 'closed'], ['seventh', ''], ['eighth', 'settings'], ['ninth', 'closed'], ['tenth', 'settings']];
+  const steps = [['first', 'settings'], ['second', 'closed'], ['third', 'settings'], ['fourth', 'closed'], ['fifth', 'settings'], ['sixth', 'closed'], ['seventh', ''], ['eighth', 'settings'], ['ninth', 'closed'], ['tenth', 'settings'], ['eleventh', 'closed']];
   for (let i = 0; i < steps.length; i++) {
     const [name, want, first] = steps[i];
     if (first) await wait(first);

@@ -105,15 +105,17 @@ const said = async (start, ms) => { const end = Date.now() + ms; while (Date.now
     const press = keys => execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `Add-Type -Name K -Namespace G -MemberDefinition '[DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, System.UIntPtr extra);'; ${keys.map(([k, up]) => `[G.K]::keybd_event(${k}, 0, ${(k === 0x5B ? 1 : 0) | (up ? 2 : 0)}, [UIntPtr]::Zero); Start-Sleep -Milliseconds 40`).join('; ')}`], { timeout: 30000, windowsHide: true });
     const WIN = [[0x5B, false], [0x5B, true]];
     const WITH = k => [[0x5B, false], [k, false], [k, true], [0x5B, true]], OPENED = /^glass key \w+ settings with the/, CLOSED = /^glass key \w+ closed/;
-    const steps = [['first', WIN, OPENED], ['second', WIN, CLOSED], ['third', WITH(0x49), OPENED], ['fourth', WITH(0x49), CLOSED], ['fifth', WITH(0x49), OPENED], ['sixth', WITH(0x49), CLOSED], ['seventh', WITH(0x52), CLOSED], ['eighth', WITH(0x49), OPENED], ['ninth', WITH(0x49), CLOSED], ['tenth', WIN, OPENED]];
+    const steps = [['first', WIN, OPENED], ['second', WIN, CLOSED], ['third', WITH(0x49), OPENED], ['fourth', WITH(0x49), CLOSED], ['fifth', WITH(0x49), OPENED], ['sixth', WITH(0x49), CLOSED], ['seventh', WITH(0x52), CLOSED], ['eighth', WITH(0x49), OPENED], ['ninth', [[0x1B, false], [0x1B, true]], CLOSED], ['tenth', WITH(0x49), OPENED], ['eleventh', WITH(0x49), CLOSED]];
     for (const [n, keys, want] of steps) {
       const at = steps.findIndex(x => x[0] === n) + 1;
       if (!await said(`glass key ready ${at}`, 100000)) { problems.push('the check never got to the Windows key'); break; }
+      if (n === 'eighth') { press([[0x58, false], [0x58, true]]); shot('3-key-typed'); note('who', ps(`whoami /groups | Select-String 'Mandatory'; Get-Process explorer | ForEach-Object { $_.Id; $_.SessionId }`)); }
+      if (n === 'tenth') { ps(`(New-Object -ComObject WScript.Shell).AppActivate(${notepad.pid})`); note('in front before the tenth', front()); }
       press(keys);
       const l = await said(`glass key ${n} `, 25000); note(`Windows key, ${n}`, `${l}; in front: ${front()}`); shot(`3-key-${n}`);
       if (!want.test(l || '')) problems.push(`the Windows key, ${n} time: ${l}`);
     }
-    note('heard', lines().filter(x => /^glass heard|^glass key \w+ /.test(x)).join(' | '));
+    note('heard', lines().filter(x => /^glass heard|^glass key ready/.test(x)).map(x => x.replace(/^glass (key )?/, '')).join(' | '));
     press([[0x1B, false], [0x1B, true]]);
     const end = await said('glass done', 30000);
     if (!end) problems.push('the check in Gel never finished');
