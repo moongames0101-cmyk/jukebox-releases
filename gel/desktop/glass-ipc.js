@@ -378,12 +378,13 @@ function createGlassDesktop(o) {
     o.send({ type: 'glass', settings });
     return settings;
   }
-  // The Windows key by itself: Gel's main process has to be listening for Win+F24 first (main.js)
-  let keyOn = false;
-  async function winKey(on) {
-    if (!isWin || on === keyOn) return keyOn;
-    keyOn = on;
-    try { const ok = await getHelper().keep('win-key', { on }); log(`the Windows key opens ${ok ? "Gel's menu" : 'Start'}`); } catch (err) { log(`the Windows key: ${err.message}`); }
+  // The Windows key by itself: Gel's main process has to be listening for Win+F(n) first (main.js)
+  let keyOn = 0;
+  async function winKey(n, wanted = !!n) {
+    if (wanted && !n) log('the Windows key: no shortcut was free, so it opens Start');
+    if (!isWin || n === keyOn) return keyOn;
+    keyOn = n;
+    try { const ok = await getHelper().keep('win-key', { on: !!n, f: n || 24 }); log(`the Windows key opens ${ok ? "Gel's menu" : 'Start'}${n ? ` (F${n})` : ''}`); } catch (err) { log(`the Windows key: ${err.message}`); }
     return keyOn;
   }
   let pointerOn = null;

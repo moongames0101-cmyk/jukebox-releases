@@ -1,6 +1,6 @@
 // The Windows key, pressed by itself, opens Gel's own menu instead of Start. Shortcuts that use it
 // (Win+D, Win+L, Win+Shift+S...) work as always, because the key itself still goes to Windows: only
-// when it comes up again with nothing else pressed does Gel put Win+F24 in between, which Gel's main
+// when it comes up again with nothing else pressed does Gel put Win+F24 (or another free one) in between, which Gel's main
 // process listens for and which keeps Start shut. It ends with the helper, so the key is Windows'
 // own again the moment Gel goes. Which keys are pressed is never kept or sent. C# 5, plain ASCII.
 using System;
@@ -34,6 +34,7 @@ namespace GelGlass {
     static uint threadId;
     static IntPtr hook;
     static bool alone;
+    public static ushort Middle = 0x87; // F24, or whichever Gel's main process got (main.js)
 
     public static bool Set(bool on) {
       lock (gate) {
@@ -79,7 +80,7 @@ namespace GelGlass {
           else if (!up) { if (!Down((int)k.vk)) alone = !Down(0x10) && !Down(0x11) && !Down(0x12); }
           else if (alone) {
             alone = false;
-            var list = new[] { Press(0x87, 0), Press(0x87, 2), Press((ushort)k.vk, 3) };
+            var list = new[] { Press(Middle, 0), Press(Middle, 2), Press((ushort)k.vk, 3) };
             if (SendInput(3, list, Marshal.SizeOf(typeof(INPUT))) == 3) return new IntPtr(1);
           }
         } else if (!win && !up) alone = false;

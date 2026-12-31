@@ -536,18 +536,18 @@ function syncIslandShortcut(s) {
   } catch (_) { islandShortcut = false; }
 }
 
-// The Windows key by itself (desktop/win/key.cs turns it into Win+F24, which no keyboard has). Heard
-// as a shortcut so Windows lets the menu have the keyboard. Only taken over once this is listening.
-const WIN_SHORTCUT = 'Super+F24';
-let winShortcut = false;
+// The Windows key by itself (desktop/win/key.cs turns it into Win+F24, or the first of these that's
+// free: Windows keeps some for itself). Heard as a shortcut so Windows lets the menu have the
+// keyboard. Only taken over once this is listening.
+const WIN_SHORTCUTS = [24, 20, 19, 18, 17, 16, 15, 14, 13, 22];
+let winShortcut = 0;
 function syncWinKey(s) {
   const want = !!(s && s.on && s.winKey !== 'start');
-  if (want === winShortcut) return;
-  try {
-    if (want) winShortcut = globalShortcut.register(WIN_SHORTCUT, () => { const k = desktop.glassSettings().winKey; if (k !== 'start') desktop.glassAct(k).catch(() => {}); });
-    else { globalShortcut.unregister(WIN_SHORTCUT); winShortcut = false; }
-  } catch (_) { winShortcut = false; }
-  desktop.winKey(winShortcut);
+  if (want === !!winShortcut) return;
+  const heard = () => { const k = desktop.glassSettings().winKey; if (k !== 'start') desktop.glassAct(k).catch(() => {}); };
+  if (want) winShortcut = WIN_SHORTCUTS.find(n => { try { return globalShortcut.register(`Super+F${n}`, heard); } catch (_) { return false; } }) || 0;
+  else { try { globalShortcut.unregister(`Super+F${winShortcut}`); } catch (_) { /* not there */ } winShortcut = 0; }
+  desktop.winKey(winShortcut, want);
 }
 
 // Ctrl+Alt+Space opens Search, while the glass desktop is on (and the shortcut is wanted)
