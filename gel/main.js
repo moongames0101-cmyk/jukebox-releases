@@ -545,7 +545,7 @@ const winShortcuts = { alone: 0, i: 0 };
 function syncWinKey(s) {
   const on = !!(s && s.on), want = { alone: on && s.winKey !== 'start', i: on && !!s.mac };
   if (want.alone === !!winShortcuts.alone && want.i === !!winShortcuts.i) return;
-  const heard = { alone: () => { const k = desktop.glassSettings().winKey; if (k !== 'start') desktop.glassAct(k).catch(() => {}); }, i: () => { if (GLASS_CHECK) quitNote('glass heard Win+I'); desktop.glassAct('settings').catch(() => {}); } };
+  const heard = { alone: () => { if (GLASS_CHECK) quitNote('glass heard Win'); const k = desktop.glassSettings().winKey; if (k !== 'start') desktop.glassAct(k).catch(() => {}); }, i: () => { if (GLASS_CHECK) quitNote('glass heard Win+I'); desktop.glassAct('settings').catch(() => {}); } };
   for (const k of ['alone', 'i']) {
     if (want[k] === !!winShortcuts[k]) continue;
     if (want[k]) winShortcuts[k] = WIN_SHORTCUTS.find(n => { try { return n !== winShortcuts.alone && n !== winShortcuts.i && globalShortcut.register(`Super+F${n}`, heard[k]); } catch (_) { return false; } }) || 0;
@@ -591,10 +591,11 @@ async function glassCheck() {
   await wait(1500);
   const panel = page('panel'), seen = [], began = Date.now();
   if (panel) for (const ev of ['show', 'hide', 'focus', 'blur']) panel.on(ev, () => seen.push(`${ev} ${Date.now() - began}`));
-  // Win+R opens Windows' Run box, which is still in front for the last one
-  const steps = [['first', 'settings'], ['second', 'closed'], ['third', 'settings'], ['fourth', 'closed'], ['fifth', ''], ['sixth', 'settings']];
+  // The fifth waits for the key's fresh hook (one a minute); Win+R then opens Windows' Run box, still in front for the rest
+  const steps = [['first', 'settings'], ['second', 'closed'], ['third', 'settings'], ['fourth', 'closed'], ['fifth', 'settings', 62000], ['sixth', 'closed'], ['seventh', ''], ['eighth', 'settings'], ['ninth', 'closed'], ['tenth', 'settings']];
   for (let i = 0; i < steps.length; i++) {
-    const [name, want] = steps[i];
+    const [name, want, first] = steps[i];
+    if (first) await wait(first);
     seen.length = 0;
     quitNote(`glass key ready ${i + 1}`);
     if (want) await until(want, 15000); else await wait(9000);
