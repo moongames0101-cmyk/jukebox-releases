@@ -13,7 +13,7 @@ const asciiJson = obj => JSON.stringify(obj).replace(/[\u007f-￿]/g, c => '\\u'
 // pinned apps, app icons, Discord replies) goes to a second helper, so a slow job there never
 // holds up a click.
 const QUICK_CMDS = ['ping', 'covered', 'media', 'media-control', 'volume', 'volume-watch', 'taskbar-state', 'taskbar-hide', 'windows', 'focus',
-  'close-window', 'minimize', 'hook-state', 'keys', 'foreground', 'launch', 'launch-app', 'watch', 'bar-space'];
+  'close-window', 'minimize', 'hook-state', 'keys', 'foreground', 'launch', 'launch-app', 'watch', 'bar-space', 'win-key'];
 
 // idleMs: with nothing asked of it for that long (and nothing kept on), the helper closes and
 // the next request starts a fresh one, so an idle PowerShell isn't holding memory.

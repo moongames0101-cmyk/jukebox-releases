@@ -5,7 +5,7 @@
   let begun = false, list = [], menuFor = null, drag = null, inside = false, first = true;
   const tiles = new Map();
   const all = () => [...dock.querySelectorAll('.tile')];
-  const rects = () => requestAnimationFrame(() => { dock.dataset.grow = '0'; report([dock, ...all().filter(t => t.classList.contains('up')), menu], dock); });
+  const rects = () => requestAnimationFrame(() => { dock.dataset.grow = '0'; report([dock, ...all().filter(t => t.big).slice(0, 7), menu], dock); });
 
   function button(cls, name, face, act) {
     const b = el('button', `tile ${cls}`); b.setAttribute('aria-label', name); b.dataset.name = name;
@@ -63,21 +63,37 @@
   }
 
   // ---------- The pointer ----------
+  // Icons grow towards the pointer and their neighbours make room, as on a Mac. Worked out from where
+  // everything sits at rest, so nothing shakes; the glass grows by the same amount at both ends.
+  let mouseX = null, asked = 0;
+  function spread() {
+    asked = 0;
+    const kids = [...dock.querySelectorAll('.tile, .sep, .when')].filter(k => !k.hidden), size = parseFloat(getComputedStyle(document.body).getPropertyValue('--size')) || 52;
+    const on = mouseX !== null && !drag && menu.hidden;
+    const mid = k => { let x = 0; for (let n = k; n; n = n.offsetParent) x += n.offsetLeft; return x + k.offsetWidth / 2; };
+    const list = kids.map(k => { const far = on && k.classList.contains('tile') ? Math.abs(mouseX - mid(k)) / (size * 2.3) : 1, s = far < 1 ? 1 + .42 * Math.cos(far * Math.PI / 2) ** 2 : 1; return { k, s, extra: k.offsetWidth * (s - 1) }; });
+    const total = list.reduce((n, i) => n + i.extra, 0);
+    let left = -total / 2;
+    for (const i of list) { const dx = left + i.extra / 2; left += i.extra; i.k.big = i.s > 1.02; i.k.style.transform = on && total ? `translateX(${dx.toFixed(1)}px)${i.s > 1 ? ` scale(${i.s.toFixed(3)})` : ''}` : ''; }
+    dock.style.setProperty('--grow', `${(total / 2).toFixed(1)}px`);
+  }
+  const soon = () => { if (!asked) asked = requestAnimationFrame(spread); };
+  dock.addEventListener('pointermove', e => { mouseX = e.clientX; soon(); });
   function lift(t) {
-    for (const x of all()) x.classList.remove('up', 'near');
+    if (!t && !dock.matches(':hover')) { mouseX = null; soon(); }
+    for (const x of all()) x.classList.remove('up');
     if (t && !drag) {
       t.classList.add('up');
-      for (const n of [t.previousElementSibling, t.nextElementSibling]) if (n && n.classList.contains('tile')) n.classList.add('near');
       const r = t.getBoundingClientRect(), d = dock.getBoundingClientRect(), size = parseFloat(getComputedStyle(document.body).getPropertyValue('--size'));
-      tip.textContent = t.dataset.name; tip.style.left = `${r.left + r.width / 2}px`; tip.style.top = `${d.top - size * .42 - 24}px`;
+      tip.textContent = t.dataset.name; tip.style.left = `${r.left + r.width / 2}px`; tip.style.top = `${d.top - size * .42 - 34}px`;
       tip.classList.toggle('on', menu.hidden);
     } else tip.classList.remove('on');
     rects();
     setTimeout(rects, 240);
   }
   dock.addEventListener('pointerover', e => { const t = e.target.closest('.tile'); if (t && !t.classList.contains('up')) lift(t); else if (!t) lift(null); });
-  dock.addEventListener('pointerleave', () => lift(null));
-  api.onHover(on => { inside = on; if (!on) { lift(null); closeMenu(); } else lookAtBin(); });
+  dock.addEventListener('pointerleave', () => { mouseX = null; soon(); lift(null); });
+  api.onHover(on => { inside = on; if (!on) { mouseX = null; soon(); lift(null); closeMenu(); } else lookAtBin(); });
 
   apps.addEventListener('click', async e => {
     const t = e.target.closest('.tile');

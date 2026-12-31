@@ -1,10 +1,10 @@
 body { --size: 52px; }
-.dock { --r: calc(var(--size) * .42); --solid: .82; position: absolute; left: 0; right: 0; width: max-content; margin: 0 auto; bottom: 10px; display: flex; align-items: center; gap: 6px; padding: 8px 10px 11px; transition: transform .34s var(--out); max-width: calc(100% - 20px); }
+.dock { --r: calc(var(--size) * .42); --solid: .82; position: absolute; left: 0; right: 0; width: max-content; margin: 0 auto; bottom: 10px; display: flex; align-items: center; gap: 6px; padding: 8px calc(10px + var(--grow, 0px)) 11px; transition: transform .34s var(--out), padding .14s var(--out); max-width: calc(100% - 20px); }
 body.tucked .dock { transform: translateY(160%); }
 body.tucked .tip, body.tucked .menu { display: none; }
 .row { display: flex; align-items: center; gap: 7px; }
 .sep { width: 1px; height: calc(var(--size) * .62); background: var(--line); margin: 0 3px; flex: none; }
-.tile { position: relative; width: var(--size); height: var(--size); flex: none; transition: transform .22s var(--spring); }
+.tile { position: relative; width: var(--size); height: var(--size); flex: none; transform-origin: 50% 100%; transition: transform .14s var(--out); }
 .tile::before { content: ''; position: absolute; inset: 0 -4px -12px; }
 .tile .face { position: relative; display: block; width: 100%; height: 100%; }
 .tile img, .tile .plate { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 23.5%; }
@@ -13,13 +13,11 @@ body.tucked .tip, body.tucked .menu { display: none; }
 .plate svg.i { width: 48%; height: 48%; }
 .start .plate { background: linear-gradient(#5aa9ff, #1f62ee); color: #fff; }
 .tinted .start .plate { background: var(--icon-a); color: var(--icon-b); }
-.tile.up { transform: translateY(calc(var(--size) * -.2)) scale(1.16); }
-.tile.near { transform: translateY(calc(var(--size) * -.07)) scale(1.05); }
+.sep, .when { transition: transform .14s var(--out); }
 .tile:active .face { transform: scale(.93); }
 .tile .dot { position: absolute; left: 50%; bottom: -8px; width: 4px; height: 4px; margin-left: -2px; border-radius: 2px; background: var(--ink); opacity: 0; transition: opacity .2s, width .2s, margin .2s; }
 .tile.running .dot { opacity: .55; }
 .tile.front .dot { opacity: 1; width: 12px; margin-left: -6px; background: var(--accent); }
-.tile.up .dot, .tile.near .dot { opacity: 0; }
 .tile.drag { opacity: .35; }
 .tile.hop .face { animation: hop .62s ease-in-out 2; }
 .tile.attention .face { animation: hop .62s ease-in-out 3; }

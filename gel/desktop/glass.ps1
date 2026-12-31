@@ -16,6 +16,11 @@ function Initialize-GlassBar {
   Add-Type -TypeDefinition (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'win\bar.cs') -Raw)
   $script:GlassBar = $true
 }
+function Initialize-GlassKey {
+  if ($script:GlassKey) { return }
+  Add-Type -TypeDefinition (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'win\key.cs') -Raw)
+  $script:GlassKey = $true
+}
 function Initialize-GlassWinRt {
   if ($script:AsTaskOp) { return }
   Add-Type -AssemblyName System.Runtime.WindowsRuntime
@@ -137,6 +142,19 @@ function Invoke-Glass([string]$cmd, $a) {
       if ($a.stop -eq $true) { [GelGlass.Pods]::Stop(); return '' }
       return [GelGlass.Pods]::Last()
     }
+    'glass-power' {
+      # Never forced: an app with something unsaved can still say so and stop it
+      switch ([string]$a.action) {
+        'lock' { Start-Process -FilePath 'rundll32.exe' -ArgumentList 'user32.dll,LockWorkStation' }
+        'sleep' { Add-Type -AssemblyName System.Windows.Forms; $null = [System.Windows.Forms.Application]::SetSuspendState('Suspend', $false, $false) }
+        'restart' { Start-Process -FilePath 'shutdown.exe' -ArgumentList '/r /t 0' -WindowStyle Hidden }
+        'shutdown' { Start-Process -FilePath 'shutdown.exe' -ArgumentList '/s /t 0' -WindowStyle Hidden }
+        'signout' { Start-Process -FilePath 'shutdown.exe' -ArgumentList '/l' -WindowStyle Hidden }
+        default { throw "Unknown power action $($a.action)" }
+      }
+      return $true
+    }
+    'glass-tasks' { Start-Process -FilePath 'taskmgr.exe'; return $true }
     'glass-apps' { return ,(Get-GlassApps -Fresh) }
     'glass-launch' {
       # Only something Windows itself lists in Start

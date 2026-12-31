@@ -16,10 +16,21 @@
   <section id="control" class="view free" hidden></section>
   <section id="sound" class="view sheet panel-sheet" hidden><div class="pane"></div><div class="scroll" id="soundBody"></div></section>
   <section id="share" class="view sheet panel-sheet" hidden><div class="pane"></div><div class="scroll" id="shareBody"></div></section>
+  <section id="settings" class="view sheet panel-sheet" hidden><div class="pane"></div>
+    <nav class="side-list" aria-label="Settings">
+      <label class="sfind"><span data-i="search"></span><input id="sq" type="text" placeholder="Search" aria-label="Search apps, files and settings" spellcheck="false" autocomplete="off" maxlength="120"></label>
+      <div class="me" id="me"></div>
+      <div class="pages" id="pages" role="tablist" aria-orientation="vertical"></div>
+    </nav>
+    <div class="page" id="page"></div>
+    <div class="list page" id="sresults" role="listbox" aria-label="Results" hidden></div>
+  </section>
+  <section id="menu" class="view sheet panel-sheet" role="menu" hidden><div class="pane"></div><div id="menuBody"></div></section>
   <script src="../lib/color.js"></script>
   <script src="../lib/glass-looks.js"></script>
   <script src="qr.js"></script>
   <script src="common.js"></script>
+  <script src="settings.js"></script>
   <script src="panel.js"></script>
 </body>
 </html>

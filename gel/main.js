@@ -536,11 +536,26 @@ function syncIslandShortcut(s) {
   } catch (_) { islandShortcut = false; }
 }
 
+// The Windows key by itself (desktop/win/key.cs turns it into Win+F24, which no keyboard has). Heard
+// as a shortcut so Windows lets the menu have the keyboard. Only taken over once this is listening.
+const WIN_SHORTCUT = 'Super+F24';
+let winShortcut = false;
+function syncWinKey(s) {
+  const want = !!(s && s.on && s.winKey !== 'start');
+  if (want === winShortcut) return;
+  try {
+    if (want) winShortcut = globalShortcut.register(WIN_SHORTCUT, () => { const k = desktop.glassSettings().winKey; if (k !== 'start') desktop.glassAct(k).catch(() => {}); });
+    else { globalShortcut.unregister(WIN_SHORTCUT); winShortcut = false; }
+  } catch (_) { winShortcut = false; }
+  desktop.winKey(winShortcut);
+}
+
 // Ctrl+Alt+Space opens Search, while the glass desktop is on (and the shortcut is wanted)
 const SEARCH_SHORTCUT = 'Control+Alt+Space';
 let glassShortcut = false;
 function syncGlassShortcut(s) {
   const want = !!(s && s.on && s.shortcut);
+  syncWinKey(s);
   if (want === glassShortcut) return;
   try {
     if (want) glassShortcut = globalShortcut.register(SEARCH_SHORTCUT, () => { desktop.glassAct('search').catch(() => {}); });
@@ -557,7 +572,7 @@ async function glassCheck() {
   for (let i = 0; i < 80; i++) { const w = page('dock'); if (w) { dock = await ask(w, LOOK); if (JSON.parse(dock).pictures > 0) break; } await wait(500); }
   quitNote(`glass dock ${dock}`);
   await wait(4000);
-  for (const v of ['control', 'sound', 'search', 'share']) {
+  for (const v of ['control', 'sound', 'search', 'share', 'settings', 'menu']) {
     await desktop.glassAct(v);
     const w = page('panel');
     if (v === 'search' && w) { await ask(w, "q.value = 'set'; q.dispatchEvent(new Event('input'));"); await wait(6000); }
@@ -566,6 +581,14 @@ async function glassCheck() {
     await wait(4000);
     await desktop.glassAct('close');
   }
+  // The Windows key itself: the check presses it, by itself and with another key
+  const open = async () => { const w = page('panel'); return w && w.isVisible() ? `${await ask(w, "(document.querySelector('.view:not([hidden])') || { id: 'closed' }).id")} ${w.isFocused() ? 'with' : 'without'} the keyboard` : 'closed'; };
+  const until = async (want, ms) => { for (let i = 0; i < ms / 200; i++) { if ((await open()).startsWith(want)) break; await wait(200); } await wait(800); return open(); };
+  await wait(1500);
+  quitNote('glass key ready 1'); quitNote(`glass key first ${await until('settings', 15000)}`);
+  await wait(3000);
+  quitNote('glass key ready 2'); quitNote(`glass key second ${await until('closed', 15000)}`);
+  quitNote('glass key ready 3'); await wait(9000); quitNote(`glass key third ${await open()}`);
   quitNote('glass done');
   app.quit();
 }

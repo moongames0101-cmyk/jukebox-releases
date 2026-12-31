@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const $ = s => document.querySelector(s);
-  const OFF = { on: false, dock: true, bar: true, hideTaskbar: true, screens: 'all', size: 52, hide: 'smart', bounce: true, clock: true, look: 'clear', shortcut: true, pods: true, quiet: false };
+  const OFF = { on: false, dock: true, bar: true, hideTaskbar: true, screens: 'all', size: 52, hide: 'smart', bounce: true, clock: true, look: 'clear', winKey: 'start', shortcut: true, pods: true, quiet: false };
   const SWITCHES = { glsDock: 'dock', glsBar: 'bar', glsHide: 'hideTaskbar', glsClock: 'clock', glsBounce: 'bounce', glsPods: 'pods', glsQuiet: 'quiet', glsShortcut: 'shortcut' };
 
   window.Gel = window.Gel || {};
@@ -48,6 +48,7 @@
       size.style.setProperty('--val', `${(size.value - size.min) / (size.max - size.min) * 100}%`);
       for (const b of document.querySelectorAll('[data-gls-look]')) b.setAttribute('aria-checked', String(b.dataset.glsLook === s.look));
       for (const b of document.querySelectorAll('[data-gls-hide]')) b.setAttribute('aria-checked', String(b.dataset.glsHide === s.hide));
+      for (const b of document.querySelectorAll('[data-gls-win]')) b.setAttribute('aria-checked', String(b.dataset.glsWin === s.winKey));
       for (const b of document.querySelectorAll('[data-gls-screens]')) b.setAttribute('aria-checked', String(b.dataset.glsScreens === s.screens));
       $('#glsWallHelp').hidden = !(L.LOOKS.find(l => l.id === s.look) || {}).theme;
     }
@@ -55,6 +56,12 @@
     for (const [id, key] of Object.entries(SWITCHES)) $(`#${id}`).addEventListener('change', e => set({ [key]: e.target.checked }));
     $('#glsLooks').addEventListener('click', e => { const b = e.target.closest('[data-gls-look]'); if (b) set({ look: b.dataset.glsLook }); });
     $('#glsHides').addEventListener('click', e => { const b = e.target.closest('[data-gls-hide]'); if (b) set({ hide: b.dataset.glsHide }); });
+    $('#glsWins').addEventListener('click', e => { const b = e.target.closest('[data-gls-win]'); if (b) set({ winKey: b.dataset.glsWin }); });
+    $('#glsMac').addEventListener('click', async e => {
+      e.currentTarget.disabled = true;
+      const b = e.currentTarget;
+      try { await set({ on: true, dock: true, bar: true, hideTaskbar: true, look: 'clear', hide: 'smart', bounce: true, winKey: 'settings' }); await wallpaper(D.fromPreset(D.presetOf('dt-glass-ring'))); } finally { b.disabled = false; }
+    });
     $('#glsScreens').addEventListener('click', e => { const b = e.target.closest('[data-gls-screens]'); if (b) set({ screens: b.dataset.glsScreens }); });
     let soon = 0;
     $('#glsSize').addEventListener('input', e => { clearTimeout(soon); const v = Number(e.target.value); e.target.style.setProperty('--val', `${(v - 36) / 40 * 100}%`); soon = setTimeout(() => set({ size: v }), 120); });

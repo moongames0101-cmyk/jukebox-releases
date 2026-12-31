@@ -234,6 +234,7 @@ function registerDesktop({
     getHelper: () => { const h = getHelper(); watchWindows(); return h; }, getTaskbar: () => getTaskbar(), taskbarOn: () => taskbarOn(),
     openMain, openTab, onDrew, idleSeconds, glass: injectedGlass, share: injectedShare,
     theme: () => { const a = readJson(appliedPath, null); return a && a.colors ? { colors: a.colors } : null; },
+    change: patch => setGlass(patch),
     setMode: async mode => { const orig = loadOriginal(); await applyColours({ mode }, orig); },
   });
   // Returns what went wrong, if anything, in words for the Glass tab
@@ -944,7 +945,7 @@ function registerDesktop({
     const r = req && typeof req === 'object' ? req : {};
     try {
       if (r.action === 'set') { const problem = await setGlass(r.patch); return { ok: !problem, message: problem || '', settings: glass.settings() }; }
-      if (r.action === 'try' && ['search', 'control', 'sound', 'share'].includes(r.name) && glass.settings().on) await glass.act(r.name);
+      if (r.action === 'try' && ['search', 'control', 'sound', 'share', 'settings'].includes(r.name) && glass.settings().on) await glass.act(r.name);
     } catch (err) { log(`glass: ${err.message}`); return { ok: false, message: err.message, settings: glass.settings() }; }
     return { ok: true, settings: glass.settings() };
   });
@@ -1393,6 +1394,7 @@ function registerDesktop({
     glassOn: () => glass.settings().on,
     glassSettings: () => glass.settings(),
     glassAct: name => glass.act(name),
+    winKey: on => glass.winKey(on),
     companionState: () => (companion ? companion.state() : null),
     safeMode: () => safeMode,
     dataDir,

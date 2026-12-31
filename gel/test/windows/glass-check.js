@@ -53,7 +53,7 @@ const said = async (start, ms) => { const end = Date.now() + ms; while (Date.now
   // The real Gel with it on
   const files = ['glass.json', 'island.json', 'gel-runs.json'].map(f => path.join(dataDir, f)), saved = files.map(f => (fs.existsSync(f) ? fs.readFileSync(f) : null));
   fs.mkdirSync(dataDir, { recursive: true });
-  fs.writeFileSync(files[0], JSON.stringify({ on: true })); fs.writeFileSync(files[1], JSON.stringify({ on: true })); try { fs.unlinkSync(files[2]); } catch (_) { /* none */ }
+  fs.writeFileSync(files[0], JSON.stringify({ on: true, winKey: 'settings' })); fs.writeFileSync(files[1], JSON.stringify({ on: true })); try { fs.unlinkSync(files[2]); } catch (_) { /* none */ }
   try { fs.unlinkSync(out); } catch (_) { /* first run */ }
   const notepad = spawn('notepad.exe', [], { stdio: 'ignore' });
   const gel = spawn(electron, [path.join(__dirname, '..', '..'), '--gel-background', '--gel-glass-check'], { env: Object.assign({}, process.env, { GEL_QUIT_CHECK_OUT: out }), stdio: 'inherit' });
@@ -65,9 +65,21 @@ const said = async (start, ms) => { const end = Date.now() + ms; while (Date.now
     const during = area(); note('with the bar', during);
     if (Number(during.split(',')[1]) < 30) problems.push(`Windows didn't make room for the bar: ${during}`);
     shot('1-desktop');
-    for (const v of ['control', 'sound', 'search', 'share']) { const l = await said(`glass panel ${v} `, 25000); note(v, l || 'nothing'); if (!l) problems.push(`${v} never opened`); else if (l.includes('"closed"')) problems.push(`${v} closed by itself`); else if (v === 'search' && !(JSON.parse(l.slice(19)).results > 0)) problems.push(`Search found nothing: ${l}`); shot(`2-${v}`); await sleep(300); }
+    for (const v of ['control', 'sound', 'search', 'share', 'settings', 'menu']) { const l = await said(`glass panel ${v} `, 25000); note(v, l || 'nothing'); if (!l) problems.push(`${v} never opened`); else if (l.includes('"closed"')) problems.push(`${v} closed by itself`); else if (v === 'search' && !(JSON.parse(l.slice(19)).results > 0)) problems.push(`Search found nothing: ${l}`); shot(`2-${v}`); await sleep(300); }
     const state = await ask('taskbar-state');
     if (before && before.bars && state && state.visible !== 0) problems.push("Windows' taskbar is still showing");
+    // The Windows key: opens the menu (with the keyboard), closes it, and stays out of shortcuts
+    const front = () => { try { return execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', "Add-Type -Name F -Namespace G -MemberDefinition '[DllImport(\"user32.dll\")] public static extern System.IntPtr GetForegroundWindow(); [DllImport(\"user32.dll\")] public static extern uint GetWindowThreadProcessId(System.IntPtr h, out uint p);'; $p = 0; $null = [G.F]::GetWindowThreadProcessId([G.F]::GetForegroundWindow(), [ref]$p); (Get-Process -Id $p).ProcessName"], { timeout: 30000, windowsHide: true }).toString().trim(); } catch (err) { return err.message.slice(0, 80); } };
+    const press = keys => execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `Add-Type -Name K -Namespace G -MemberDefinition '[DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, System.UIntPtr extra);'; ${keys.map(([k, up]) => `[G.K]::keybd_event(${k}, 0, ${(k === 0x5B ? 1 : 0) | (up ? 2 : 0)}, [UIntPtr]::Zero); Start-Sleep -Milliseconds 40`).join('; ')}`], { timeout: 30000, windowsHide: true });
+    const WIN = [[0x5B, false], [0x5B, true]];
+    for (const [n, keys, want] of [['first', WIN, /^glass key first settings with the/], ['second', WIN, /^glass key second closed/], ['third', [[0x5B, false], [0x52, false], [0x52, true], [0x5B, true]], /^glass key third closed/]]) {
+      const at = { first: 1, second: 2, third: 3 }[n];
+      if (!await said(`glass key ready ${at}`, 40000)) { problems.push('the check never got to the Windows key'); break; }
+      press(keys);
+      const l = await said(`glass key ${n} `, 25000); note(`Windows key, ${n}`, `${l}; in front: ${front()}`); shot(`3-key-${n}`);
+      if (!want.test(l || '')) problems.push(`the Windows key, ${n} time: ${l}`);
+    }
+    press([[0x1B, false], [0x1B, true]]);
     const end = await said('glass done', 30000);
     if (!end) problems.push('the check in Gel never finished');
     await Promise.race([new Promise(r => gel.once('exit', r)), sleep(25000)]);

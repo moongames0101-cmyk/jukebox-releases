@@ -803,7 +803,7 @@ public static class GelBar {
     return true;
   }
   public static bool Minimize(long hwnd) { var h = new IntPtr(hwnd); return IsWindow(h) && ShowWindow(h, 6); }
-  static void Key(byte vk, bool up) { keybd_event(vk, 0, (uint)((vk == 0x5B ? 1 : 0) | (up ? 2 : 0)), UIntPtr.Zero); }
+  static void Key(byte vk, bool up) { keybd_event(vk, 0, (uint)((vk == 0x5B ? 1 : 0) | (up ? 2 : 0)), new UIntPtr(0x47454C)); }
   // The Windows key, alone or with a letter: Start, Win+A, Win+N, Win+D
   public static void Win(byte letter) { Win(letter, false); }
   public static void Win(byte letter, bool shift) {
@@ -1209,6 +1209,7 @@ function Invoke-Gel([string]$cmd, $a) {
       }
       throw "Gel couldn't find TranslucentTB to open it."
     }
+    'win-key' { Initialize-GlassKey; return [GelGlass.WinKey]::Set([bool]$a.on) }
     'bar-space' { Initialize-GlassBar; return [GelGlass.TopBar]::Set([string]$a.places) }
     default {
       if ($cmd -like 'glass-*') { return ,(Invoke-Glass $cmd $a) }

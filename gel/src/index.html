@@ -602,7 +602,21 @@
           <div class="toggles">
             <label class="switch"><input type="checkbox" id="glsOn"><span class="switch-track" aria-hidden="true"></span><span>Turn on the glass desktop<small>The dock takes over from Windows' taskbar, which comes back whenever Gel isn't running. The island turns on too.</small></span></label>
           </div>
+          <div class="field">
+            <button class="btn ghost" id="glsMac">Make my PC look like a Mac</button>
+            <p class="help">Turns on the dock and the top bar in clear glass, puts on the matching wallpaper, and makes the Windows key open a Mac-style settings menu. Back to my normal desktop puts your wallpaper and colours back.</p>
+          </div>
           <div id="glsBits">
+            <div class="field">
+              <span class="label">The Windows key opens</span>
+              <div class="segmented" role="radiogroup" aria-label="The Windows key opens" id="glsWins">
+                <button role="radio" data-gls-win="settings" aria-checked="false">Settings</button>
+                <button role="radio" data-gls-win="search" aria-checked="false">Search</button>
+                <button role="radio" data-gls-win="control" aria-checked="false">Controls</button>
+                <button role="radio" data-gls-win="start" aria-checked="true">Start</button>
+              </div>
+              <p class="help">Only when you press it by itself: Windows + D, L, Shift + S and the rest work as before. Ctrl + Esc always opens Start.</p>
+            </div>
             <div class="field">
               <span class="label">Look</span>
               <div class="gls-looks" id="glsLooks" role="radiogroup" aria-label="Glass look"></div>
@@ -645,7 +659,7 @@
             </div>
             <div class="field">
               <span class="label">Have a look</span>
-              <div class="gls-try"><button class="btn ghost" data-gls-try="search">Search</button><button class="btn ghost" data-gls-try="control">Controls</button><button class="btn ghost" data-gls-try="sound">Sound</button><button class="btn ghost" data-gls-try="share">Share</button></div>
+              <div class="gls-try"><button class="btn ghost" data-gls-try="settings">Settings</button><button class="btn ghost" data-gls-try="search">Search</button><button class="btn ghost" data-gls-try="control">Controls</button><button class="btn ghost" data-gls-try="sound">Sound</button><button class="btn ghost" data-gls-try="share">Share</button></div>
             </div>
           </div>
           <div class="about">

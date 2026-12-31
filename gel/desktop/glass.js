@@ -22,6 +22,8 @@ const PANELS = {
   control: { w: 372, h: 560, at: 'corner', keys: true },
   sound: { w: 372, h: 600, at: 'corner', keys: true },
   share: { w: 372, h: 520, at: 'corner', keys: true },
+  settings: { w: 820, h: 590, at: 'middle', keys: true },
+  menu: { w: 290, h: 420, at: 'start', keys: true },
 };
 
 const hit = (r, x, y) => x >= r.x && y >= r.y && x < r.x + r.width && y < r.y + r.height;
@@ -205,6 +207,7 @@ function createGlass({ BrowserWindow, screen, appDir, preload, getSettings, task
   function placeFor(view, d, from) {
     const v = PANELS[view], a = taskbarHidden() ? d.bounds : d.workArea || d.bounds, w = Math.min(v.w, a.width), h = Math.min(v.h, a.height);
     if (v.at === 'middle') return { x: Math.round(a.x + (a.width - w) / 2), y: Math.round(a.y + (a.height - h) * 0.32), width: w, height: h };
+    if (v.at === 'start') return { x: a.x, y: d.bounds.y + BAR_H - 6, width: w, height: h };
     const y = from === 'dock' ? a.y + a.height - h - getSettings().size - 36 : d.bounds.y + BAR_H;
     return { x: a.x + a.width - w - 6, y: Math.max(a.y, y), width: w, height: h };
   }

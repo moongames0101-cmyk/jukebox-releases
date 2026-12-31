@@ -1,14 +1,14 @@
 /* The panels: Search, the control centre, Sound and Share. One page, so opening the next is quick. */
 (async function () {
   const { api, $, el, state, icon, tile, report, place, range, gently } = G;
-  const views = ['search', 'control', 'sound', 'share'];
+  const views = ['search', 'control', 'sound', 'share', 'settings', 'menu'];
   let view = null, turn = 0;
   const text = (b, s) => { const d = el('div'); d.append(el('b', '', b)); if (s != null) d.append(el('small', '', s)); return d; };
   const slider = (name, max = 100) => { const i = el('input'); i.type = 'range'; i.min = 0; i.max = max; i.value = 0; i.setAttribute('aria-label', name); i.addEventListener('input', () => range(i)); range(i); return i; };
   const put = (i, v) => { if (document.activeElement !== i || !i.matches(':active')) { i.value = v; range(i); } };
 
   // ---------- Search ----------
-  const q = $('#q'), out = $('#results'), ghost = $('#ghost');
+  let q = $('#q'), out = $('#results'); const ghost = $('#ghost');
   const KINDS = [['all', 'All'], ['apps', 'Apps'], ['settings', 'Settings'], ['files', 'Files'], ['actions', 'Actions'], ['web', 'Web']];
   let kind = 'all', results = [], at = 0, asked = 0;
   const pics = new Map(); // name+note → tile, so typing on doesn't blink
@@ -26,6 +26,7 @@
   // "— Open" after what you typed, as a reminder of what Enter does
   const measure = document.createElement('canvas').getContext('2d');
   function hint(r) {
+    if (view === 'settings') return;
     ghost.textContent = r && q.value ? ({ web: '\u2014 Search', actions: '\u2014 Do it' }[r.kind] || '\u2014 Open') : '';
     const s = getComputedStyle(q); measure.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
     ghost.style.left = `${q.offsetLeft + Math.min(q.offsetWidth - 110, measure.measureText(q.value).width + 6)}px`;
@@ -50,14 +51,19 @@
     select(0); settle();
   }
   q.addEventListener('input', () => { hint(null); find(); });
-  $('#search').addEventListener('keydown', e => {
+  const searchKeys = e => {
     if (e.key === 'ArrowDown') { e.preventDefault(); select(at + 1); } else if (e.key === 'ArrowUp') { e.preventDefault(); select(at - 1); }
     else if (e.key === 'Enter' && results[at]) { e.preventDefault(); api.result(results[at].n, e.ctrlKey); }
     else if (e.key === 'Tab') { e.preventDefault(); const n = KINDS.findIndex(k => k[0] === kind); kind = KINDS[(n + (e.shiftKey ? KINDS.length - 1 : 1)) % KINDS.length][0]; chips(); find(); }
-  });
+  };
+  $('#search').addEventListener('keydown', searchKeys);
+  // In the settings menu, typing looks everywhere, so apps are still a few letters away
+  const mac = G.settingsMenu({ text, slider, put, part, search: () => { if (view === 'settings') { if (!q.value.trim()) { asked++; results = []; out.replaceChildren(); } else find(); } }, settle: () => settle() });
+  $('#sq').addEventListener('keydown', e => { if (e.key !== 'Tab' && q.value.trim()) searchKeys(e); });
 
   // ---------- Control centre ----------
-  const control = $('#control'), part = n => api.part(n).then(r => (r && r.ok ? r.value : null)).catch(() => null);
+  const control = $('#control');
+  function part(n) { return api.part(n).then(r => (r && r.ok ? r.value : null)).catch(() => null); }
   const sheet = cls => { const s = el('div', `sheet ${cls}`); s.append(el('div', 'pane')); control.append(s); return s; };
   function pill(name, ic, go, more) {
     const s = sheet('pill'), b = el('button', 'go'), r = el('span', 'round'), t = text(name, ''); r.append(icon(ic)); b.append(r, t); s.append(b);
@@ -152,7 +158,11 @@
     turn++; view = m && m.view;
     document.body.classList.toggle('from-dock', !!(m && m.from === 'dock' && view !== 'search'));
     for (const v of views) $(`#${v}`).hidden = v !== view;
-    if (view === 'search') { q.value = ''; kind = 'all'; results = []; out.replaceChildren(); ghost.textContent = ''; chips(); q.focus(); find(); }
+    if (view === 'search') { q = $('#q'); out = $('#results'); q.value = ''; kind = 'all'; results = []; out.replaceChildren(); ghost.textContent = ''; chips(); q.focus(); find(); }
+    const inMenu = view === 'settings';
+    q = $(inMenu ? '#sq' : '#q'); out = $(inMenu ? '#sresults' : '#results');
+    if (inMenu) { kind = 'all'; results = []; mac.open(); }
+    if (view === 'menu') mac.menu();
     if (view === 'control') fillControl();
     if (view === 'sound') fillSound();
     if (view === 'share') fillShare(null);
@@ -164,7 +174,8 @@
   let early = null, ready = false;
   api.onPanel(m => { if (ready) { show(m); if (m.view) G.paintBack(); } else early = m; });
   const r = await G.begin(m => {
-    if (m.results && view === 'search' && m.results.id >= asked) { const keep = at; showResults(m.results); select(keep); }
+    if (m.results && (view === 'search' || (view === 'settings' && q.value.trim())) && m.results.id >= asked) { const keep = at; showResults(m.results); select(keep); }
+    if (m.settings) mac.changed();
     if (m.media && view === 'control') showMedia(m.media);
     if (m.shareInfo && view === 'share') fillShare(m.shareInfo);
     if (m.share) sh.set(m.share.on, m.share.on ? 'Ready for files' : 'From your phone');

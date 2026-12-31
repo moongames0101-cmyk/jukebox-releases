@@ -181,11 +181,11 @@ test('a page that crashes comes back', async () => {
 });
 
 // ---------- What pages may ask for ----------
-function desk(helper = {}) {
+function desk(helper = {}, more = {}) {
   const handlers = {}, calls = [], opened = [], dir = tmp(), me = {}, told = [];
   saveGlass(path.join(dir, 'glass.json'), { on: true });
   const glass = { owns: s => s === me, screenOf: () => ({ x: 0, y: 0, width: 1920, height: 1080 }), docks: () => [], tell: d => told.push(d), lookSoon() {}, closePanel() {}, openPanel: async () => true, viewOf: () => null, running: () => true, start: async () => {}, stop() {}, refresh: async () => {}, showCard: async c => told.push({ card: c }), hideCard() {}, heard: {}, count: () => 1, rest() {} };
-  const g = createGlassDesktop({
+  const g = createGlassDesktop({ ...more,
     ipcMain: { handle: (c, f) => { handlers[c] = f; }, on() {} }, app: { getPath: () => dir }, nativeImage: {}, screen: {}, BrowserWindow: class {}, appDir: '/x', dataDir: dir, appData: dir, isWin: true, log() {}, send() {}, glass,
     shell: { openExternal: async u => opened.push(u), openPath: async p => { opened.push(p); return ''; }, showItemInFolder: p => opened.push(`folder ${p}`) },
     getHelper: () => ({ call: async (c, a) => { calls.push([c, a]); return typeof helper[c] === 'function' ? helper[c](a) : helper[c] ?? null; } }), getTaskbar: () => ({ act: async (...a) => { calls.push(['act', ...a]); return { ok: true }; }, windowsOf: () => [] }), taskbarOn: () => true, openMain() {}, openTab() {}, setMode: async m => calls.push(['mode', m]), setTimer: (f, ms) => setTimeout(f, Math.min(ms, 5)),
@@ -229,4 +229,23 @@ test('the glass pages do nothing by themselves: no blur, no blending, nothing mo
   for (const f of ['glass.css', 'dock.css', 'bar.css', 'panel.css', 'card.css']) assert.doesNotMatch(src(f).replace(/\/\*[\s\S]*?\*\//g, ''), /backdrop-filter|mix-blend-mode|infinite|blur\(/, f);
   for (const p of ['dock', 'bar', 'panel', 'card']) { const h = src(`${p}.html`); assert.match(h, /default-src 'none'; script-src 'self'/); assert.doesNotMatch(h, /https?:|onclick/); for (const m of h.matchAll(/(?:src|href)="([^"]+)"/g)) assert.ok(fs.existsSync(path.join(__dirname, '..', 'src', 'glass', m[1])), m[1]); }
   const pkg = require('../package.json'); assert.ok(pkg.build.files.includes('preload-glass.js'));
+});
+
+test('the Windows key: Windows\' own until you choose, and only for things Gel has', async () => {
+  assert.equal(sanitizeGlass({}).winKey, 'start'); assert.equal(sanitizeGlass({ winKey: 'format' }).winKey, 'start'); assert.equal(sanitizeGlass({ winKey: 'settings' }).winKey, 'settings');
+  assert.equal(fs.readFileSync(path.join(__dirname, '..', 'desktop', 'win', 'key.cs'), 'utf8').includes('0x47454C'), true, 'the mark Gel puts on its own key presses');
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'desktop', 'helper.ps1'), 'utf8'), /new UIntPtr\(0x47454C\)/);
+});
+
+test('the settings menu opens only Windows pages Gel knows, and power needs a word it knows', async () => {
+  const changed = [], d = desk({ 'glass-power': true }, { change: async p => changed.push(p) }); await d.g.apply();
+  assert.equal((await d.ask('glass:act', { name: 'page', value: 'network-wifi' })).ok, true); assert.equal(d.opened.pop(), 'ms-settings:network-wifi');
+  for (const bad of ['../x', 'http://x', null, {}]) assert.deepEqual(await d.ask('glass:act', { name: 'page', value: bad }), { ok: false });
+  assert.deepEqual(await d.ask('glass:act', { name: 'power', value: 'format' }), { ok: false }); assert.equal(d.calls.some(c => c[0] === 'glass-power'), false);
+  await d.ask('glass:act', { name: 'power', value: 'lock' }); assert.deepEqual(d.calls.filter(c => c[0] === 'glass-power'), [['glass-power', { action: 'lock' }]]);
+  await d.ask('glass:act', { name: 'change', value: { size: 60, on: false, screens: 'main' } }); assert.deepEqual(changed, [{ size: 60 }]);
+  assert.deepEqual(await d.ask('glass:act', { name: 'change', value: { on: false } }), { ok: false });
+  // every page the menu links to is one of them
+  const { SETTINGS } = require('../desktop/search'), pages = new Set(SETTINGS.map(s => s.page));
+  for (const m of src('settings.js').matchAll(/windows\('[^']+', '([^']+)'/g)) assert.ok(pages.has(m[1]), m[1]);
 });

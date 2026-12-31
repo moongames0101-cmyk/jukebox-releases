@@ -7,8 +7,9 @@ const S = require('./settings');
 const { createGlass } = require('./glass');
 const { loadGlass, saveGlass } = require('./glass-settings');
 const { createShare } = require('./share');
+const os = require('os');
 const { readPods } = require('./pods');
-const { gather } = require('./search');
+const { gather, SETTINGS } = require('./search');
 const { parseWindows } = require('./taskbar');
 
 const DOCK_ID = /^[pw]\d{1,20}$/;
@@ -212,15 +213,19 @@ function createGlassDesktop(o) {
       case 'media': { const m = await helper('media', { known: '' }); if (!m || m.state === 'none') return { state: 'none' }; return { state: m.state, title: m.title, artist: m.artist, cover: m.cover ? `data:${m.cover.mime};base64,${m.cover.data}` : '' }; }
       case 'dark': return { on: await darkNow() };
       case 'quiet': return { on: settings.quiet };
+      case 'pc': { let user = ''; try { user = os.userInfo().username; } catch (_) { /* no name */ } const c = os.cpus()[0]; return { name: os.hostname(), user, windows: os.version(), build: os.release(), chip: c ? c.model.replace(/\((R|TM)\)/gi, '').replace(/\s+/g, ' ').trim() : '', memory: Math.round(os.totalmem() / 1024 ** 3) }; }
       case 'share': return Object.assign({ received: received.slice(-3).reverse().map(f => ({ key: f.key, name: f.name })) }, share.state());
       default: return null;
     }
   }
+  // Changes the settings menu may make to the glass desktop itself (checked again when saved)
+  const MAY_SET = ['look', 'size', 'hide', 'bounce', 'clock', 'winKey', 'pods'];
+  const PAGES = new Set(SETTINGS.map(s => s.page));
   // Things a button (or Search) can do
   async function act(name, value, sender) {
     const from = sender || null;
     switch (name) {
-      case 'search': case 'control': case 'sound': case 'share': {
+      case 'search': case 'control': case 'sound': case 'share': case 'settings': case 'menu': {
         if (!glass) return { ok: false };
         const opened = await glass.openPanel(name, { sender: from });
         if (opened && name === 'share') { const s = await share.start(); glass.tell({ shareInfo: s }); }
@@ -228,6 +233,17 @@ function createGlassDesktop(o) {
       }
       case 'close': glass.closePanel(); return { ok: true };
       case 'share-stop': share.stop(); return { ok: true };
+      case 'page': if (!PAGES.has(value)) return { ok: false }; glass.closePanel(); await shell.openExternal(`ms-settings:${value}`); return { ok: true };
+      case 'store': glass.closePanel(); await shell.openExternal('ms-windows-store:'); return { ok: true };
+      case 'tasks': glass.closePanel(); await helper('glass-tasks'); return { ok: true };
+      case 'power': if (!['lock', 'sleep', 'restart', 'shutdown', 'signout'].includes(value)) return { ok: false }; glass.closePanel(); await wait(200); await helper('glass-power', { action: value }); return { ok: true };
+      case 'change': {
+        const patch = {};
+        for (const k of MAY_SET) if (value && typeof value === 'object' && k in value) patch[k] = value[k];
+        if (!Object.keys(patch).length) return { ok: false };
+        await o.change(patch);
+        return { ok: true, settings };
+      }
       case 'gel': glass.closePanel(); o.openMain(); return { ok: true };
       case 'edit': glass.closePanel(); o.openTab('dt-glass'); return { ok: true };
       case 'bluetooth': return Object.assign({ ok: true }, await helper('glass-bluetooth', { on: !!value }, { timeout: 15000 }));
@@ -334,8 +350,16 @@ function createGlassDesktop(o) {
     o.send({ type: 'glass', settings });
     return settings;
   }
+  // The Windows key by itself: Gel's main process has to be listening for Win+F24 first (main.js)
+  let keyOn = false;
+  async function winKey(on) {
+    if (!isWin || on === keyOn) return keyOn;
+    keyOn = on;
+    try { const ok = await getHelper().keep('win-key', { on }); log(`the Windows key opens ${ok ? "Gel's menu" : 'Start'}`); } catch (err) { log(`the Windows key: ${err.message}`); }
+    return keyOn;
+  }
   return {
-    settings: () => settings, set, apply, wantsTaskbar, shellIcon, act: (n, v) => act(n, v, null),
+    winKey, settings: () => settings, set, apply, wantsTaskbar, shellIcon, act: (n, v) => act(n, v, null),
     setSafe: v => { safe = v; }, rest: v => { if (glass) glass.rest(v); },
     themeChanged: () => { if (glass) glass.tell({ theme: o.theme ? o.theme() : null, backdrop: true }); },
     stop: () => { share.stop(); if (glass) glass.stop(); }, quiet: () => settings.on && settings.quiet,

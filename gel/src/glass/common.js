@@ -31,6 +31,11 @@
     file: '<path d="M7 3.500h6.500L18.500 8.500V19a1.500 1.500 0 01-1.500 1.500H7A1.500 1.500 0 015.500 19V5A1.500 1.500 0 017 3.500z"/><path d="M13.500 3.500v5h5"/>',
     settings: '<circle cx="12" cy="12" r="3"/><path d="M12 3.500v2.200M12 18.300v2.200M3.500 12h2.200M18.300 12h2.200M6 6l1.600 1.600M16.400 16.400L18 18M6 18l1.600-1.600M16.400 7.600L18 6"/>',
     actions: '<path class="f" d="M13.500 3L5.500 13.500H11L10 21l8.500-11H13z"/>', web: '<circle cx="12" cy="12" r="8.200"/><path d="M3.800 12h16.400M12 3.800c5 5 5 11.400 0 16.400-5-5-5-11.400 0-16.400z"/>',
+    wifi: '<path d="M3.500 9.500a12.500 12.500 0 0117 0M6.500 13a8 8 0 0111 0M9.500 16.300a3.800 3.800 0 015 0"/><circle class="f" cx="12" cy="19" r="1.300"/>',
+    bell: '<path class="f" d="M6 16v-5a6 6 0 0112 0v5l1.500 2h-15z"/><path d="M10.200 20.800a2 2 0 003.600 0"/>',
+    dock: '<rect x="3" y="4.500" width="18" height="15" rx="3"/><path class="f" d="M7 14.500h10v2.500H7z"/>', picture: '<rect x="3.500" y="4.500" width="17" height="15" rx="2.500"/><circle class="f" cx="9" cy="9.500" r="1.600"/><path d="M4 17l5-4.500 3.500 3 3-2.500 4.500 4"/>',
+    battery: '<rect x="2.500" y="8" width="16" height="8.500" rx="2.500"/><path d="M21 11v2.500"/><rect class="f" x="4.500" y="10" width="9" height="4.500" rx="1"/>', lock: '<rect class="f" x="5.500" y="10.500" width="13" height="9.500" rx="2.500"/><path d="M8.500 10.500V8a3.500 3.500 0 017 0v2.500"/>',
+    keyboard: '<rect x="2.500" y="6.500" width="19" height="11.500" rx="2.500"/><path d="M6.500 10.300h.01M10 10.300h.01M13.500 10.300h.01M17 10.300h.01M8 14.300h8"/>', update: '<path d="M19 12a7 7 0 11-2.200-5.100"/><path d="M19.500 3.500v4h-4"/>', person: '<circle class="f" cx="12" cy="8.500" r="3.800"/><path class="f" d="M4.500 20a7.500 7.500 0 0115 0z"/>',
     apps: '<circle class="f" cx="7" cy="7" r="2.600"/><circle class="f" cx="17" cy="7" r="2.600"/><circle class="f" cx="7" cy="17" r="2.600"/><circle class="f" cx="17" cy="17" r="2.600"/>',
     prev: '<path class="f" d="M12.500 6v12L4 12zM21 6v12l-8.500-6z"/>', next: '<path class="f" d="M11.500 6v12L20 12zM3 6v12l8.500-6z"/>', play: '<path class="f" d="M7.500 5v14L19 12z"/>', pause: '<path class="f" d="M7 5h3.600v14H7zM13.400 5H17v14h-3.600z"/>',
   };
