@@ -32,6 +32,7 @@ const said = async (start, ms) => { const end = Date.now() + ms; while (Date.now
   const ask = async (cmd, args = {}, ok = () => true) => {
     try { const t = Date.now(), v = await h.call(cmd, args, { timeout: 60000 }); note(`${cmd} (${Date.now() - t}ms)`, typeof v === 'string' && v.length > 200 ? `${v.length} characters` : v); if (!ok(v)) problems.push(`${cmd} answered ${JSON.stringify(v).slice(0, 200)}`); return v; } catch (err) { problems.push(`${cmd}: ${err.message.slice(0, 700)}`); return null; }
   };
+  const ps = c => { try { return execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-STA', '-Command', c], { timeout: 30000, windowsHide: true }).toString().trim(); } catch (err) { return `failed: ${err.message.slice(0, 200)}`; } };
   const before = await ask('taskbar-state');
   const free = area(); note('free part of the screen before', free);
   const win = process.env.WINDIR;
@@ -63,7 +64,6 @@ const said = async (start, ms) => { const end = Date.now() + ms; while (Date.now
   await ask('glass-pods', { stop: true });
   await ask('windows', {}, v => typeof v === 'string');
   // The bar's menus: paste, select all and copy land in the window they're for (and nothing is sent when it's gone)
-  const ps = c => { try { return execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-STA', '-Command', c], { timeout: 30000, windowsHide: true }).toString().trim(); } catch (err) { return `failed: ${err.message.slice(0, 200)}`; } };
   const pad = spawn('notepad.exe', [], { stdio: 'ignore' }); await sleep(3000);
   const padWin = String(await h.call('windows', {})).split('\n').map(l => l.split('\t')).find(p => /notepad/i.test(p[1]) || /notepad/i.test(p[2]));
   if (!padWin) problems.push('Notepad has no window'); else {
