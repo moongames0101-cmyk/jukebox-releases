@@ -133,7 +133,9 @@ function Get-GlassStartup {
   $approved = 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved'
   $isOn = { param($hive, $kind, $name)
     $k = Get-Item -LiteralPath "${hive}:\$approved\$kind" -ErrorAction SilentlyContinue
-    $v = if ($k) { $k.GetValue($name) } else { $null }
+    # (assigned straight, or PowerShell takes the bytes apart)
+    $v = $null
+    if ($k) { $v = $k.GetValue($name) }
     return -not ($v -is [byte[]] -and $v.Length -gt 0 -and ($v[0] -band 1))
   }
   foreach ($r in @(@('HKCU', 'Run', 'Software\Microsoft\Windows\CurrentVersion\Run'), @('HKLM', 'Run', 'Software\Microsoft\Windows\CurrentVersion\Run'), @('HKLM', 'Run32', 'Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run'))) {

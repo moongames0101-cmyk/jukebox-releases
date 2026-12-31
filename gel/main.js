@@ -545,7 +545,7 @@ const winShortcuts = { alone: 0, i: 0 };
 function syncWinKey(s) {
   const on = !!(s && s.on), want = { alone: on && s.winKey !== 'start', i: on && !!s.mac };
   if (want.alone === !!winShortcuts.alone && want.i === !!winShortcuts.i) return;
-  const heard = { alone: () => { const k = desktop.glassSettings().winKey; if (k !== 'start') desktop.glassAct(k).catch(() => {}); }, i: () => { desktop.glassAct('settings').catch(() => {}); } };
+  const heard = { alone: () => { const k = desktop.glassSettings().winKey; if (k !== 'start') desktop.glassAct(k).catch(() => {}); }, i: () => { if (GLASS_CHECK) quitNote('glass heard Win+I'); desktop.glassAct('settings').catch(() => {}); } };
   for (const k of ['alone', 'i']) {
     if (want[k] === !!winShortcuts[k]) continue;
     if (want[k]) winShortcuts[k] = WIN_SHORTCUTS.find(n => { try { return n !== winShortcuts.alone && n !== winShortcuts.i && globalShortcut.register(`Super+F${n}`, heard[k]); } catch (_) { return false; } }) || 0;
@@ -589,12 +589,18 @@ async function glassCheck() {
   const open = async () => { const w = page('panel'); return w && w.isVisible() ? `${await ask(w, "(document.querySelector('.view:not([hidden])') || { id: 'closed' }).id")} ${w.isFocused() ? 'with' : 'without'} the keyboard` : 'closed'; };
   const until = async (want, ms) => { for (let i = 0; i < ms / 200; i++) { if ((await open()).startsWith(want)) break; await wait(200); } await wait(800); return open(); };
   await wait(1500);
-  quitNote('glass key ready 1'); quitNote(`glass key first ${await until('settings', 15000)}`);
-  await wait(3000);
-  quitNote('glass key ready 2'); quitNote(`glass key second ${await until('closed', 15000)}`);
-  quitNote('glass key ready 3'); await wait(9000); quitNote(`glass key third ${await open()}`);
-  // (Win+R's own window may be in front now; Win+I opens Gel's settings all the same)
-  quitNote('glass key ready 4'); quitNote(`glass key fourth ${await until('settings', 15000)}`);
+  const panel = page('panel'), seen = [], began = Date.now();
+  if (panel) for (const ev of ['show', 'hide', 'focus', 'blur']) panel.on(ev, () => seen.push(`${ev} ${Date.now() - began}`));
+  // Win+R opens Windows' Run box, which is still in front for the last one
+  const steps = [['first', 'settings'], ['second', 'closed'], ['third', 'settings'], ['fourth', 'closed'], ['fifth', ''], ['sixth', 'settings']];
+  for (let i = 0; i < steps.length; i++) {
+    const [name, want] = steps[i];
+    seen.length = 0;
+    quitNote(`glass key ready ${i + 1}`);
+    if (want) await until(want, 15000); else await wait(9000);
+    quitNote(`glass key ${name} ${await open()} (${seen.join(', ')})`);
+    await wait(3000);
+  }
   quitNote('glass done');
   app.quit();
 }

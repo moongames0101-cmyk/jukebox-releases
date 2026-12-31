@@ -104,8 +104,10 @@ const said = async (start, ms) => { const end = Date.now() + ms; while (Date.now
     const front = () => { try { return execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', "Add-Type -Name F -Namespace G -MemberDefinition '[DllImport(\"user32.dll\")] public static extern System.IntPtr GetForegroundWindow(); [DllImport(\"user32.dll\")] public static extern uint GetWindowThreadProcessId(System.IntPtr h, out uint p);'; $p = 0; $null = [G.F]::GetWindowThreadProcessId([G.F]::GetForegroundWindow(), [ref]$p); (Get-Process -Id $p).ProcessName"], { timeout: 30000, windowsHide: true }).toString().trim(); } catch (err) { return err.message.slice(0, 80); } };
     const press = keys => execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `Add-Type -Name K -Namespace G -MemberDefinition '[DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, System.UIntPtr extra);'; ${keys.map(([k, up]) => `[G.K]::keybd_event(${k}, 0, ${(k === 0x5B ? 1 : 0) | (up ? 2 : 0)}, [UIntPtr]::Zero); Start-Sleep -Milliseconds 40`).join('; ')}`], { timeout: 30000, windowsHide: true });
     const WIN = [[0x5B, false], [0x5B, true]];
-    for (const [n, keys, want] of [['first', WIN, /^glass key first settings with the/], ['second', WIN, /^glass key second closed/], ['third', [[0x5B, false], [0x52, false], [0x52, true], [0x5B, true]], /^glass key third closed/], ['fourth', [[0x5B, false], [0x49, false], [0x49, true], [0x5B, true]], /^glass key fourth settings with the/]]) {
-      const at = { first: 1, second: 2, third: 3, fourth: 4 }[n];
+    const WITH = k => [[0x5B, false], [k, false], [k, true], [0x5B, true]], OPENED = /^glass key \w+ settings with the/, CLOSED = /^glass key \w+ closed/;
+    const steps = [['first', WIN, OPENED], ['second', WIN, CLOSED], ['third', WITH(0x49), OPENED], ['fourth', WITH(0x49), CLOSED], ['fifth', WITH(0x52), CLOSED], ['sixth', WITH(0x49), OPENED]];
+    for (const [n, keys, want] of steps) {
+      const at = steps.findIndex(x => x[0] === n) + 1;
       if (!await said(`glass key ready ${at}`, 40000)) { problems.push('the check never got to the Windows key'); break; }
       press(keys);
       const l = await said(`glass key ${n} `, 25000); note(`Windows key, ${n}`, `${l}; in front: ${front()}`); shot(`3-key-${n}`);
