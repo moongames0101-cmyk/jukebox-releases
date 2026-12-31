@@ -44,6 +44,19 @@ const said = async (start, ms) => { const end = Date.now() + ms; while (Date.now
   await ask('glass-bluetooth', {}, v => v && typeof v.there === 'boolean');
   // Windows Search is off on the build machine; on, so there's an index to ask
   try { execFileSync('powershell.exe', ['-NoProfile', '-Command', 'Set-Service WSearch -StartupType Manual; Start-Service WSearch; Start-Sleep 6; (Get-Service WSearch).Status'], { timeout: 60000 }); } catch (err) { note('Windows Search', err.message.slice(0, 200)); }
+  // What the settings menu shows and changes (put back as it was)
+  await ask('glass-network', {}, v => Array.isArray(v));
+  await ask('glass-drives', {}, v => Array.isArray(v) && v.length > 0 && v.every(x => /^[A-Z]:$/.test(x.letter) && x.size > 0 && x.free >= 0));
+  const mouse = await ask('glass-mouse', {}, v => v && v.speed >= 1 && v.speed <= 20 && typeof v.swap === 'boolean');
+  if (mouse) { await ask('glass-mouse', { speed: 15, lines: 5 }, v => v && v.speed === 15 && v.lines === 5); await ask('glass-mouse', { speed: mouse.speed, lines: mouse.lines }, v => v && v.speed === mouse.speed && v.lines === mouse.lines); }
+  const idle = await ask('glass-idle', {}, v => v && Number.isInteger(v.screen) && v.screen >= 0);
+  if (idle) { await ask('glass-idle', { what: 'screen', minutes: 45 }, v => v && v.screen === 45); await ask('glass-idle', { what: 'screen', minutes: idle.screen }, v => v && v.screen === idle.screen); }
+  const RUN = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', mine0 = v => (Array.isArray(v) ? v : []).find(x => x.id === 'Run|Gel check');
+  ps(`New-ItemProperty -Path '${RUN}' -Name 'Gel check' -Value 'notepad.exe' -Force | Out-Null`);
+  await ask('glass-startup', {}, v => { const m = mine0(v); return m && m.on && !m.fixed; });
+  await ask('glass-startup', { id: 'Run|Gel check', on: false }, v => v === true); await ask('glass-startup', {}, v => { const m = mine0(v); return m && !m.on; });
+  await ask('glass-startup', { id: 'Run|Gel check', on: true }, v => v === true); await ask('glass-startup', {}, v => { const m = mine0(v); return m && m.on; });
+  ps(`Remove-ItemProperty -Path '${RUN}' -Name 'Gel check'; Remove-ItemProperty -Path '${RUN.replace('Run', 'Explorer\\StartupApproved\\Run')}' -Name 'Gel check' -ErrorAction SilentlyContinue`);
   await ask('glass-files', { text: "win's 'x", most: 5 }, v => Array.isArray(v));
   await ask('glass-pods', { start: true });
   await ask('glass-pods', {});
@@ -91,8 +104,8 @@ const said = async (start, ms) => { const end = Date.now() + ms; while (Date.now
     const front = () => { try { return execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', "Add-Type -Name F -Namespace G -MemberDefinition '[DllImport(\"user32.dll\")] public static extern System.IntPtr GetForegroundWindow(); [DllImport(\"user32.dll\")] public static extern uint GetWindowThreadProcessId(System.IntPtr h, out uint p);'; $p = 0; $null = [G.F]::GetWindowThreadProcessId([G.F]::GetForegroundWindow(), [ref]$p); (Get-Process -Id $p).ProcessName"], { timeout: 30000, windowsHide: true }).toString().trim(); } catch (err) { return err.message.slice(0, 80); } };
     const press = keys => execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `Add-Type -Name K -Namespace G -MemberDefinition '[DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, System.UIntPtr extra);'; ${keys.map(([k, up]) => `[G.K]::keybd_event(${k}, 0, ${(k === 0x5B ? 1 : 0) | (up ? 2 : 0)}, [UIntPtr]::Zero); Start-Sleep -Milliseconds 40`).join('; ')}`], { timeout: 30000, windowsHide: true });
     const WIN = [[0x5B, false], [0x5B, true]];
-    for (const [n, keys, want] of [['first', WIN, /^glass key first settings with the/], ['second', WIN, /^glass key second closed/], ['third', [[0x5B, false], [0x52, false], [0x52, true], [0x5B, true]], /^glass key third closed/]]) {
-      const at = { first: 1, second: 2, third: 3 }[n];
+    for (const [n, keys, want] of [['first', WIN, /^glass key first settings with the/], ['second', WIN, /^glass key second closed/], ['third', [[0x5B, false], [0x52, false], [0x52, true], [0x5B, true]], /^glass key third closed/], ['fourth', [[0x5B, false], [0x49, false], [0x49, true], [0x5B, true]], /^glass key fourth settings with the/]]) {
+      const at = { first: 1, second: 2, third: 3, fourth: 4 }[n];
       if (!await said(`glass key ready ${at}`, 40000)) { problems.push('the check never got to the Windows key'); break; }
       press(keys);
       const l = await said(`glass key ${n} `, 25000); note(`Windows key, ${n}`, `${l}; in front: ${front()}`); shot(`3-key-${n}`);

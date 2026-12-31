@@ -540,14 +540,18 @@ function syncIslandShortcut(s) {
 // free: Windows keeps some for itself). Heard as a shortcut so Windows lets the menu have the
 // keyboard. Only taken over once this is listening.
 const WIN_SHORTCUTS = [24, 20, 19, 18, 17, 16, 15, 14, 13, 22];
-let winShortcut = 0;
+// The key by itself, and Win+I (which opens Gel's settings while the PC looks like a Mac)
+const winShortcuts = { alone: 0, i: 0 };
 function syncWinKey(s) {
-  const want = !!(s && s.on && s.winKey !== 'start');
-  if (want === !!winShortcut) return;
-  const heard = () => { const k = desktop.glassSettings().winKey; if (k !== 'start') desktop.glassAct(k).catch(() => {}); };
-  if (want) winShortcut = WIN_SHORTCUTS.find(n => { try { return globalShortcut.register(`Super+F${n}`, heard); } catch (_) { return false; } }) || 0;
-  else { try { globalShortcut.unregister(`Super+F${winShortcut}`); } catch (_) { /* not there */ } winShortcut = 0; }
-  desktop.winKey(winShortcut, want);
+  const on = !!(s && s.on), want = { alone: on && s.winKey !== 'start', i: on && !!s.mac };
+  if (want.alone === !!winShortcuts.alone && want.i === !!winShortcuts.i) return;
+  const heard = { alone: () => { const k = desktop.glassSettings().winKey; if (k !== 'start') desktop.glassAct(k).catch(() => {}); }, i: () => { desktop.glassAct('settings').catch(() => {}); } };
+  for (const k of ['alone', 'i']) {
+    if (want[k] === !!winShortcuts[k]) continue;
+    if (want[k]) winShortcuts[k] = WIN_SHORTCUTS.find(n => { try { return n !== winShortcuts.alone && n !== winShortcuts.i && globalShortcut.register(`Super+F${n}`, heard[k]); } catch (_) { return false; } }) || 0;
+    else { try { globalShortcut.unregister(`Super+F${winShortcuts[k]}`); } catch (_) { /* not there */ } winShortcuts[k] = 0; }
+  }
+  desktop.winKey(Object.assign({}, winShortcuts), want);
 }
 
 // Ctrl+Alt+Space opens Search, while the glass desktop is on (and the shortcut is wanted)
@@ -589,6 +593,8 @@ async function glassCheck() {
   await wait(3000);
   quitNote('glass key ready 2'); quitNote(`glass key second ${await until('closed', 15000)}`);
   quitNote('glass key ready 3'); await wait(9000); quitNote(`glass key third ${await open()}`);
+  // (Win+R's own window may be in front now; Win+I opens Gel's settings all the same)
+  quitNote('glass key ready 4'); quitNote(`glass key fourth ${await until('settings', 15000)}`);
   quitNote('glass done');
   app.quit();
 }

@@ -10,7 +10,11 @@ G.settingsMenu = function ({ text, slider, put, part, search, settle }) {
   const group = (...kids) => { const g = el('div', 'group'); g.append(...kids); return g; };
   const row = (name, note, ...end) => { const r = el('div', 'srow'); r.append(text(name, note || null), ...end); return r; };
   function link(name, note, go) { const b = el('button', 'srow'); b.append(text(name, note || null), icon('chevron')); b.addEventListener('click', go); return b; }
-  const windows = (name, to, note) => link(name, note, () => api.act('page', to));
+  const windows = (name, to, note) => link(name, note || 'Opens in Windows', () => api.act('page', to));
+  // A few choices of minutes, with whatever is set now among them
+  const minutes = (name, now, pick) => { const l = [5, 15, 30, 60, 0]; if (now >= 0 && !l.includes(now)) { l.push(now); l.sort((a, b) => (a || 1e9) - (b || 1e9)); } return choose(name, l.map(m => [m, m ? (m % 60 ? `${m} min` : `${m / 60} hr`) : 'Never']), now, pick); };
+  const size = b => (b >= 1e12 ? `${(b / 1024 ** 4).toFixed(1)} TB` : `${Math.round(b / 1024 ** 3)} GB`);
+  const wait = words => group(row(words));
   function toggle(name, note, on, change) {
     const b = el('button', 'tog'); b.setAttribute('role', 'switch'); b.setAttribute('aria-label', name); b.append(el('i'));
     b.set = v => b.setAttribute('aria-checked', String(!!v)); b.set(on);
@@ -34,7 +38,19 @@ G.settingsMenu = function ({ text, slider, put, part, search, settle }) {
 
   // ---------- Pages ----------
   const PAGES = [
-    ['wifi', 'Wi-Fi', 'wifi', '#1f7bff', () => [group(windows('Networks around you', 'network-wifi'), windows('Connection and status', 'network-status', 'Ethernet, VPN and your address'))]],
+    ['wifi', 'Network', 'wifi', '#1f7bff', live => {
+      const box = el('div'); box.append(wait('Looking\u2026'));
+      live('network', l => {
+        const list = Array.isArray(l) ? l : [];
+        if (!list.length) { box.replaceChildren(wait('Not connected')); return; }
+        box.replaceChildren(...list.map(n => {
+          const dot = el('span', `dot ${n.online ? 'on' : ''}`), g = group(row(n.name || (n.wifi ? 'Wi-Fi' : 'Ethernet'), `${n.wifi ? 'Wi-Fi' : 'Ethernet'} \u00b7 ${n.online ? 'Connected' : 'No internet'}`, dot));
+          for (const [k, v] of [['Address', n.ip], ['Speed', n.speed]]) if (v) g.append(row(k, null, el('span', 'fact', v)));
+          return g;
+        }));
+      });
+      return [box, group(windows('Choose a Wi-Fi network', 'network-wifi'), windows('VPN and more', 'network-status'))];
+    }],
     ['bluetooth', 'Bluetooth', 'bluetooth', '#1f7bff', live => {
       const t = toggle('Bluetooth', 'Looking\u2026', false, async v => { const r = await api.act('bluetooth', v); if (ok(r)) say(r); return ok(r) && r.there; });
       const say = v => { t.tog.set(v && v.there && v.on); t.tog.disabled = !(v && v.there); t.note(v && v.there ? (v.on ? 'On' : 'Off') : 'Not on this PC'); };
@@ -60,7 +76,7 @@ G.settingsMenu = function ({ text, slider, put, part, search, settle }) {
       live('dark', v => paint(v && v.on));
       const looks = el('div', 'swatches'); looks.setAttribute('role', 'radiogroup'); looks.setAttribute('aria-label', 'Glass');
       for (const base of Gel.glassLooks.LOOKS) { const l = Gel.glassLooks.resolve(base.id, state.theme), b = el('button'); b.title = l.name; b.setAttribute('aria-label', l.name); b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(base.id === state.settings.look)); b.style.setProperty('--a', `#${l.tint}`); b.style.setProperty('--b', `#${l.accent}`); b.addEventListener('click', () => { for (const x of looks.children) x.setAttribute('aria-checked', String(x === b)); change({ look: base.id }); }); looks.append(b); }
-      return [group(box), group(row('Glass', 'The dock, the bar and these menus', looks)), group(windows('Wallpaper', 'personalization-background'), windows('Windows colours', 'colors'))];
+      return [group(box), group(row('Glass', 'The dock, the bar and these menus', looks)), group(link('Wallpaper', 'Gel\u2019s wallpapers, still and moving', () => api.act('tab', 'wallpaper')), link('Windows colours', null, () => api.act('tab', 'colours')))];
     }],
     ['dock', 'Desktop and Dock', 'dock', '#2b2f3a', () => {
       const s = state.settings, size = slide('Size', 'apps', 'apps', gently(v => change({ size: v }), 160), 36, 76);
@@ -74,15 +90,39 @@ G.settingsMenu = function ({ text, slider, put, part, search, settle }) {
       live('brightness', v => { const there = !!(v && v.there); b.input.disabled = !there; b.classList.toggle('off', !there); if (there) put(b.input, v.level); else b.firstChild.textContent = "Brightness (this screen doesn't let Windows change it)"; });
       return [g, group(windows('Resolution, scale and night light', 'display'))];
     }],
-    ['keyboard', 'Keyboard', 'keyboard', '#8a8f9c', () => [group(row('The Windows key opens', 'By itself; shortcuts with it still work', choose('The Windows key opens', [['settings', 'This'], ['search', 'Search'], ['launch', 'Apps'], ['start', 'Start']], state.settings.winKey, v => change({ winKey: v })))), group(windows('Languages and keyboards', 'regionlanguage'), windows('Mouse', 'mousetouchpad'))]],
+    ['keyboard', 'Keyboard', 'keyboard', '#8a8f9c', () => [group(row('The Windows key opens', 'By itself; shortcuts with it still work', choose('The Windows key opens', [['settings', 'This'], ['search', 'Search'], ['launch', 'Apps'], ['start', 'Start']], state.settings.winKey, v => change({ winKey: v })))), group(windows('Languages and keyboards', 'regionlanguage'))]],
+    ['mouse', 'Mouse', 'pointer', '#8a8f9c', live => {
+      const speed = slide('Tracking speed', 'slow', 'fast', gently(v => api.act('mouse', { speed: v })), 1, 20), lines = slide('Scrolling speed', 'slow', 'fast', gently(v => api.act('mouse', { lines: v })), 1, 12), side = el('div');
+      live('mouse', m => { if (!m) return; put(speed.input, m.speed); put(lines.input, m.lines); side.replaceChildren(choose('Main button', [[false, 'Left'], [true, 'Right']], !!m.swap, v => api.act('mouse', { swap: v }))); });
+      return [group(speed, lines), group(row('Main button', null, side), toggle('Black pointer', 'Like the one on a Mac', state.settings.pointer, v => change({ pointer: v }).then(ok))), group(windows('Touchpad and more', 'mousetouchpad'))];
+    }],
     null,
     ['general', 'General', 'settings', '#8a8f9c', () => {
       const facts = group(), p = pc || {};
       for (const [k, v] of [['Name', p.name], ['Windows', p.windows && `${p.windows} (${p.build})`], ['Processor', p.chip], ['Memory', p.memory && `${p.memory} GB`]]) if (v) facts.append(row(k, null, el('span', 'fact', v)));
-      return [facts, group(windows('Windows Update', 'windowsupdate'), windows('Storage', 'storagesense'), windows('Date and time', 'dateandtime'), windows('About your PC', 'about'))];
+      return [facts, group(windows('Windows Update', 'windowsupdate'), windows('Date and time', 'dateandtime'), windows('About your PC', 'about'))];
     }],
-    ['apps', 'Apps', 'apps', '#1f7bff', () => [group(windows('Installed apps', 'appsfeatures'), windows('Default apps', 'defaultapps'), windows('Apps that start with Windows', 'startupapps'), windows('Game Mode', 'gaming-gamemode'))]],
-    ['power', 'Power', 'battery', '#30b158', () => [group(windows('Sleep and battery', 'powersleep')), group(link('Lock', null, () => api.act('power', 'lock')), link('Sleep', null, () => api.act('power', 'sleep')))]],
+    ['storage', 'Storage', 'drive', '#8a8f9c', live => {
+      const box = el('div'); box.append(wait('Looking\u2026'));
+      live('drives', l => box.replaceChildren(...(Array.isArray(l) ? l : []).map(d => {
+        const used = d.size ? 1 - d.free / d.size : 0, b = el('div', `srow tall`), bar = el('div', `used ${used > 0.9 ? 'full' : ''}`), i = el('i'); i.style.width = `${Math.round(used * 100)}%`; bar.append(i);
+        b.append(text(`${d.name || 'Drive'} (${d.letter})`, `${size(d.free)} free of ${size(d.size)}`), bar); return group(b);
+      })));
+      return [box, group(windows('What is using the space', 'storagesense'))];
+    }],
+    ['apps', 'Apps', 'apps', '#1f7bff', live => {
+      const box = el('div'); box.append(wait('Looking\u2026'));
+      live('startup', l => {
+        const list = Array.isArray(l) ? l : [];
+        box.replaceChildren(list.length ? group(...list.map(a => { const t = toggle(a.name, a.fixed ? 'For everyone on this PC, so only Windows can change it' : null, a.on, v => api.act('startup', { n: a.n, on: v }).then(ok)); t.tog.disabled = a.fixed; return t; })) : wait('Nothing opens by itself'));
+      });
+      return [el('h3', '', 'Open when you sign in'), box, group(windows('Installed apps', 'appsfeatures'), windows('Default apps', 'defaultapps'), windows('Game Mode', 'gaming-gamemode'))];
+    }],
+    ['power', 'Power', 'battery', '#30b158', live => {
+      const a = el('div'), b = el('div');
+      live('idle', v => { if (!v) return; a.replaceChildren(minutes('Turn the screen off after', v.screen, m => api.act('idle', { what: 'screen', minutes: m }))); b.replaceChildren(minutes('Sleep after', v.sleep, m => api.act('idle', { what: 'sleep', minutes: m }))); });
+      return [group(row('Screen off after', null, a), row('Sleep after', null, b)), group(link('Lock', null, () => api.act('power', 'lock')), link('Sleep', null, () => api.act('power', 'sleep'))), group(windows('Battery and power mode', 'powersleep'))];
+    }],
     ['account', 'Account', 'person', '#6157e8', () => [group(windows('Your account', 'yourinfo'), windows('Lock screen', 'lockscreen'))]],
   ];
   for (const p of PAGES) {
@@ -156,8 +196,9 @@ G.settingsMenu = function ({ text, slider, put, part, search, settle }) {
 
   return {
     menu,
-    open() {
-      sq.value = ''; found.replaceChildren(); go(at); sq.focus();
+    page: go,
+    open(what) {
+      sq.value = ''; found.replaceChildren(); go(what || at); sq.focus();
       part('pc').then(v => { if (!v) return; const first = !pc; pc = v; showMe(); if (first && at === 'general') go(at); });
     },
     // The glass changed colour somewhere: the page's own controls already show it

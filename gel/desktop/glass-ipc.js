@@ -33,6 +33,11 @@ function parseSound(r) {
 
 const MENUS = ['gel', 'app', 'file', 'edit', 'view', 'window'];
 const SHORTCUTS = ['new', 'open', 'save', 'print', 'tab', 'undo', 'redo', 'cut', 'copy', 'paste', 'all', 'find', 'bigger', 'smaller', 'actual', 'reload', 'full', 'zoom', 'left', 'right', 'close', 'minimize'];
+// Windows' Settings app, and which of Gel's own pages shows the same things as one of its pages
+const SYSTEM_SETTINGS = /immersivecontrolpanel/i;
+const OWN_PAGE = { display: 'display', sound: 'sound', notifications: 'quiet', powersleep: 'power', storagesense: 'storage', bluetooth: 'bluetooth', mousetouchpad: 'mouse', 'network-wifi': 'wifi', 'network-status': 'wifi', 'personalization-background': 'look', colors: 'look', taskbar: 'dock', startupapps: 'apps', about: 'general' };
+const OWN_PAGES = new Set(Object.values(OWN_PAGE).concat(['keyboard', 'account']));
+const TABS = { wallpaper: 'dt-wallpaper', colours: 'dt-colours' };
 // Not worth a place among your apps
 const LEFT_OUT = /^uninstall|\b(uninstall(er)?|readme|release notes|documentation)\b|^https?:/i;
 
@@ -207,6 +212,8 @@ function createGlassDesktop(o) {
     const r = results[n];
     if (!r) return { ok: false };
     if (r.kind === 'actions') return act(r.act, null, sender);
+    if (settings.mac && r.kind === 'apps' && SYSTEM_SETTINGS.test(r.id)) return ownSettings('', sender);
+    if (settings.mac && r.kind === 'settings' && OWN_PAGE[r.page]) return ownSettings(OWN_PAGE[r.page], sender);
     if (glass) glass.closePanel();
     if (r.kind === 'apps') return { ok: !!await helper('glass-launch', { id: r.id }) };
     if (r.kind === 'files') { if (folder) { shell.showItemInFolder(r.path); return { ok: true }; } const err = await shell.openPath(r.path); return { ok: !err }; }
@@ -214,8 +221,19 @@ function createGlassDesktop(o) {
     return { ok: true };
   }
 
+  // Gel's own settings, at one of its pages
+  async function ownSettings(page, sender) {
+    if (!glass) return { ok: false };
+    if (glass.viewOf() === 'settings') { if (page) glass.tell({ page }); return { ok: true }; }
+    await glass.openPanel('settings', { sender: sender || null, what: page });
+    return { ok: true };
+  }
+  // Windows' page, or Gel's own while the PC looks like a Mac
+  const pageFor = (page, sender) => { if (settings.mac && OWN_PAGE[page]) return ownSettings(OWN_PAGE[page], sender); glass.closePanel(); return shell.openExternal(`ms-settings:${page}`).then(() => ({ ok: true })); };
+
   // ---------- Control centre ----------
   const darkNow = async () => { const r = await helper('reg-get', { items: [{ path: S.KEY.personalize, name: 'AppsUseLightTheme' }] }); return !!(r && r[0] && Number(r[0].value) === 0 && r[0].kind); };
+  let starts = [];
   async function part(name) {
     switch (name) {
       case 'bluetooth': return helper('glass-bluetooth', {}, { timeout: 15000 });
@@ -225,12 +243,14 @@ function createGlassDesktop(o) {
       case 'dark': return { on: await darkNow() };
       case 'quiet': return { on: settings.quiet };
       case 'pc': { let user = ''; try { user = os.userInfo().username; } catch (_) { /* no name */ } const c = os.cpus()[0]; return { name: os.hostname(), user, windows: os.version(), build: os.release(), chip: c ? c.model.replace(/\((R|TM)\)/gi, '').replace(/\s+/g, ' ').trim() : '', memory: Math.round(os.totalmem() / 1024 ** 3) }; }
+      case 'network': case 'drives': case 'mouse': case 'idle': return helper(`glass-${name}`, {}, { timeout: 15000 });
+      case 'startup': starts = (await helper('glass-startup', {}, { timeout: 15000 })) || []; return starts.map((a, n) => ({ n, name: a.name, on: !!a.on, fixed: !!a.fixed }));
       case 'share': return Object.assign({ received: received.slice(-3).reverse().map(f => ({ key: f.key, name: f.name })) }, share.state());
       default: return null;
     }
   }
   // Changes the settings menu may make to the glass desktop itself (checked again when saved)
-  const MAY_SET = ['look', 'size', 'hide', 'bounce', 'clock', 'winKey', 'pods'];
+  const MAY_SET = ['look', 'size', 'hide', 'bounce', 'clock', 'winKey', 'pods', 'pointer'];
   const PAGES = new Set(SETTINGS.map(s => s.page));
   // Things a button (or Search) can do
   async function act(name, value, sender) {
@@ -238,6 +258,7 @@ function createGlassDesktop(o) {
     switch (name) {
       case 'search': case 'control': case 'sound': case 'share': case 'settings': case 'launch': {
         if (!glass) return { ok: false };
+        if (name === 'settings' && OWN_PAGES.has(value)) return ownSettings(value, from);
         const opened = await glass.openPanel(name, { sender: from });
         if (opened && name === 'share') { const s = await share.start(); glass.tell({ shareInfo: s }); }
         return { ok: true };
@@ -272,6 +293,26 @@ function createGlassDesktop(o) {
         return { ok: true, settings };
       }
       case 'gel': glass.closePanel(); o.openMain(); return { ok: true };
+      case 'tab': if (typeof value !== 'string' || !Object.hasOwn(TABS, value)) return { ok: false }; glass.closePanel(); o.openTab(TABS[value]); return { ok: true };
+      case 'mouse': {
+        const v = value && typeof value === 'object' ? value : {}, args = {};
+        if (Number.isInteger(v.speed)) args.speed = Math.max(1, Math.min(20, v.speed));
+        if (Number.isInteger(v.lines)) args.lines = Math.max(1, Math.min(20, v.lines));
+        if (typeof v.swap === 'boolean') args.swap = v.swap;
+        if (!Object.keys(args).length) return { ok: false };
+        return { ok: true, now: await helper('glass-mouse', args) };
+      }
+      case 'idle': {
+        const v = value && typeof value === 'object' ? value : {};
+        if (!['screen', 'sleep'].includes(v.what) || !Number.isInteger(v.minutes) || v.minutes < 0 || v.minutes > 600) return { ok: false };
+        return { ok: true, now: await helper('glass-idle', { what: v.what, minutes: v.minutes }, { timeout: 15000 }) };
+      }
+      case 'startup': {
+        const a = value && Number.isInteger(value.n) ? starts[value.n] : null;
+        if (!a || a.fixed) return { ok: false };
+        await helper('glass-startup', { id: a.id, on: !!value.on }, { timeout: 15000 });
+        return { ok: true };
+      }
       case 'edit': glass.closePanel(); o.openTab('dt-glass'); return { ok: true };
       case 'bluetooth': return Object.assign({ ok: true }, await helper('glass-bluetooth', { on: !!value }, { timeout: 15000 }));
       case 'brightness': return { ok: true, level: await helper('glass-brightness', { level: Math.max(0, Math.min(100, Math.round(Number(value) || 0))) }, { timeout: 15000 }) };
@@ -285,9 +326,9 @@ function createGlassDesktop(o) {
       case 'tray': return { ok: taskbarOn() ? await getTaskbar().tray() : false };
       case 'bin': glass.closePanel(); await helper('glass-bin-open'); return { ok: true };
       case 'bin-look': { const n = await helper('glass-bin'); return { ok: true, full: n > 0 }; }
-      case 'sound-settings': glass.closePanel(); await shell.openExternal('ms-settings:sound'); return { ok: true };
-      case 'bluetooth-settings': glass.closePanel(); await shell.openExternal('ms-settings:bluetooth'); return { ok: true };
-      case 'quiet-settings': glass.closePanel(); await shell.openExternal('ms-settings:notifications'); return { ok: true };
+      case 'sound-settings': return pageFor('sound', from);
+      case 'bluetooth-settings': return pageFor('bluetooth', from);
+      case 'quiet-settings': return pageFor('notifications', from);
       default: return { ok: false };
     }
   }
@@ -303,6 +344,8 @@ function createGlassDesktop(o) {
     if (typeof r.id !== 'string' || !DOCK_ID.test(r.id) || !APP_ACTIONS.includes(r.action)) return { ok: false };
     const withIndex = r.action === 'focus' || r.action === 'close';
     if (withIndex && !(Number.isInteger(r.index) && r.index >= 0 && r.index <= 50)) return { ok: false };
+    // The Settings icon opens Gel's own (unless Windows' is already open: then it's that one you want)
+    if (settings.mac && (r.action === 'click' || r.action === 'new') && getTaskbar().appOf) { const a = getTaskbar().appOf(r.id); if (a && SYSTEM_SETTINGS.test(a.app) && (r.action === 'new' || !a.windows)) return ownSettings('', s); }
     const b = glass.screenOf(s), near = b && screen.dipToScreenRect ? screen.dipToScreenRect(null, b) : b;
     return getTaskbar().act(r.id, r.action, { index: withIndex ? r.index : null, near }).then(x => { glass.lookSoon(); return x; });
   });
@@ -379,13 +422,15 @@ function createGlassDesktop(o) {
     return settings;
   }
   // The Windows key by itself: Gel's main process has to be listening for Win+F(n) first (main.js)
-  let keyOn = 0;
-  async function winKey(n, wanted = !!n) {
-    if (wanted && !n) log('the Windows key: no shortcut was free, so it opens Start');
-    if (!isWin || n === keyOn) return keyOn;
-    keyOn = n;
-    try { const ok = await getHelper().keep('win-key', { on: !!n, f: n || 24 }); log(`the Windows key opens ${ok ? "Gel's menu" : 'Start'}${n ? ` (F${n})` : ''}`); } catch (err) { log(`the Windows key: ${err.message}`); }
-    return keyOn;
+  let keys = '0,0';
+  async function winKey({ alone = 0, i = 0 } = {}, want = {}) {
+    if ((want.alone && !alone) || (want.i && !i)) log('the Windows key: no shortcut was free, so Windows keeps it');
+    if (!isWin || keys === `${alone},${i}`) return;
+    keys = `${alone},${i}`;
+    try {
+      const ok = await getHelper().keep('win-key', { on: !!(alone || i), f: alone, i });
+      log(`the Windows key opens ${ok && alone ? `Gel's menu (F${alone})` : 'Start'}, Win+I ${ok && i ? `Gel's settings (F${i})` : "Windows' settings"}`);
+    } catch (err) { log(`the Windows key: ${err.message}`); }
   }
   let pointerOn = null;
   async function pointer(on) {

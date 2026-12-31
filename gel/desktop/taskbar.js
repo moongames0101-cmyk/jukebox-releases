@@ -558,6 +558,8 @@ function createTaskbar({
     return { ok: true, did: 'open' };
   }
 
+  // Which app an entry is, and how many windows it has
+  const appOf = id => { const i = items.get(id); return i ? { app: String(i.aumid || (i.pin && i.pin.aumid) || i.exe || ''), windows: i.windows.length } : null; };
   async function act(id, action = 'click', { index = null, near = null } = {}) {
     const item = typeof id === 'string' ? items.get(id) : null;
     if (!item) return { ok: false };

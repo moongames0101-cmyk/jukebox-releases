@@ -1234,7 +1234,7 @@ function Invoke-Gel([string]$cmd, $a) {
       if (-not $keys.ContainsKey($name)) { throw "Unknown shortcut $name" }
       return [GelBar]::Shortcut($hwnd, 0x11, [byte]$keys[$name])
     }
-    'win-key' { Initialize-GlassKey; if ($a.f) { [GelGlass.WinKey]::Middle = [uint16](0x6F + [int]$a.f) }; return [GelGlass.WinKey]::Set([bool]$a.on) }
+    'win-key' { Initialize-GlassKey; [GelGlass.WinKey]::Middle = [uint16]$(if ($a.f) { 0x6F + [int]$a.f } else { 0 }); [GelGlass.WinKey]::Settings = [uint16]$(if ($a.i) { 0x6F + [int]$a.i } else { 0 }); return [GelGlass.WinKey]::Set([bool]$a.on) }
     'bar-space' { Initialize-GlassBar; return [GelGlass.TopBar]::Set([string]$a.places) }
     default {
       if ($cmd -like 'glass-*') { return ,(Invoke-Glass $cmd $a) }

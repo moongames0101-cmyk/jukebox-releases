@@ -12,6 +12,16 @@ namespace GelGlass {
     [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")] static extern bool SystemParametersInfo(uint what, uint n, IntPtr v, uint how);
     // Mouse pointers changed in the registry: Windows reads them again
     public static bool Pointers() { return SystemParametersInfo(0x57, 0, IntPtr.Zero, 2); }
+    [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")] static extern bool ReadSetting(uint what, uint n, ref int v, uint how);
+    [DllImport("user32.dll")] static extern int GetSystemMetrics(int n);
+    // The mouse: how fast (1 to 20), lines a notch scrolls, and whether the right button is the main one
+    public static int[] Mouse(int speed, int lines, int swap) {
+      if (speed > 0) SystemParametersInfo(0x71, 0, new IntPtr(speed), 3);
+      if (lines > 0) SystemParametersInfo(0x69, (uint)lines, IntPtr.Zero, 3);
+      if (swap >= 0) SystemParametersInfo(0x21, (uint)swap, IntPtr.Zero, 3);
+      int s = 10, l = 3; ReadSetting(0x70, 0, ref s, 0); ReadSetting(0x68, 0, ref l, 0);
+      return new[] { s, l, GetSystemMetrics(23) != 0 ? 1 : 0 };
+    }
     [StructLayout(LayoutKind.Sequential)] struct SIZE { public int cx, cy; }
     [StructLayout(LayoutKind.Sequential)] struct BITMAPOBJ { public int type, width, height, widthBytes; public ushort planes, bits; public IntPtr data; }
     [StructLayout(LayoutKind.Sequential)] struct BININFO { public int cbSize; public long size, items; }

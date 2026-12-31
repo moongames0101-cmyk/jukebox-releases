@@ -264,3 +264,24 @@ test('the settings menu opens only Windows pages Gel knows, and power needs a wo
   const { SETTINGS } = require('../desktop/search'), pages = new Set(SETTINGS.map(s => s.page));
   for (const m of src('settings.js').matchAll(/windows\('[^']+', '([^']+)'/g)) assert.ok(pages.has(m[1]), m[1]);
 });
+
+test('looking like a Mac, Settings is Gel\'s own wherever it is opened from', async () => {
+  const d = desk({ 'glass-apps': [{ id: 'windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel', name: 'Settings' }], 'glass-launch': true }); await d.g.apply();
+  const settings = async () => { const r = await d.ask('glass:search', { query: '', kind: 'launch' }); return d.ask('glass:result', { n: r.results[0].n }); };
+  await settings(); assert.equal(d.calls.filter(c => c[0] === 'glass-launch').length, 1, 'Windows\' own until then');
+  d.g.set({ mac: true }); assert.equal((await settings()).ok, true); assert.equal(d.calls.filter(c => c[0] === 'glass-launch').length, 1);
+  await d.ask('glass:act', { name: 'sound-settings' }); assert.deepEqual(d.opened, []);
+  // A link inside the menu still reaches Windows' page
+  await d.ask('glass:act', { name: 'page', value: 'sound' }); assert.deepEqual(d.opened, ['ms-settings:sound']);
+});
+
+test('the settings menu\'s own switches take numbers and short words only', async () => {
+  const d = desk({ 'glass-mouse': { speed: 20 }, 'glass-idle': {}, 'glass-startup': a => (a.id == null ? [{ id: 'Run|A', name: 'A', on: true, fixed: false }, { id: 'Run|B', name: 'B', on: true, fixed: true }] : true) }); await d.g.apply();
+  const act = (name, value) => d.ask('glass:act', { name, value }), last = c => d.calls.filter(x => x[0] === c).pop()[1];
+  for (const [n, v] of [['mouse', {}], ['mouse', { speed: 'x' }], ['idle', { what: 'format', minutes: 5 }], ['idle', { what: 'screen', minutes: -1 }], ['startup', { n: 0, on: false }], ['tab', 'constructor'], ['tab', 'x']]) assert.deepEqual(await act(n, v), { ok: false }, `${n} ${JSON.stringify(v)}`);
+  await act('mouse', { speed: 99 }); assert.deepEqual(last('glass-mouse'), { speed: 20 });
+  await act('idle', { what: 'sleep', minutes: 30 }); assert.deepEqual(last('glass-idle'), { what: 'sleep', minutes: 30 });
+  const list = await d.ask('glass:part', { name: 'startup' }); assert.equal(JSON.stringify(list).includes('Run|'), false);
+  assert.equal((await act('startup', { n: 0, on: false })).ok, true); assert.deepEqual(last('glass-startup'), { id: 'Run|A', on: false });
+  assert.deepEqual(await act('startup', { n: 1, on: false }), { ok: false });
+});

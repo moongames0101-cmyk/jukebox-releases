@@ -120,6 +120,35 @@ function Set-GlassPointer([bool]$on) {
   return $set
 }
 
+# Minutes until the screen goes off or the PC sleeps, plugged in. powercfg's words change with the
+# language; its last two numbers are always plugged in, then on battery.
+function Get-GlassIdle([string]$group, [string]$what) {
+  $n = @(& powercfg.exe /query SCHEME_CURRENT $group $what 2>$null | Select-String -Pattern '0x([0-9a-fA-F]{8})\s*$')
+  if ($n.Count -lt 2) { return -1 }
+  return [int]([Convert]::ToInt64($n[$n.Count - 2].Matches[0].Groups[1].Value, 16) / 60)
+}
+# What opens when you sign in, and whether Windows lets it
+function Get-GlassStartup {
+  $out = New-Object System.Collections.ArrayList
+  $approved = 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved'
+  $isOn = { param($hive, $kind, $name)
+    $k = Get-Item -LiteralPath "${hive}:\$approved\$kind" -ErrorAction SilentlyContinue
+    $v = if ($k) { $k.GetValue($name) } else { $null }
+    return -not ($v -is [byte[]] -and $v.Length -gt 0 -and ($v[0] -band 1))
+  }
+  foreach ($r in @(@('HKCU', 'Run', 'Software\Microsoft\Windows\CurrentVersion\Run'), @('HKLM', 'Run', 'Software\Microsoft\Windows\CurrentVersion\Run'), @('HKLM', 'Run32', 'Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run'))) {
+    $k = Get-Item -LiteralPath "$($r[0]):\$($r[2])" -ErrorAction SilentlyContinue
+    if (-not $k) { continue }
+    foreach ($name in $k.GetValueNames()) {
+      if (-not $name) { continue }
+      $null = $out.Add(@{ id = "$($r[1])|$name"; name = $name; on = [bool](& $isOn $r[0] $r[1] $name); fixed = ($r[0] -ne 'HKCU') })
+    }
+  }
+  foreach ($f in @(Get-ChildItem -LiteralPath ([Environment]::GetFolderPath('Startup')) -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne 'desktop.ini' })) {
+    $null = $out.Add(@{ id = "StartupFolder|$($f.Name)"; name = $f.BaseName; on = [bool](& $isOn 'HKCU' 'StartupFolder' $f.Name); fixed = $false })
+  }
+  return ,@($out | Sort-Object { $_.fixed }, { $_.name })
+}
 function Invoke-Glass([string]$cmd, $a) {
   switch ($cmd) {
     'glass-sound' {
@@ -189,6 +218,53 @@ function Invoke-Glass([string]$cmd, $a) {
       return $true
     }
     'glass-pointer' { return (Set-GlassPointer ([bool]$a.on)) }
+    'glass-mouse' {
+      Initialize-GlassShell
+      $swap = -1
+      if ($null -ne $a.swap) { $swap = [int][bool]$a.swap }
+      $m = [GelGlass.Shell]::Mouse([int]$a.speed, [int]$a.lines, $swap)
+      return @{ speed = $m[0]; lines = $m[1]; swap = ($m[2] -eq 1) }
+    }
+    'glass-idle' {
+      if ($a.what) {
+        $which = @{ screen = 'monitor'; sleep = 'standby' }[[string]$a.what]
+        if (-not $which) { throw 'Unknown timer.' }
+        foreach ($p in 'ac', 'dc') { $null = & powercfg.exe /change "$which-timeout-$p" ([int]$a.minutes) }
+      }
+      return @{ screen = (Get-GlassIdle 'SUB_VIDEO' 'VIDEOIDLE'); sleep = (Get-GlassIdle 'SUB_SLEEP' 'STANDBYIDLE') }
+    }
+    'glass-drives' {
+      $list = New-Object System.Collections.ArrayList
+      # (not the network's: one that's switched off keeps Windows waiting)
+      foreach ($d in [IO.DriveInfo]::GetDrives()) {
+        if (@('Fixed', 'Removable') -notcontains [string]$d.DriveType -or -not $d.IsReady) { continue }
+        $null = $list.Add(@{ letter = $d.Name.Substring(0, 2); name = [string]$d.VolumeLabel; size = [double]$d.TotalSize; free = [double]$d.AvailableFreeSpace })
+      }
+      return ,$list.ToArray()
+    }
+    'glass-network' {
+      $list = New-Object System.Collections.ArrayList
+      foreach ($c in @(Get-NetConnectionProfile -ErrorAction SilentlyContinue)) {
+        $card = Get-NetAdapter -InterfaceIndex $c.InterfaceIndex -ErrorAction SilentlyContinue
+        $ip = Get-NetIPAddress -InterfaceIndex $c.InterfaceIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue | Select-Object -First 1
+        $null = $list.Add(@{ name = [string]$c.Name; wifi = ($card -and [string]$card.PhysicalMediaType -match '802\.11'); online = ([string]$c.IPv4Connectivity -eq 'Internet' -or [string]$c.IPv6Connectivity -eq 'Internet'); ip = $(if ($ip) { [string]$ip.IPAddress } else { '' }); speed = $(if ($card) { [string]$card.LinkSpeed } else { '' }) })
+      }
+      return ,$list.ToArray()
+    }
+    'glass-startup' {
+      $list = Get-GlassStartup
+      if ($null -eq $a.id) { return ,$list }
+      # Only something in the list just read, and only yours: the ones for everyone need an administrator
+      $it = $list | Where-Object { $_.id -eq [string]$a.id -and -not $_.fixed } | Select-Object -First 1
+      if (-not $it) { throw "Windows doesn't list that one." }
+      $kind, $name = $it.id -split '\|', 2
+      $path = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\$kind"
+      if (-not (Test-Path -LiteralPath $path)) { $null = New-Item -Path $path -Force }
+      $bytes = New-Object byte[] 12
+      if ([bool]$a.on) { $bytes[0] = 2 } else { $bytes[0] = 3; [BitConverter]::GetBytes([DateTime]::UtcNow.ToFileTimeUtc()).CopyTo($bytes, 4) }
+      $null = New-ItemProperty -LiteralPath $path -Name $name -PropertyType Binary -Value $bytes -Force
+      return $true
+    }
     'glass-tasks' { Start-Process -FilePath 'taskmgr.exe'; return $true }
     'glass-apps' { return ,(Get-GlassApps -Fresh) }
     'glass-launch' {

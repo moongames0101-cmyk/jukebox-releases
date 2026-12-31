@@ -23,7 +23,7 @@ const PANELS = {
   control: { w: 372, h: 560, at: 'corner', keys: true },
   sound: { w: 372, h: 600, at: 'corner', keys: true },
   share: { w: 372, h: 520, at: 'corner', keys: true },
-  settings: { w: 820, h: 630, at: 'middle', keys: true },
+  settings: { w: 820, h: 700, at: 'middle', keys: true },
   menu: { w: 290, h: 420, at: 'start', keys: true },
   launch: { w: 0, h: 0, at: 'whole', keys: true },
 };
@@ -217,9 +217,10 @@ function createGlass({ BrowserWindow, screen, appDir, preload, getSettings, task
   }
   async function openPanel(view, { sender = null, from = '', what = '', x = 0 } = {}) {
     if (!PANELS[view]) return false;
-    if (panel && panel.open && panel.view === view && panel.what === what) { closePanel(); return false; }
+    const same = panel && panel.view === view && (view !== 'menu' || panel.what === what); // (settings: whichever page)
+    if (same && panel.open) { closePanel(); return false; }
     // Pressing its button again: losing the keyboard has just closed it, so it stays closed
-    if (panel && !panel.open && panel.view === view && panel.what === what && now() - panel.closedAt < 250) return false;
+    if (same && !panel.open && now() - panel.closedAt < 250) return false;
     const src = owner(sender), d = src ? displayOf(src) : screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
     const anchor = from || (src && src.kind === 'panel' ? src.from : src ? src.kind : 'bar');
     const bounds = placeFor(view, d, anchor, x);

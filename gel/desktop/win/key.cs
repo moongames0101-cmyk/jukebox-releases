@@ -34,7 +34,11 @@ namespace GelGlass {
     static uint threadId;
     static IntPtr hook;
     static bool alone;
-    public static ushort Middle = 0x87; // F24, or whichever Gel's main process got (main.js)
+    // F24, or whichever Gel's main process got (main.js); 0 leaves that key to Windows
+    public static ushort Middle = 0x87;
+    // The same for Win+I, which opens Gel's settings instead of Windows' own
+    public static ushort Settings = 0;
+    static bool held; // I is still down: repeats don't count
 
     public static bool Set(bool on) {
       lock (gate) {
@@ -65,7 +69,7 @@ namespace GelGlass {
         }
       } catch (Exception) { } finally {
         if (hook != IntPtr.Zero) UnhookWindowsHookEx(hook);
-        hook = IntPtr.Zero; alone = false;
+        hook = IntPtr.Zero; alone = held = false;
         up.Set();
       }
     }
@@ -75,10 +79,17 @@ namespace GelGlass {
         var k = (KEY)Marshal.PtrToStructure(l, typeof(KEY));
         bool up = (k.flags & 0x80) != 0, win = k.vk == 0x5B || k.vk == 0x5C;
         if (k.extra != new UIntPtr((uint)MARK)) {
+          if (k.vk == 0x49 && up && held) { held = false; return new IntPtr(1); }
+          if (k.vk == 0x49 && !up && Settings != 0 && (Down(0x5B) || Down(0x5C)) && !Down(0x10) && !Down(0x11) && !Down(0x12)) {
+            alone = false;
+            if (held) return new IntPtr(1);
+            var i = new[] { Press(Settings, 0), Press(Settings, 2) };
+            if (SendInput(2, i, Marshal.SizeOf(typeof(INPUT))) == 2) { held = true; return new IntPtr(1); }
+          }
           if (!win) { if (!up) alone = false; }
           // (held down it repeats; only the first counts)
           else if (!up) { if (!Down((int)k.vk)) alone = !Down(0x10) && !Down(0x11) && !Down(0x12); }
-          else if (alone) {
+          else if (alone && Middle != 0) {
             alone = false;
             var list = new[] { Press(Middle, 0), Press(Middle, 2), Press((ushort)k.vk, 3) };
             if (SendInput(3, list, Marshal.SizeOf(typeof(INPUT))) == 3) return new IntPtr(1);

@@ -173,7 +173,7 @@
     if (view === 'search') { q = $('#q'); out = $('#results'); q.value = ''; kind = 'all'; results = []; out.replaceChildren(); ghost.textContent = ''; chips(); q.focus(); find(); }
     const inMenu = view === 'settings';
     q = $(inMenu ? '#sq' : '#q'); out = $(inMenu ? '#sresults' : '#results');
-    if (inMenu) { kind = 'all'; results = []; mac.open(); }
+    if (inMenu) { kind = 'all'; results = []; mac.open(m.what); }
     if (view === 'menu') mac.menu(m.what);
     if (view === 'launch') grid.open(); else grid.close();
     if (view === 'control') fillControl();
@@ -189,6 +189,7 @@
   const r = await G.begin(m => {
     if (m.results && (view === 'search' || (view === 'settings' && q.value.trim())) && m.results.id >= asked) { const keep = at; showResults(m.results); select(keep); }
     if (m.settings) mac.changed();
+    if (m.page && view === 'settings') mac.page(m.page);
     if (m.media && view === 'control') showMedia(m.media);
     if (m.shareInfo && view === 'share') fillShare(m.shareInfo);
     if (m.share) sh.set(m.share.on, m.share.on ? 'Ready for files' : 'From your phone');

@@ -1395,7 +1395,7 @@ function registerDesktop({
     glassOn: () => glass.settings().on,
     glassSettings: () => glass.settings(),
     glassAct: (name, value) => glass.act(name, value),
-    winKey: (n, wanted) => glass.winKey(n, wanted),
+    winKey: (got, wanted) => glass.winKey(got, wanted),
     companionState: () => (companion ? companion.state() : null),
     safeMode: () => safeMode,
     dataDir,
