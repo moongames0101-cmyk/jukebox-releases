@@ -404,16 +404,18 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @font-face { font-family: 'Gel Plain'; src: url('../fonts/inter.woff2') format('woff2'); font-weight: 100 900; }
 .notch { font-family: 'Gel Plain', 'Segoe UI', sans-serif; --head: 'Gel Plain', 'Segoe UI', sans-serif !important; letter-spacing: -0.01em; }
 .notch .stage { top: 0; }
-.notch .stage.idle-line { --w: 186px; --h: 32px; --r: 11px; }
-.notch .stage.pill { --w: 268px; --h: 34px; --r: 12px; }
+.notch .stage.idle-line { --w: 164px; --h: 30px; --r: 15px; }
+.notch .stage.pill { --w: 236px; --h: 34px; --r: 17px; }
 .notch .island { border-radius: 0 0 var(--r) var(--r); box-shadow: none; }
 .notch .stage.idle-line .island { box-shadow: none; opacity: 1; }
 .notch .stage:not(.rest) .island { box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35); }
 .notch .stage.rest .glow { opacity: 0 !important; }
 /* The little curves where it meets the edge of the screen */
-.notch .stage::before, .notch .stage::after { content: ''; position: absolute; top: 0; width: 9px; height: 9px; pointer-events: none; }
-.notch .stage::before { right: 100%; background: radial-gradient(circle at 0 100%, transparent 8.5px, var(--notch-bg, #000) 9px); }
-.notch .stage::after { left: 100%; background: radial-gradient(circle at 100% 100%, transparent 8.5px, var(--notch-bg, #000) 9px); }
+.notch .stage::before, .notch .stage::after { content: ''; position: absolute; top: 0; width: 12px; height: 12px; pointer-events: none; }
+.notch .stage::before { right: 100%; background: radial-gradient(circle at 0 100%, transparent 11.4px, #000 12.1px); }
+.notch .stage::after { left: 100%; background: radial-gradient(circle at 100% 100%, transparent 11.4px, #000 12.1px); }
 .notch:not([data-skin="midnight"]) .stage::before, .notch:not([data-skin="midnight"]) .stage::after, .notch .stage.idle-hide::before, .notch .stage.idle-hide::after { display: none; }
 .notch .stage.closing.rest .island, .notch .stage.pop .island { animation: none; }
-.notch .face-pill { padding: 0 14px 0 10px; }
+.notch .face-pill { padding: 0 15px 0 8px; }
+.notch .face-pill .cover { width: 22px; height: 22px; border-radius: 50%; }
+.notch .face-pill .bars { height: 12px; align-items: center; }
