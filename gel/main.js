@@ -548,8 +548,8 @@ function syncWinKey(s) {
   const heard = { alone: () => { if (GLASS_CHECK) quitNote('glass heard Win'); const k = desktop.glassSettings().winKey; if (k !== 'start') desktop.glassAct(k).catch(() => {}); }, i: () => { if (GLASS_CHECK) quitNote('glass heard Win+I'); desktop.glassAct('settings').catch(() => {}); } };
   for (const k of ['alone', 'i']) {
     if (want[k] === !!winShortcuts[k]) continue;
-    if (want[k]) winShortcuts[k] = WIN_SHORTCUTS.find(n => { try { return n !== winShortcuts.alone && n !== winShortcuts.i && globalShortcut.register(`Super+F${n}`, heard[k]); } catch (_) { return false; } }) || 0;
-    else { try { globalShortcut.unregister(`Super+F${winShortcuts[k]}`); } catch (_) { /* not there */ } winShortcuts[k] = 0; }
+    if (want[k]) winShortcuts[k] = WIN_SHORTCUTS.find(n => { try { return n !== winShortcuts.alone && n !== winShortcuts.i && globalShortcut.register(`Control+Alt+F${n}`, heard[k]); } catch (_) { return false; } }) || 0;
+    else { try { globalShortcut.unregister(`Control+Alt+F${winShortcuts[k]}`); } catch (_) { /* not there */ } winShortcuts[k] = 0; }
   }
   desktop.winKey(Object.assign({}, winShortcuts), want);
 }
@@ -591,11 +591,10 @@ async function glassCheck() {
   await wait(1500);
   const panel = page('panel'), seen = [], began = Date.now();
   if (panel) for (const ev of ['show', 'hide', 'focus', 'blur']) panel.on(ev, () => seen.push(`${ev} ${Date.now() - began}`));
-  // The fifth waits for the key's fresh hook (one a minute); Win+R then opens Windows' Run box, still in front for the rest
-  const steps = [['first', 'settings'], ['second', 'closed'], ['third', 'settings'], ['fourth', 'closed'], ['fifth', 'settings'], ['sixth', 'closed'], ['seventh', ''], ['eighth', 'settings'], ['ninth', 'closed'], ['tenth', 'settings'], ['eleventh', 'closed']];
+  // The check puts Notepad, the desktop and then Windows' Run box in front: Gel's own window must not be what makes it work
+  const steps = [['first', 'settings'], ['second', 'closed'], ['third', 'settings'], ['fourth', 'closed'], ['fifth', ''], ['sixth', 'settings'], ['seventh', 'closed']];
   for (let i = 0; i < steps.length; i++) {
-    const [name, want, first] = steps[i];
-    if (first) await wait(first);
+    const [name, want] = steps[i];
     seen.length = 0;
     quitNote(`glass key ready ${i + 1}`);
     if (want) await until(want, 15000); else await wait(9000);

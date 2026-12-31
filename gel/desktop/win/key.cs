@@ -1,7 +1,8 @@
 // The Windows key, pressed by itself, opens Gel's own menu instead of Start. Shortcuts that use it
 // (Win+D, Win+L, Win+Shift+S...) work as always, because the key itself still goes to Windows: only
-// when it comes up again with nothing else pressed does Gel put Win+F24 (or another free one) in between, which Gel's main
-// process listens for and which keeps Start shut. It ends with the helper, so the key is Windows'
+// when it comes up again with nothing else pressed does Gel press Ctrl+Alt+F24 (or another free one),
+// which Gel's main process listens for. Not Win+F24: Windows only passes a shortcut with the Windows
+// key on to a program that is already in front. It ends with the helper, so the key is Windows'
 // own again the moment Gel goes. Which keys are pressed is never kept or sent. C# 5, plain ASCII.
 using System;
 using System.Runtime.InteropServices;
@@ -83,20 +84,26 @@ namespace GelGlass {
           if (k.vk == 0x49 && !up && Settings != 0 && (Down(0x5B) || Down(0x5C)) && !Down(0x10) && !Down(0x11) && !Down(0x12)) {
             alone = false;
             if (held) return new IntPtr(1);
-            var i = new[] { Press(Settings, 0), Press(Settings, 2) };
-            if (SendInput(2, i, Marshal.SizeOf(typeof(INPUT))) == 2) { held = true; return new IntPtr(1); }
+            if (Tell(Settings, (ushort)(Down(0x5B) ? 0x5B : 0x5C), true)) { held = true; return new IntPtr(1); }
           }
           if (!win) { if (!up) alone = false; }
           // (held down it repeats; only the first counts)
           else if (!up) { if (!Down((int)k.vk)) alone = !Down(0x10) && !Down(0x11) && !Down(0x12); }
           else if (alone && Middle != 0) {
             alone = false;
-            var list = new[] { Press(Middle, 0), Press(Middle, 2), Press((ushort)k.vk, 3) };
-            if (SendInput(3, list, Marshal.SizeOf(typeof(INPUT))) == 3) return new IntPtr(1);
+            if (Tell(Middle, (ushort)k.vk, false)) return new IntPtr(1);
           }
         } else if (!win && !up) alone = false;
       }
       return CallNextHookEx(IntPtr.Zero, code, w, l);
+    }
+    // Ctrl+Alt+the key, with the Windows key let go first (Ctrl is down by then, which keeps Start
+    // shut). Still held for the next shortcut, it goes down again, with a key that means nothing
+    // after it so Start stays shut when it comes up.
+    static bool Tell(ushort key, ushort win, bool again) {
+      var list = new System.Collections.Generic.List<INPUT> { Press(0xA2, 0), Press(win, 3), Press(0xA4, 0), Press(key, 0), Press(key, 2), Press(0xA4, 2), Press(0xA2, 2) };
+      if (again) { list.Add(Press(win, 1)); list.Add(Press(0xE8, 0)); list.Add(Press(0xE8, 2)); }
+      return SendInput((uint)list.Count, list.ToArray(), Marshal.SizeOf(typeof(INPUT))) == list.Count;
     }
     static INPUT Press(ushort vk, uint flags) { var i = new INPUT(); i.type = 1; i.vk = vk; i.flags = flags; i.extra = new UIntPtr((uint)MARK); return i; }
   }
