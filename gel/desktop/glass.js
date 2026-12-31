@@ -244,6 +244,8 @@ function createGlass({ BrowserWindow, screen, appDir, preload, getSettings, task
     p.win.show();
     p.win.setAlwaysOnTop(true, 'screen-saver');
     p.win.focus();
+    // (Windows can say yes to that and still leave the keyboard with the app in front)
+    if (data.front) data.front(p.win);
     p.moving = false;
     for (const q of panes.values()) send(q, 'glass:update', { panel: view, what });
     return true;

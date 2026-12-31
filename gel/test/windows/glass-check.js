@@ -114,7 +114,7 @@ const said = async (start, ms) => { const end = Date.now() + ms; while (Date.now
       if (at0) click(...at0);
       if (there) { const f = front(); if (!f.includes(there)) problems.push(`${there} wasn't in front for the Windows key, ${n} time: ${f}`); }
       press(keys);
-      const l = await said(`glass key ${n} `, 25000); note(`Windows key, ${n}`, `${l}; in front: ${front()}`); shot(`3-key-${n}`);
+      const l = await said(`glass key ${n} `, 25000); const f = front(); note(`Windows key, ${n}`, `${l}; in front: ${f}`); if (want === OPENED && !f.includes('electron')) problems.push(`the keyboard stayed with ${f}, ${n} time`); shot(`3-key-${n}`);
       if (!want.test(l || '')) problems.push(`the Windows key, ${n} time: ${l}`);
     }
     note('heard', lines().filter(x => /^glass heard|^glass key ready/.test(x)).map(x => x.replace(/^glass (key )?/, '')).join(' | '));

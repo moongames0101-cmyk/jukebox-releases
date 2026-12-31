@@ -536,7 +536,7 @@ function syncIslandShortcut(s) {
   } catch (_) { islandShortcut = false; }
 }
 
-// The Windows key by itself (desktop/win/key.cs turns it into Win+F24, or the first of these that's
+// The Windows key by itself (desktop/win/key.cs turns it into Ctrl+Alt+F24, or the first of these that's
 // free: Windows keeps some for itself). Heard as a shortcut so Windows lets the menu have the
 // keyboard. Only taken over once this is listening.
 const WIN_SHORTCUTS = [24, 20, 19, 18, 17, 16, 15, 14, 13, 22];

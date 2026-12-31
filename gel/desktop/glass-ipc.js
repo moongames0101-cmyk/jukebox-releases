@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const S = require('./settings');
 const { createGlass } = require('./glass');
+const { hwndOf } = require('./live');
 const { loadGlass, saveGlass } = require('./glass-settings');
 const { createShare } = require('./share');
 const os = require('os');
@@ -398,7 +399,7 @@ function createGlassDesktop(o) {
         BrowserWindow, screen, appDir, preload: path.join(appDir, 'preload-glass.js'), getSettings: () => settings, log, onDrew: o.onDrew, idleSeconds: o.idleSeconds, onDevices,
         taskbarHidden: () => wantsTaskbar() || taskbarOn(),
         windows: async () => parseWindows(await helper('windows')), covered: () => helper('covered'),
-        data: { space: list => { const places = list.map(r => [r.x, r.y, r.width, r.height].join(',')).join(';'); if (places || spaced) { spaced = !!places; quietly(helper('bar-space', { places }, { timeout: 15000 })); } }, dockChanged, panelClosed: () => { asking++; } },
+        data: { space: list => { const places = list.map(r => [r.x, r.y, r.width, r.height].join(',')).join(';'); if (places || spaced) { spaced = !!places; quietly(helper('bar-space', { places }, { timeout: 15000 })); } }, dockChanged, panelClosed: () => { asking++; }, front: w => { if (w.getNativeWindowHandle) quietly(helper('focus', { hwnd: hwndOf(w) })); } },
       });
       if (h.on) for (const ev of ['windows-changed', 'covered-maybe']) h.on(ev, () => glass.lookSoon());
       if (h.onMedia) h.onMedia(m => { if (glass.viewOf() === 'control') quietly(part('media').then(v => glass.tell({ media: v }))); void m; });
@@ -421,7 +422,7 @@ function createGlassDesktop(o) {
     o.send({ type: 'glass', settings });
     return settings;
   }
-  // The Windows key by itself: Gel's main process has to be listening for Win+F(n) first (main.js)
+  // The Windows key by itself: Gel's main process has to be listening for Ctrl+Alt+F(n) first (main.js)
   let keys = '0,0';
   async function winKey({ alone = 0, i = 0 } = {}, want = {}) {
     if ((want.alone && !alone) || (want.i && !i)) log('the Windows key: no shortcut was free, so Windows keeps it');

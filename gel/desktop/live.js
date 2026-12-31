@@ -318,4 +318,4 @@ function createLive({ BrowserWindow, screen, helper, appDir, attachHow = '', onC
   return { start, stop, dropAll, pause, rest, look: poll, state, wanted: () => wanted, rebuild: build, nowPlaying: () => media };
 }
 
-module.exports = { createLive, overlaps };
+module.exports = { createLive, overlaps, hwndOf };
