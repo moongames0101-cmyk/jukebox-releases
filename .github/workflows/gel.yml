@@ -99,7 +99,8 @@ jobs:
           & (Join-Path $vendor 'spicetify\spicetify.exe') -v
 
       - name: Build the installer to try
-        run: npx electron-builder --win nsis --x64 --publish never -c.extraMetadata.version=1.4.3 && grep -q "version: 1.4.3" dist/latest.yml && mkdir try && cp dist/Gel-Setup.exe try/Gel-Setup-1.4.3.exe && sha256sum try/*
+        run: |
+          npx electron-builder --win nsis --x64 --publish never -c.extraMetadata.version=1.4.3 && grep -q "version: 1.4.3" dist/latest.yml && mkdir try && cp dist/Gel-Setup.exe try/Gel-Setup-1.4.3.exe && sha256sum try/*
 
       - uses: actions/upload-artifact@v4
         with:
