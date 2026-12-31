@@ -279,7 +279,7 @@ function createGlassDesktop(o) {
       case 'quiet': set({ quiet: value == null ? !settings.quiet : !!value }); return { ok: true, on: settings.quiet };
       case 'taskview': case 'project': case 'screenshot': case 'record': case 'desktop': case 'start': case 'notifications': case 'quick':
         glass.closePanel();
-        await wait(name === 'screenshot' || name === 'record' ? 260 : 60);
+        await wait(name === 'screenshot' || name === 'record' ? 300 : 210);
         await helper('keys', { name });
         return { ok: true };
       case 'tray': return { ok: taskbarOn() ? await getTaskbar().tray() : false };

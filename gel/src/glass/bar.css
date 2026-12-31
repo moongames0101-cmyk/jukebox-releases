@@ -1,8 +1,8 @@
-body { display: flex; justify-content: space-between; align-items: flex-start; font-size: 13.5px; font-weight: 600; transition: opacity .2s; }
+body { display: flex; justify-content: space-between; align-items: flex-start; font-size: 13.5px; font-weight: 600; transition: opacity .25s, transform .42s cubic-bezier(.32, .72, 0, 1); }
 body.light-text { --ink: #fff; --faint: rgba(255, 255, 255, .2); text-shadow: 0 1px 3px rgba(0, 0, 0, .45); }
 body.dark-text { --ink: #10182c; --faint: rgba(16, 24, 44, .12); }
 body { color: var(--ink); }
-body.tucked { opacity: 0; }
+body.tucked { opacity: 0; transform: translateY(-100%); }
 .side { display: flex; align-items: center; height: 34px; padding: 0 10px; gap: 2px; max-width: 38%; }
 .side button { display: flex; align-items: center; height: 26px; padding: 0 9px; border-radius: 9px; }
 .side button:hover, .side button.open { background: var(--faint); }

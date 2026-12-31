@@ -1,5 +1,6 @@
 body { padding: 10px; }
-.card { --r: 28px; opacity: 0; transform: translateY(-24px) scale(.96); transition: opacity .25s, transform .4s var(--out); }
+.card { --r: 28px; opacity: 0; transform: translateY(-24px) scale(.96); transition: opacity .25s, transform .55s var(--settle); }
+.card:not(.on) { transition: opacity .2s, transform .25s var(--out); }
 .card.on { opacity: 1; transform: none; }
 .pods { padding: 18px 20px 20px; text-align: center; }
 .pods .art { display: flex; justify-content: center; align-items: center; gap: 34px; height: 116px; } .pods .art svg { height: 104px; }

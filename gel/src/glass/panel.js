@@ -155,8 +155,19 @@
 
   // ---------- Opening and closing ----------
   const settle = () => requestAnimationFrame(() => { place(); report([document.querySelector('.view:not([hidden])')].filter(Boolean)); });
+  let going = 0;
   function show(m) {
+    const was = view;
     turn++; view = m && m.view;
+    clearTimeout(going); document.body.classList.remove('leaving');
+    if (!view) {
+      // It goes the way it came; Gel hides the window just after
+      grid.close(); document.body.classList.add('leaving');
+      going = setTimeout(() => { for (const v of views) $(`#${v}`).hidden = true; document.body.classList.remove('leaving'); }, 260);
+      return;
+    }
+    // From one menu on the bar to the next there's nothing to wait for
+    document.body.classList.toggle('swap', was === 'menu' && view === 'menu');
     document.body.classList.toggle('from-dock', !!(m && m.from === 'dock' && view !== 'search'));
     for (const v of views) $(`#${v}`).hidden = v !== view;
     if (view === 'search') { q = $('#q'); out = $('#results'); q.value = ''; kind = 'all'; results = []; out.replaceChildren(); ghost.textContent = ''; chips(); q.focus(); find(); }

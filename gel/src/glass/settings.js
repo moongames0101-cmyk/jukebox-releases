@@ -18,8 +18,10 @@ G.settingsMenu = function ({ text, slider, put, part, search, settle }) {
     const r = row(name, note, b); r.tog = b; r.note = t => { const s = r.querySelector('small'); if (s) s.textContent = t; }; return r;
   }
   function choose(name, list, now, pick) {
-    const s = el('div', 'seg'); s.setAttribute('role', 'radiogroup'); s.setAttribute('aria-label', name);
-    for (const [id, label] of list) { const b = el('button', '', label); b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(id === now)); b.addEventListener('click', () => { for (const x of s.children) x.setAttribute('aria-checked', String(x === b)); pick(id); }); s.append(b); }
+    const s = el('div', 'seg'), thumb = el('i', 'thumb'); s.setAttribute('role', 'radiogroup');
+    const slideTo = () => { const b = s.querySelector('[aria-checked=true]'); if (b) { thumb.style.width = `${b.offsetWidth}px`; thumb.style.transform = `translateX(${b.offsetLeft}px)`; } }; s.setAttribute('aria-label', name);
+    for (const [id, label] of list) { const b = el('button', '', label); b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(id === now)); b.addEventListener('click', () => { for (const x of s.querySelectorAll('button')) x.setAttribute('aria-checked', String(x === b)); slideTo(); pick(id); }); s.append(b); }
+    s.append(thumb); requestAnimationFrame(() => { slideTo(); requestAnimationFrame(() => s.classList.add('ready')); });
     return s;
   }
   function slide(name, low, high, change, min = 0, max = 100) {
@@ -96,7 +98,7 @@ G.settingsMenu = function ({ text, slider, put, part, search, settle }) {
     looking(false);
     const live = (name, fn) => part(name).then(v => { if (mine === turn) fn(v); });
     page.replaceChildren(el('h2', '', p[1]), ...p[4](live));
-    page.scrollTop = 0; settle();
+    page.scrollTop = 0; page.classList.remove('turn'); void page.offsetWidth; page.classList.add('turn'); settle();
   }
   function looking(on) { page.hidden = on; found.hidden = !on; }
   sq.addEventListener('input', () => { looking(!!sq.value.trim()); search(); settle(); });
@@ -122,17 +124,19 @@ G.settingsMenu = function ({ text, slider, put, part, search, settle }) {
     view: [['Zoom in', 'bigger', `${S}+`], ['Zoom out', 'smaller', `${S}\u2212`], ['Actual size', 'actual', `${S}0`], null, ['Reload', 'reload', `${S}R`], ['Full screen', 'full', 'F11']],
     window: [['Minimise', 'minimize'], ['Zoom', 'zoom'], null, ['Left half', 'left', 'Win+\u2190'], ['Right half', 'right', 'Win+\u2192'], null, ['All windows', '@taskview'], ['Show desktop', '@desktop']],
   };
+  // The one you choose blinks once before the menu goes
+  const chosen = (b, fn) => { if (b.classList.contains('blink')) return; b.classList.add('blink'); setTimeout(() => { b.classList.remove('blink'); fn(); }, 130); };
   function menu(what) {
     if (MENUS[what]) {
       $('#menuBody').replaceChildren(...MENUS[what].map(i => {
         if (!i) return el('hr');
         const b = el('button', 'mi'); b.setAttribute('role', 'menuitem'); b.append(el('span', '', i[0]), el('kbd', '', i[2] || ''));
-        b.addEventListener('click', () => (i[1][0] === '@' ? api.act(i[1].slice(1)) : api.act('shortcut', i[1]))); return b;
+        b.addEventListener('click', () => chosen(b, () => (i[1][0] === '@' ? api.act(i[1].slice(1)) : api.act('shortcut', i[1])))); return b;
       }));
       settle(); return;
     }
     const body = $('#menuBody'), line = () => el('hr');
-    const e = (name, go) => { const b = el('button', 'mi', name); b.setAttribute('role', 'menuitem'); b.addEventListener('click', go); return b; };
+    const e = (name, go) => { const b = el('button', 'mi', name); b.setAttribute('role', 'menuitem'); b.addEventListener('click', () => chosen(b, go)); return b; };
     // Asked once more: these close everything you have open
     const sure = (name, verb, action) => e(`${name}\u2026`, () => {
       const y = el('button', 'yes', verb), n = el('button', '', 'Cancel'), keys = el('div', 'keys'); keys.append(n, y);

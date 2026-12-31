@@ -17,6 +17,7 @@ const STUCK_MS = 25000;
 const PRESS_MS = 20000;
 const PANEL_KEEP_MS = 90 * 1000; // a closed panel's page is let go after this long
 const CARD_MS = 6500;
+const LEAVE_MS = 190;      // how long a panel takes to go (panel.css)
 const PANELS = {
   search: { w: 700, h: 500, at: 'middle', keys: true },
   control: { w: 372, h: 560, at: 'corner', keys: true },
@@ -85,6 +86,7 @@ function createGlass({ BrowserWindow, screen, appDir, preload, getSettings, task
     if (!p) return;
     if (p.stuck) { clearTimer(p.stuck); p.stuck = null; }
     if (p.timer) { clearTimer(p.timer); p.timer = null; }
+    if (p.leaving) { clearTimer(p.leaving); p.leaving = null; }
     if (panes.get(p.key) === p) panes.delete(p.key);
     if (panel === p) panel = null;
     if (card === p) card = null;
@@ -230,6 +232,7 @@ function createGlass({ BrowserWindow, screen, appDir, preload, getSettings, task
       p.loading = load(p, 'panel').then(() => { p.ready = true; }, err => { log(`a glass panel didn't open: ${err.message}`); close(p); });
     }
     if (p.timer) { clearTimer(p.timer); p.timer = null; }
+    if (p.leaving) { clearTimer(p.leaving); p.leaving = null; }
     p.view = view; p.what = what; p.displayId = String(d.id); p.from = anchor;
     await p.loading;
     if (!alive(p) || p.view !== view || p.what !== what) return false;
@@ -250,7 +253,8 @@ function createGlass({ BrowserWindow, screen, appDir, preload, getSettings, task
     p.open = false;
     p.closedAt = now();
     send(p, 'glass:panel', { view: null });
-    if (alive(p)) p.win.hide();
+    if (p.leaving) clearTimer(p.leaving);
+    p.leaving = setTimer(() => { p.leaving = null; if (!p.open && alive(p)) p.win.hide(); }, LEAVE_MS);
     for (const q of panes.values()) send(q, 'glass:update', { panel: null });
     p.timer = setTimer(() => { p.timer = null; if (!p.open) close(p); }, PANEL_KEEP_MS);
     if (data.panelClosed) data.panelClosed(p.view);

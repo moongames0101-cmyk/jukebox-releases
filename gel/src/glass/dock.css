@@ -1,5 +1,5 @@
 body { --size: 52px; }
-.dock { --r: calc(var(--size) * .42); --solid: .82; position: absolute; left: 0; right: 0; width: max-content; margin: 0 auto; bottom: 10px; display: flex; align-items: center; gap: 6px; padding: 8px calc(10px + var(--grow, 0px)) 11px; transition: transform .34s var(--out), padding .14s var(--out); max-width: calc(100% - 20px); }
+.dock { --r: calc(var(--size) * .42); --solid: .82; position: absolute; left: 0; right: 0; width: max-content; margin: 0 auto; bottom: 10px; display: flex; align-items: center; gap: 6px; padding: 8px calc(10px + var(--grow, 0px)) 11px; transition: transform .42s cubic-bezier(.32, .72, 0, 1), padding .14s var(--out); max-width: calc(100% - 20px); }
 body.tucked .dock { transform: translateY(160%); }
 body.tucked .tip, body.tucked .menu { display: none; }
 .row { display: flex; align-items: center; gap: 7px; }
@@ -22,9 +22,10 @@ body.tucked .tip, body.tucked .menu { display: none; }
 .tile.hop .face { animation: hop .62s ease-in-out 2; }
 .tile.attention .face { animation: hop .62s ease-in-out 3; }
 .tile.attention .dot { opacity: 1; background: #ff9f0a; }
-.tile.new .face { animation: arrive .35s var(--spring); }
+.tile.new .face { animation: arrive .45s var(--settle); }
 @keyframes hop { 0%, 100% { transform: none; } 45% { transform: translateY(-46%); animation-timing-function: ease-in; } }
 @keyframes arrive { from { transform: scale(.3); opacity: 0; } }
+.tile.gone { pointer-events: none; }
 .when { height: var(--size); padding: 0 8px; border-radius: 12px; text-align: right; font-variant-numeric: tabular-nums; line-height: 1.2; }
 .when:hover { background: var(--faint); }
 .when b { display: block; font-size: 15px; font-weight: 650; }

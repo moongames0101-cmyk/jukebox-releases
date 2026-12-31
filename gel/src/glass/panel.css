@@ -1,6 +1,8 @@
 body { padding: 10px; }
-.view { width: 100%; animation: drop .2s var(--out); }
-@keyframes drop { from { opacity: 0; transform: translateY(-10px) scale(.985); } }
+.view { width: 100%; animation: drop .42s var(--settle), show .14s ease-out; transform-origin: 90% 0; }
+body.from-dock .view { transform-origin: 90% 100%; }
+@keyframes show { from { opacity: 0; } }
+@keyframes drop { from { transform: scale(.86); } }
 body.from-dock .view { position: absolute; bottom: 10px; left: 10px; width: calc(100% - 20px); }
 .scroll { max-height: calc(100vh - 24px); overflow: auto; padding: 14px 16px; }
 .scroll::-webkit-scrollbar, .list::-webkit-scrollbar { width: 8px; } .scroll::-webkit-scrollbar-thumb, .list::-webkit-scrollbar-thumb { background: var(--faint); border-radius: 4px; }
@@ -81,8 +83,9 @@ button.lrow:hover { background: var(--faint); }
 button.srow:hover { background: var(--faint); } button.srow:first-child { border-radius: 14px 14px 0 0; } button.srow:last-child { border-radius: 0 0 14px 14px; } button.srow:only-child { border-radius: 14px; }
 .srow.tall { flex-direction: column; align-items: stretch; gap: 5px; } .srow .slide { width: 100%; } .srow.off .slide { opacity: .45; }
 .fact { color: var(--soft); text-align: right; max-width: 70%; user-select: text; -webkit-user-select: text; }
-.tog { width: 40px; height: 24px; border-radius: 12px; background: var(--faint); padding: 2px; flex: none; transition: background .18s; box-shadow: inset 0 0 0 1px var(--line); } .tog i { display: block; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .3); transition: transform .2s var(--out); } .tog[aria-checked=true] { background: var(--accent); } .tog[aria-checked=true] i { transform: translateX(16px); } .tog:disabled { opacity: .4; }
-.seg { display: flex; background: var(--faint); border-radius: 9px; padding: 2px; flex: none; } .seg button { padding: 4px 11px; border-radius: 7px; font-size: 12.5px; font-weight: 600; } .seg button[aria-checked=true] { background: var(--accent); color: var(--on-accent); }
+.tog { width: 40px; height: 24px; border-radius: 12px; background: var(--faint); padding: 2px; flex: none; transition: background .18s; box-shadow: inset 0 0 0 1px var(--line); } .tog i { display: block; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .3); transition: transform .34s var(--settle), width .16s var(--out); } .tog:active:not(:disabled) i { width: 24px; } .tog[aria-checked=true]:active i { transform: translateX(12px) !important; } .tog[aria-checked=true] { background: var(--accent); } .tog[aria-checked=true] i { transform: translateX(16px); } .tog:disabled { opacity: .4; }
+.seg { display: flex; background: var(--faint); border-radius: 9px; padding: 2px; flex: none; } .seg button { padding: 4px 11px; border-radius: 7px; font-size: 12.5px; font-weight: 600; } .seg button[aria-checked=true] { color: var(--on-accent); }
+.seg { position: relative; } .seg button { position: relative; z-index: 1; transition: color .18s; } .seg .thumb { position: absolute; left: 0; top: 2px; bottom: 2px; border-radius: 7px; background: var(--accent); } .seg.ready .thumb { transition: transform .38s var(--settle), width .28s var(--out); }
 .modes { display: flex; gap: 22px; padding: 15px 16px 12px; } .mode { text-align: center; } .mode b { display: block; margin-top: 6px; font-weight: 600; font-size: 12.5px; }
 .mode .mini { display: block; position: relative; width: 104px; height: 66px; border-radius: 11px; background: linear-gradient(135deg, #bcd3ff, #6f9af0); overflow: hidden; } .mode.dark .mini { background: linear-gradient(135deg, #2a3560, #0e1430); }
 .mode .mini i { position: absolute; left: 15px; top: 15px; width: 74px; height: 60px; border-radius: 7px; background: #fff; } .mode.dark .mini i { background: #23262f; } .mode .mini i + i { left: 23px; top: 24px; width: 30px; height: 6px; border-radius: 3px; background: var(--accent); } .mode .mini i + i + i { top: 36px; width: 50px; background: rgba(128, 136, 156, .4); }
@@ -104,11 +107,11 @@ button.srow:hover { background: var(--faint); } button.srow:first-child { border
 :root.mac #settings .side-list { padding-top: 42px; }
 
 /* Your apps, over the whole screen */
-#launch { position: fixed; inset: 0; animation: open-up .22s var(--out); color: #fff; display: flex; flex-direction: column; align-items: center; }
+#launch { position: fixed; inset: 0; animation: open-up .38s cubic-bezier(.2, .8, .2, 1); color: #fff; display: flex; flex-direction: column; align-items: center; }
 #launch[hidden] { display: none; }
 #launch::before { content: ''; position: absolute; inset: -30px; background: linear-gradient(rgba(12, 18, 38, .34), rgba(12, 18, 38, .34)), var(--back) center / cover no-repeat, rgb(30, 40, 70); }
 #launch > * { position: relative; }
-@keyframes open-up { from { opacity: 0; transform: scale(1.06); } }
+@keyframes open-up { from { opacity: 0; transform: scale(1.12); } }
 .lfind { display: flex; align-items: center; gap: 8px; width: 250px; height: 34px; margin-top: 6vh; padding: 0 12px; border-radius: 10px; background: rgba(255, 255, 255, .2); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .25); flex: none; } .lfind svg.i { width: 15px; height: 15px; } .lfind input { flex: 1; min-width: 0; font-size: 14px; color: #fff; } .lfind input::placeholder { color: rgba(255, 255, 255, .75); }
 .lgrid { flex: 1; width: min(1240px, 84vw); display: grid; grid-template-columns: repeat(var(--cols, 7), 1fr); grid-template-rows: repeat(var(--rows, 5), 1fr); margin: 3vh 0 0; }
 .lapp { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 9px; border-radius: 20px; min-width: 0; } .lapp .pic { width: clamp(48px, 9vh, 92px); height: clamp(48px, 9vh, 92px); display: grid; place-items: center; border-radius: 23.5%; background: rgba(255, 255, 255, .2); transition: transform .14s var(--out); } .lapp .pic.has { background: none; } .lapp .pic img { width: 100%; height: 100%; } .lapp .pic svg.i { width: 45%; height: 45%; }
@@ -116,3 +119,30 @@ button.srow:hover { background: var(--faint); } button.srow:first-child { border
 .lapp:active .pic { filter: brightness(.7); } .lapp[aria-selected=true] span:last-child { background: rgba(255, 255, 255, .28); } .lapp:hover .pic { transform: scale(1.05); }
 .lnone { grid-column: 1 / -1; grid-row: 1 / -1; place-self: center; font-size: 16px; }
 .dots { display: flex; gap: 4px; height: 6vh; align-items: center; flex: none; } .dots button { padding: 6px; } .dots button::before { content: ''; display: block; width: 8px; height: 8px; border-radius: 50%; background: rgba(255, 255, 255, .4); } .dots button[aria-current=true]::before { background: #fff; }
+
+/* ---------- Coming and going, the way a Mac does it ---------- */
+#search, #settings { transform-origin: 50% 40%; }
+/* Menus are simply there, and fade as they go */
+#menu { animation: none; }
+.mi.blink { animation: blink .13s steps(1); }
+@keyframes blink { 0%, 100% { background: var(--accent); color: var(--on-accent); } 45% { background: transparent; color: var(--ink); } }
+/* The control centre's pieces arrive a moment apart, from the corner they opened from */
+#control { animation: none; }
+#control > .sheet { animation: piece .46s var(--settle) backwards, show .16s ease-out backwards; transform-origin: 100% -60px; }
+body.from-dock #control > .sheet { transform-origin: 100% 300px; }
+#control > .sheet:nth-child(n+4) { animation-delay: .02s; } #control > .sheet:nth-child(n+8) { animation-delay: .04s; } #control > .sheet:nth-child(n+11) { animation-delay: .06s; } #control > .sheet:nth-child(n+13) { animation-delay: .08s; }
+@keyframes piece { from { transform: scale(.7); } }
+.knob svg.i, .pill .round { transition: transform .3s var(--settle), background .15s, color .15s; } .knob button:active svg.i, .pill .go:active .round { transform: scale(.86); }
+.page.turn > * { animation: turn .3s var(--out) backwards; } .page.turn > :nth-child(3) { animation-delay: .025s; } .page.turn > :nth-child(n+4) { animation-delay: .05s; }
+@keyframes turn { from { opacity: 0; transform: translateY(8px); } }
+.res { animation: show .12s ease-out; }
+/* Going: quicker than coming, and nothing bounces */
+.leaving .view { animation: leave .18s ease-in forwards; pointer-events: none; }
+@keyframes leave { to { opacity: 0; transform: scale(.94); } }
+.leaving #menu { animation: fade .16s ease-in forwards; }
+@keyframes fade { to { opacity: 0; } }
+.leaving #control { animation: none; } .leaving #control > .sheet { animation: leave .17s ease-in forwards; }
+.leaving #launch { animation: leave-up .18s ease-in forwards; }
+@keyframes leave-up { to { opacity: 0; transform: scale(1.1); } }
+#launch > .lgrid.old { position: absolute; pointer-events: none; }
+.lapp.go .pic { transform: scale(1.7) !important; opacity: 0; transition: transform .2s ease-out, opacity .2s ease-in; }

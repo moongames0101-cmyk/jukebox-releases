@@ -43,14 +43,19 @@
     list = next;
     if (drag) return;
     const keep = new Set(next.map(i => i.id));
-    for (const [id, b] of tiles) if (!keep.has(id)) { b.remove(); tiles.delete(id); }
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches, how = { duration: 320, easing: 'cubic-bezier(.3, .9, .3, 1)' };
+    for (const [id, b] of tiles) if (!keep.has(id)) {
+      tiles.delete(id); b.classList.add('gone');
+      if (still || !b.offsetWidth) b.remove(); else { apps.append(b); b.animate([{ width: `${b.offsetWidth}px`, opacity: 1, scale: '1' }, { width: '0px', marginLeft: '-7px', opacity: 0, scale: '.3' }], how).finished.catch(() => {}).then(() => { b.remove(); fit(); }); }
+    }
     next.forEach((item, n) => {
-      let b = tiles.get(item.id);
+      let b = tiles.get(item.id); const fresh = !b && !first;
       if (!b) { b = button(first ? '' : 'new', item.name, el('span')); b.dataset.id = item.id; tiles.set(item.id, b); }
       if (apps.children[n] !== b) apps.insertBefore(b, apps.children[n] || null);
       b.dataset.name = item.name; b.setAttribute('aria-label', item.name + (item.running ? ', open' : ''));
       b.classList.toggle('running', item.running); b.classList.toggle('front', item.front); b.classList.toggle('attention', item.attention);
       face(b, item);
+      if (fresh && !still) b.animate([{ width: '0px', marginLeft: '-7px' }, { width: getComputedStyle(b).width, marginLeft: '0px' }], how).finished.catch(() => {}).then(fit);
     });
     first = false;
     fit();
@@ -145,7 +150,11 @@
     const others = [...apps.children].filter(c => c !== drag.t).slice(0, drag.pinned - 1);
     const to = others.findIndex(c => { const r = c.getBoundingClientRect(); return e.clientX < r.left + r.width / 2; });
     const before = to < 0 ? (others[others.length - 1] ? others[others.length - 1].nextElementSibling : null) : others[to];
-    if (before !== drag.t && drag.t.nextElementSibling !== before) apps.insertBefore(drag.t, before);
+    if (before !== drag.t && drag.t.nextElementSibling !== before) {
+      const were = new Map([...apps.children].map(c => [c, c.offsetLeft]));
+      apps.insertBefore(drag.t, before);
+      for (const [c, x] of were) if (c !== drag.t && c.offsetLeft !== x) c.animate([{ translate: `${x - c.offsetLeft}px` }, { translate: '0px' }], { duration: 240, easing: 'cubic-bezier(.2, .8, .2, 1)' });
+    }
   });
   const drop = () => {
     if (!drag) return;
