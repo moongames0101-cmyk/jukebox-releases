@@ -804,6 +804,19 @@ public static class GelBar {
   }
   public static bool Minimize(long hwnd) { var h = new IntPtr(hwnd); return IsWindow(h) && ShowWindow(h, 6); }
   static void Key(byte vk, bool up) { keybd_event(vk, 0, (uint)((vk == 0x5B ? 1 : 0) | (up ? 2 : 0)), new UIntPtr(0x47454C)); }
+  // One of the shortcuts every app knows, in the window it was meant for and nowhere else
+  public static bool Shortcut(long hwnd, byte mod, byte vk) {
+    if (!Focus(hwnd)) return false;
+    for (int i = 0; i < 20 && GetForegroundWindow().ToInt64() != hwnd; i++) System.Threading.Thread.Sleep(20);
+    if (GetForegroundWindow().ToInt64() != hwnd) return false;
+    System.Threading.Thread.Sleep(40);
+    if (mod != 0) Key(mod, false);
+    Key(vk, false); Key(vk, true);
+    if (mod != 0) Key(mod, true);
+    return true;
+  }
+  public static bool Zoom(long hwnd) { var h = new IntPtr(hwnd); if (!IsWindow(h)) return false; Focus(hwnd); return ShowWindow(h, IsZoomed(h) ? 9 : 3); }
+  [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr h);
   // The Windows key, alone or with a letter: Start, Win+A, Win+N, Win+D
   public static void Win(byte letter) { Win(letter, false); }
   public static void Win(byte letter, bool shift) {
@@ -1208,6 +1221,18 @@ function Invoke-Gel([string]$cmd, $a) {
         return $true
       }
       throw "Gel couldn't find TranslucentTB to open it."
+    }
+    'shortcut' {
+      Initialize-Bar
+      $keys = @{ new = 0x4E; open = 0x4F; save = 0x53; print = 0x50; tab = 0x54; undo = 0x5A; redo = 0x59; cut = 0x58; copy = 0x43; paste = 0x56; all = 0x41; find = 0x46; bigger = 0xBB; smaller = 0xBD; actual = 0x30; reload = 0x52 }
+      $name = [string]$a.name
+      $hwnd = [long]$a.hwnd
+      if ($name -eq 'zoom') { return [GelBar]::Zoom($hwnd) }
+      if ($name -eq 'full') { return [GelBar]::Shortcut($hwnd, 0, 0x7A) }
+      if ($name -eq 'left') { return [GelBar]::Shortcut($hwnd, 0x5B, 0x25) }
+      if ($name -eq 'right') { return [GelBar]::Shortcut($hwnd, 0x5B, 0x27) }
+      if (-not $keys.ContainsKey($name)) { throw "Unknown shortcut $name" }
+      return [GelBar]::Shortcut($hwnd, 0x11, [byte]$keys[$name])
     }
     'win-key' { Initialize-GlassKey; return [GelGlass.WinKey]::Set([bool]$a.on) }
     'bar-space' { Initialize-GlassBar; return [GelGlass.TopBar]::Set([string]$a.places) }

@@ -243,6 +243,7 @@ function registerDesktop({
     const next = glass.set(patch);
     // One thing at a time does the taskbar's job. The island stays at the top for music and messages
     if (next.on && glass.wantsTaskbar() && islandSettings.taskbar) islandSettings = saveIsland(islandPath, { taskbar: false });
+    if (next.mac !== was.mac) islandSettings = saveIsland(islandPath, { notch: next.mac });
     if (next.on && !was.on && !islandSettings.on) islandSettings = saveIsland(islandPath, { on: true });
     const problem = safeMode ? null : await applyIsland();
     await glass.apply();
@@ -945,7 +946,7 @@ function registerDesktop({
     const r = req && typeof req === 'object' ? req : {};
     try {
       if (r.action === 'set') { const problem = await setGlass(r.patch); return { ok: !problem, message: problem || '', settings: glass.settings() }; }
-      if (r.action === 'try' && ['search', 'control', 'sound', 'share', 'settings'].includes(r.name) && glass.settings().on) await glass.act(r.name);
+      if (r.action === 'try' && ['search', 'control', 'sound', 'share', 'settings', 'launch'].includes(r.name) && glass.settings().on) await glass.act(r.name);
     } catch (err) { log(`glass: ${err.message}`); return { ok: false, message: err.message, settings: glass.settings() }; }
     return { ok: true, settings: glass.settings() };
   });
@@ -1393,7 +1394,7 @@ function registerDesktop({
     companionOn: () => companionSettings.on,
     glassOn: () => glass.settings().on,
     glassSettings: () => glass.settings(),
-    glassAct: name => glass.act(name),
+    glassAct: (name, value) => glass.act(name, value),
     winKey: on => glass.winKey(on),
     companionState: () => (companion ? companion.state() : null),
     safeMode: () => safeMode,

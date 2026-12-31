@@ -16,6 +16,7 @@ const ISLAND_DEFAULTS = Object.freeze({
   notes: Object.freeze({ on: true, off: Object.freeze([]) }), // app notifications; off: app ids not to show
   oled: false, // OLED care: nothing bright stays still (island and animated wallpaper)
   skin: 'midnight', // the island's theme (src/lib/island-skins.js)
+  notch: false, // joined to the top edge of the screen, like the notch on a MacBook
   custom: Object.freeze({ bg: '1A1033', glow: 'FF2E88' }), // colours for the "My own colours" theme
 });
 
@@ -45,6 +46,7 @@ function sanitizeIsland(input) {
     taskbar: bool(s.on, d.on) && bool(s.taskbar, d.taskbar),
     motion: s.motion === 'calm' ? 'calm' : 'bouncy',
     notes: sanitizeNotes(s.notes),
+    notch: bool(s.notch, d.notch),
     oled: bool(s.oled, d.oled),
     skin: SKIN_IDS.includes(s.skin) ? s.skin : d.skin,
     custom: {

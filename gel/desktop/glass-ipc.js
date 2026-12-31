@@ -31,6 +31,11 @@ function parseSound(r) {
   return { outputs, apps };
 }
 
+const MENUS = ['gel', 'app', 'file', 'edit', 'view', 'window'];
+const SHORTCUTS = ['new', 'open', 'save', 'print', 'tab', 'undo', 'redo', 'cut', 'copy', 'paste', 'all', 'find', 'bigger', 'smaller', 'actual', 'reload', 'full', 'zoom', 'left', 'right', 'close', 'minimize'];
+// Not worth a place among your apps
+const LEFT_OUT = /^uninstall|\b(uninstall(er)?|readme|release notes|documentation)\b|^https?:/i;
+
 function createGlassDesktop(o) {
   const { ipcMain, app, shell, nativeImage, screen, BrowserWindow, appDir, dataDir, appData, isWin, log, getHelper, getTaskbar, taskbarOn } = o;
   const setTimer = o.setTimer || setTimeout, clearTimer = o.clearTimer || clearTimeout, now = o.now || Date.now;
@@ -43,10 +48,14 @@ function createGlassDesktop(o) {
 
   // ---------- The dock ----------
   const sent = new Map();
-  let frontName = '', barsTold = null;
+  let frontName = '', barsTold = null, frontWin = 0;
   async function dockChanged(list) {
     if (!glass) return;
     let front = '';
+    // The window the bar's menus are about: not one of Gel's own that has just opened over it
+    const inFront = list.find(w => w.front && !/^Gel glass/.test(w.title));
+    if (inFront) frontWin = inFront.hwnd; else if (!glass.viewOf()) frontWin = 0;
+    const kept = !inFront && glass.viewOf() ? frontName : '';
     for (const d of glass.docks()) {
       const near = screen.dipToScreenRect ? screen.dipToScreenRect(null, d.bounds) : d.bounds;
       const items = await getTaskbar().dock({ near, wins: list });
@@ -59,6 +68,7 @@ function createGlassDesktop(o) {
     }
     for (const p of sent.keys()) if (!p.win) sent.delete(p);
     if (!settings.dock) { const w = list.find(x => x.front); front = w ? w.title : ''; }
+    front = front || kept;
     frontName = front;
     if (front !== barsTold) { barsTold = front; glass.tell({ front }); }
     checkBackdrop();
@@ -170,7 +180,8 @@ function createGlassDesktop(o) {
     return apps || [];
   }
   async function find({ query, kind }) {
-    const text = String(query || '').slice(0, 120), k = ['all', 'apps', 'settings', 'files', 'actions', 'web'].includes(kind) ? kind : 'all', me = ++asking;
+    const text = String(query || '').slice(0, 120), k = kind === 'launch' ? 'apps' : ['all', 'apps', 'settings', 'files', 'actions', 'web'].includes(kind) ? kind : 'all', me = ++asking;
+    if (!text.trim() && kind === 'launch') { results = (await knownApps()).filter(a => !LEFT_OUT.test(a.name)).sort((a, b) => a.name.localeCompare(b.name)).map(a => ({ kind: 'apps', name: a.name, note: '', id: a.id })); return { ok: true, id: me, results: results.map((r, n) => ({ n, kind: 'apps', name: r.name, note: '', icon: resultIcons.get(r.id) || '', act: '' })) }; }
     if (!text.trim()) { knownApps(); results = []; return { ok: true, id: me, results: [] }; }
     const list = await knownApps();
     const show = files => {
@@ -225,11 +236,27 @@ function createGlassDesktop(o) {
   async function act(name, value, sender) {
     const from = sender || null;
     switch (name) {
-      case 'search': case 'control': case 'sound': case 'share': case 'settings': case 'menu': {
+      case 'search': case 'control': case 'sound': case 'share': case 'settings': case 'launch': {
         if (!glass) return { ok: false };
         const opened = await glass.openPanel(name, { sender: from });
         if (opened && name === 'share') { const s = await share.start(); glass.tell({ shareInfo: s }); }
         return { ok: true };
+      }
+      // The bar's menus: which one, and where its name is
+      case 'menu': {
+        const v = value && typeof value === 'object' ? value : {}, what = MENUS.includes(v.what) ? v.what : 'gel';
+        if (!glass) return { ok: false };
+        await glass.openPanel('menu', { sender: from, what, x: Number.isFinite(v.x) ? Math.max(0, Math.min(8000, v.x)) : 0 });
+        return { ok: true };
+      }
+      case 'shortcut': {
+        const hwnd = frontWin;
+        glass.closePanel();
+        if (!SHORTCUTS.includes(value) || !hwnd) return { ok: false };
+        await wait(60);
+        if (value === 'close') return { ok: !!await helper('close-window', { hwnd }) };
+        if (value === 'minimize') return { ok: !!await helper('minimize', { hwnd }) };
+        return { ok: !!await helper('shortcut', { hwnd, name: value }) };
       }
       case 'close': glass.closePanel(); return { ok: true };
       case 'share-stop': share.stop(); return { ok: true };
@@ -336,6 +363,7 @@ function createGlassDesktop(o) {
     return glass;
   }
   async function apply() {
+    if (!safe) quietly(pointer(settings.on && settings.pointer));
     const g = isWin && !safe ? getGlass() : null;
     if (!g) return;
     if (settings.on) {
@@ -358,6 +386,15 @@ function createGlassDesktop(o) {
     try { const ok = await getHelper().keep('win-key', { on }); log(`the Windows key opens ${ok ? "Gel's menu" : 'Start'}`); } catch (err) { log(`the Windows key: ${err.message}`); }
     return keyOn;
   }
+  let pointerOn = null;
+  async function pointer(on) {
+    if (!isWin || on === pointerOn) return;
+    const was = pointerOn;
+    pointerOn = on;
+    // (never touched, and still not wanted: nothing to put back)
+    if (!on && was === null && !fs.existsSync(path.join(dataDir, 'pointer-before.json'))) return;
+    try { await helper('glass-pointer', { on }, { timeout: 20000 }); } catch (err) { pointerOn = was; log(`glass: the pointer: ${err.message}`); }
+  }
   return {
     winKey, settings: () => settings, set, apply, wantsTaskbar, shellIcon, act: (n, v) => act(n, v, null),
     setSafe: v => { safe = v; }, rest: v => { if (glass) glass.rest(v); },
@@ -366,4 +403,4 @@ function createGlassDesktop(o) {
     count: () => (glass ? glass.count() : 0),
   };
 }
-module.exports = { createGlassDesktop, parseSound, outputName };
+module.exports = { SHORTCUTS, createGlassDesktop, parseSound, outputName };

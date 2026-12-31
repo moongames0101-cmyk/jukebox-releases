@@ -22,8 +22,9 @@ const PANELS = {
   control: { w: 372, h: 560, at: 'corner', keys: true },
   sound: { w: 372, h: 600, at: 'corner', keys: true },
   share: { w: 372, h: 520, at: 'corner', keys: true },
-  settings: { w: 820, h: 590, at: 'middle', keys: true },
+  settings: { w: 820, h: 630, at: 'middle', keys: true },
   menu: { w: 290, h: 420, at: 'start', keys: true },
+  launch: { w: 0, h: 0, at: 'whole', keys: true },
 };
 
 const hit = (r, x, y) => x >= r.x && y >= r.y && x < r.x + r.width && y < r.y + r.height;
@@ -204,21 +205,22 @@ function createGlass({ BrowserWindow, screen, appDir, preload, getSettings, task
   }
 
   // ---------- Panels ----------
-  function placeFor(view, d, from) {
+  function placeFor(view, d, from, x = 0) {
     const v = PANELS[view], a = taskbarHidden() ? d.bounds : d.workArea || d.bounds, w = Math.min(v.w, a.width), h = Math.min(v.h, a.height);
     if (v.at === 'middle') return { x: Math.round(a.x + (a.width - w) / 2), y: Math.round(a.y + (a.height - h) * 0.32), width: w, height: h };
-    if (v.at === 'start') return { x: a.x, y: d.bounds.y + BAR_H - 6, width: w, height: h };
+    if (v.at === 'whole') return { x: d.bounds.x, y: d.bounds.y, width: d.bounds.width, height: d.bounds.height };
+    if (v.at === 'start') return { x: Math.max(a.x, Math.min(a.x + a.width - w, a.x + Math.round(x))), y: d.bounds.y + BAR_H - 6, width: w, height: h };
     const y = from === 'dock' ? a.y + a.height - h - getSettings().size - 36 : d.bounds.y + BAR_H;
     return { x: a.x + a.width - w - 6, y: Math.max(a.y, y), width: w, height: h };
   }
-  async function openPanel(view, { sender = null, from = '' } = {}) {
+  async function openPanel(view, { sender = null, from = '', what = '', x = 0 } = {}) {
     if (!PANELS[view]) return false;
-    if (panel && panel.open && panel.view === view) { closePanel(); return false; }
+    if (panel && panel.open && panel.view === view && panel.what === what) { closePanel(); return false; }
     // Pressing its button again: losing the keyboard has just closed it, so it stays closed
-    if (panel && !panel.open && panel.view === view && now() - panel.closedAt < 250) return false;
+    if (panel && !panel.open && panel.view === view && panel.what === what && now() - panel.closedAt < 250) return false;
     const src = owner(sender), d = src ? displayOf(src) : screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
     const anchor = from || (src && src.kind === 'panel' ? src.from : src ? src.kind : 'bar');
-    const bounds = placeFor(view, d, anchor);
+    const bounds = placeFor(view, d, anchor, x);
     let p = panel;
     if (!alive(p)) {
       p = panel = { key: 'panel', kind: 'panel', displayId: String(d.id), win: windowFor('panel', bounds, true), ready: false, rects: [], lastPong: now(), open: false };
@@ -228,18 +230,18 @@ function createGlass({ BrowserWindow, screen, appDir, preload, getSettings, task
       p.loading = load(p, 'panel').then(() => { p.ready = true; }, err => { log(`a glass panel didn't open: ${err.message}`); close(p); });
     }
     if (p.timer) { clearTimer(p.timer); p.timer = null; }
-    p.view = view; p.displayId = String(d.id); p.from = anchor;
+    p.view = view; p.what = what; p.displayId = String(d.id); p.from = anchor;
     await p.loading;
-    if (!alive(p) || p.view !== view) return false;
+    if (!alive(p) || p.view !== view || p.what !== what) return false;
     p.moving = true;
     p.win.setBounds(bounds);
     p.open = true;
-    send(p, 'glass:panel', { view, from: anchor });
+    send(p, 'glass:panel', { view, from: anchor, what });
     p.win.show();
     p.win.setAlwaysOnTop(true, 'screen-saver');
     p.win.focus();
     p.moving = false;
-    for (const q of panes.values()) send(q, 'glass:update', { panel: view });
+    for (const q of panes.values()) send(q, 'glass:update', { panel: view, what });
     return true;
   }
   function closePanel() {

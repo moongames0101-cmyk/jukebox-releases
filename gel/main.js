@@ -572,8 +572,8 @@ async function glassCheck() {
   for (let i = 0; i < 80; i++) { const w = page('dock'); if (w) { dock = await ask(w, LOOK); if (JSON.parse(dock).pictures > 0) break; } await wait(500); }
   quitNote(`glass dock ${dock}`);
   await wait(4000);
-  for (const v of ['control', 'sound', 'search', 'share', 'settings', 'menu']) {
-    await desktop.glassAct(v);
+  for (const v of ['control', 'sound', 'search', 'share', 'settings', 'menu', 'launch']) {
+    await desktop.glassAct(v, v === 'menu' ? { what: 'edit', x: 160 } : undefined);
     const w = page('panel');
     if (v === 'search' && w) { await ask(w, "q.value = 'set'; q.dispatchEvent(new Event('input'));"); await wait(6000); }
     await wait(2500);

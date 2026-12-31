@@ -11,3 +11,6 @@ body.tucked { opacity: 0; }
 #gel svg { width: 20px; height: 20px; display: block; }
 #front { margin-left: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
 #clock { font-variant-numeric: tabular-nums; white-space: nowrap; }
+#menus { display: flex; gap: 0; } #menus[hidden] { display: none; } #menus button { font-weight: 500; } #front:disabled { background: none; }
+:root.mac body { font-size: 13px; }
+@media (max-width: 1100px) { #menus { display: none; } }

@@ -45,7 +45,7 @@
   // ---------- Colours ----------
   function paintLook() {
     const l = state.look = L.resolve(state.settings && state.settings.look, state.theme, state.back ? state.back[state.where || 'middle'] : null), s = root.style;
-    root.classList.toggle('dark', l.dark);
+    root.classList.toggle('dark', l.dark); root.classList.toggle('mac', !!(state.settings && state.settings.mac));
     s.setProperty('--ink', `#${l.ink}`); s.setProperty('--tint', C.rgbString(l.tint)); s.setProperty('--accent', `#${l.accent}`);
     s.setProperty('--on-accent', C.contrast('FFFFFF', l.accent) >= 3 ? '#fff' : '#10182c');
     s.setProperty('--veil', l.dark ? '.42' : '.34'); s.setProperty('--veil-panel', l.dark ? '.72' : '.7');

@@ -446,6 +446,7 @@
   }
   function applyMotion() {
     applySkin();
+    document.body.classList.toggle('notch', !!st.settings.notch && !tbMode());
     document.body.classList.toggle('calm', st.settings.motion === 'calm');
     const oled = !!st.settings.oled;
     document.body.classList.toggle('oled', oled);

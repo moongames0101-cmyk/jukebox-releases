@@ -94,3 +94,25 @@ button.srow:hover { background: var(--faint); } button.srow:first-child { border
 #menu { --r: 14px; width: 250px; padding: 6px; }
 .mi { display: block; width: 100%; padding: 6px 11px; border-radius: 8px; text-align: left; font-weight: 550; } .mi:hover, .mi:focus-visible { background: var(--accent); color: var(--on-accent); outline: none; }
 #menu hr { margin: 5px 10px; } .ask { padding: 11px 10px 8px; } .ask b { font-size: 14px; font-weight: 650; } .ask p { margin: 3px 0 12px; } .ask .keys { display: flex; gap: 8px; } .ask .keys button { flex: 1; height: 32px; border-radius: 9px; background: var(--faint); font-weight: 600; } .ask .keys .yes { background: var(--accent); color: var(--on-accent); }
+.mi { display: flex; justify-content: space-between; gap: 18px; } .mi kbd { font: inherit; opacity: .55; }
+:root.mac #menu { --r: 11px; } :root.mac .mi { padding: 4px 10px; border-radius: 6px; font-weight: 500; }
+
+/* Window buttons on the settings menu, as on a Mac */
+#settings .lights { display: none; }
+:root.mac #settings .lights { display: flex; gap: 8px; left: 18px; top: 17px; bottom: auto; z-index: 2; }
+.lights button { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; box-shadow: inset 0 0 0 .5px rgba(0, 0, 0, .18); } .lights button + button { background: #febc2e; } .lights button + button + button { background: #28c840; } .lights button:active { filter: brightness(.8); }
+:root.mac #settings .side-list { padding-top: 42px; }
+
+/* Your apps, over the whole screen */
+#launch { position: fixed; inset: 0; animation: open-up .22s var(--out); color: #fff; display: flex; flex-direction: column; align-items: center; }
+#launch[hidden] { display: none; }
+#launch::before { content: ''; position: absolute; inset: -30px; background: linear-gradient(rgba(12, 18, 38, .34), rgba(12, 18, 38, .34)), var(--back) center / cover no-repeat, rgb(30, 40, 70); }
+#launch > * { position: relative; }
+@keyframes open-up { from { opacity: 0; transform: scale(1.06); } }
+.lfind { display: flex; align-items: center; gap: 8px; width: 250px; height: 34px; margin-top: 6vh; padding: 0 12px; border-radius: 10px; background: rgba(255, 255, 255, .2); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .25); flex: none; } .lfind svg.i { width: 15px; height: 15px; } .lfind input { flex: 1; min-width: 0; font-size: 14px; color: #fff; } .lfind input::placeholder { color: rgba(255, 255, 255, .75); }
+.lgrid { flex: 1; width: min(1240px, 84vw); display: grid; grid-template-columns: repeat(var(--cols, 7), 1fr); grid-template-rows: repeat(var(--rows, 5), 1fr); margin: 3vh 0 0; }
+.lapp { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 9px; border-radius: 20px; min-width: 0; } .lapp .pic { width: clamp(48px, 9vh, 92px); height: clamp(48px, 9vh, 92px); display: grid; place-items: center; border-radius: 23.5%; background: rgba(255, 255, 255, .2); transition: transform .14s var(--out); } .lapp .pic.has { background: none; } .lapp .pic img { width: 100%; height: 100%; } .lapp .pic svg.i { width: 45%; height: 45%; }
+.lapp span:last-child { max-width: 94%; font-size: 13px; font-weight: 550; text-shadow: 0 1px 3px rgba(0, 0, 0, .5); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 1px 7px; border-radius: 6px; }
+.lapp:active .pic { filter: brightness(.7); } .lapp[aria-selected=true] span:last-child { background: rgba(255, 255, 255, .28); } .lapp:hover .pic { transform: scale(1.05); }
+.lnone { grid-column: 1 / -1; grid-row: 1 / -1; place-self: center; font-size: 16px; }
+.dots { display: flex; gap: 4px; height: 6vh; align-items: center; flex: none; } .dots button { padding: 6px; } .dots button::before { content: ''; display: block; width: 8px; height: 8px; border-radius: 50%; background: rgba(255, 255, 255, .4); } .dots button[aria-current=true]::before { background: #fff; }

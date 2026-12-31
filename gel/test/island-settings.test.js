@@ -8,7 +8,7 @@ const { ISLAND_DEFAULTS, sanitizeIsland, loadIsland, saveIsland } = require('../
 test('the island is off until someone turns it on', () => {
   assert.equal(ISLAND_DEFAULTS.on, false);
   assert.deepEqual(sanitizeIsland(undefined), ISLAND_DEFAULTS);
-  assert.deepEqual(ISLAND_DEFAULTS, { on: false, screen: 'main', idle: 'line', popups: { song: true, volume: true, gel: true }, shortcut: true, taskbar: false, motion: 'bouncy', notes: { on: true, off: [] }, oled: false, skin: 'midnight', custom: { bg: '1A1033', glow: 'FF2E88' } });
+  assert.deepEqual(ISLAND_DEFAULTS, { on: false, screen: 'main', idle: 'line', popups: { song: true, volume: true, gel: true }, shortcut: true, taskbar: false, motion: 'bouncy', notes: { on: true, off: [] }, oled: false, skin: 'midnight', notch: false, custom: { bg: '1A1033', glow: 'FF2E88' } });
 });
 
 test('odd values fall back to the defaults', () => {

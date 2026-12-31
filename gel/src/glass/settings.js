@@ -72,7 +72,7 @@ G.settingsMenu = function ({ text, slider, put, part, search, settle }) {
       live('brightness', v => { const there = !!(v && v.there); b.input.disabled = !there; b.classList.toggle('off', !there); if (there) put(b.input, v.level); else b.firstChild.textContent = "Brightness (this screen doesn't let Windows change it)"; });
       return [g, group(windows('Resolution, scale and night light', 'display'))];
     }],
-    ['keyboard', 'Keyboard', 'keyboard', '#8a8f9c', () => [group(row('The Windows key opens', 'By itself; shortcuts with it still work', choose('The Windows key opens', [['settings', 'This'], ['search', 'Search'], ['control', 'Controls'], ['start', 'Start']], state.settings.winKey, v => change({ winKey: v })))), group(windows('Languages and keyboards', 'regionlanguage'), windows('Mouse', 'mousetouchpad'))]],
+    ['keyboard', 'Keyboard', 'keyboard', '#8a8f9c', () => [group(row('The Windows key opens', 'By itself; shortcuts with it still work', choose('The Windows key opens', [['settings', 'This'], ['search', 'Search'], ['launch', 'Apps'], ['start', 'Start']], state.settings.winKey, v => change({ winKey: v })))), group(windows('Languages and keyboards', 'regionlanguage'), windows('Mouse', 'mousetouchpad'))]],
     null,
     ['general', 'General', 'settings', '#8a8f9c', () => {
       const facts = group(), p = pc || {};
@@ -110,14 +110,33 @@ G.settingsMenu = function ({ text, slider, put, part, search, settle }) {
   function showMe() { const n = (pc && (pc.user || pc.name)) || 'This PC', f = el('span', 'face', n.trim().slice(0, 1).toUpperCase()); me.replaceChildren(f, text(n, pc ? pc.name : '')); }
   showMe();
 
-  // ---------- The menu on the bar ----------
-  function menu() {
+  for (const b of document.querySelectorAll('[data-light]')) b.addEventListener('click', () => (b.dataset.light === 'more' ? api.act('page', 'about') : api.act('close')));
+
+  // ---------- The menus on the bar ----------
+  // Apps don't tell anyone what's in their menus, so these are the shortcuts nearly every app knows,
+  // sent to the window in front
+  const S = 'Ctrl+', MENUS = {
+    app: [['Hide', 'minimize'], ['Full screen', 'full', 'F11'], null, ['Close window', 'close', 'Alt+F4']],
+    file: [['New', 'new', `${S}N`], ['New tab', 'tab', `${S}T`], ['Open\u2026', 'open', `${S}O`], null, ['Save', 'save', `${S}S`], ['Print\u2026', 'print', `${S}P`], null, ['Close window', 'close', 'Alt+F4']],
+    edit: [['Undo', 'undo', `${S}Z`], ['Redo', 'redo', `${S}Y`], null, ['Cut', 'cut', `${S}X`], ['Copy', 'copy', `${S}C`], ['Paste', 'paste', `${S}V`], ['Select all', 'all', `${S}A`], null, ['Find\u2026', 'find', `${S}F`]],
+    view: [['Zoom in', 'bigger', `${S}+`], ['Zoom out', 'smaller', `${S}\u2212`], ['Actual size', 'actual', `${S}0`], null, ['Reload', 'reload', `${S}R`], ['Full screen', 'full', 'F11']],
+    window: [['Minimise', 'minimize'], ['Zoom', 'zoom'], null, ['Left half', 'left', 'Win+\u2190'], ['Right half', 'right', 'Win+\u2192'], null, ['All windows', '@taskview'], ['Show desktop', '@desktop']],
+  };
+  function menu(what) {
+    if (MENUS[what]) {
+      $('#menuBody').replaceChildren(...MENUS[what].map(i => {
+        if (!i) return el('hr');
+        const b = el('button', 'mi'); b.setAttribute('role', 'menuitem'); b.append(el('span', '', i[0]), el('kbd', '', i[2] || ''));
+        b.addEventListener('click', () => (i[1][0] === '@' ? api.act(i[1].slice(1)) : api.act('shortcut', i[1]))); return b;
+      }));
+      settle(); return;
+    }
     const body = $('#menuBody'), line = () => el('hr');
     const e = (name, go) => { const b = el('button', 'mi', name); b.setAttribute('role', 'menuitem'); b.addEventListener('click', go); return b; };
     // Asked once more: these close everything you have open
     const sure = (name, verb, action) => e(`${name}\u2026`, () => {
       const y = el('button', 'yes', verb), n = el('button', '', 'Cancel'), keys = el('div', 'keys'); keys.append(n, y);
-      y.addEventListener('click', () => api.act('power', action)); n.addEventListener('click', menu);
+      y.addEventListener('click', () => api.act('power', action)); n.addEventListener('click', () => menu());
       const box = el('div', 'ask'); box.append(el('b', '', `${name} now?`), el('p', 'quietly', 'Save anything you have open first.'), keys); body.replaceChildren(box); n.focus(); settle();
     });
     body.replaceChildren(e('About this PC', () => { at = 'general'; api.act('settings'); }), line(), e('Settings\u2026', () => api.act('settings')), e('Microsoft Store\u2026', () => api.act('store')), e('Open Gel', () => api.act('gel')), line(),

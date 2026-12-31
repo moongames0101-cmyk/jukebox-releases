@@ -19,7 +19,7 @@
   const BIN = full => `<svg viewBox="0 0 48 52" aria-hidden="true"><defs><linearGradient id="bg" x1="0" x2="1"><stop offset="0" stop-color="#fff" stop-opacity=".78"/><stop offset=".45" stop-color="#dfe6f2" stop-opacity=".5"/><stop offset="1" stop-color="#fff" stop-opacity=".7"/></linearGradient></defs>${full ? '<path d="M11 12l6-7 7 5 6-6 8 8z" fill="#fff" stroke="#b9c4d8"/>' : ''}<path d="M7 11h34l-4 36a4 4 0 01-4 3.500H15a4 4 0 01-4-3.500z" fill="url(#bg)" stroke="#fff" stroke-opacity=".7"/><rect x="5" y="8" width="38" height="5" rx="2.500" fill="#fff" fill-opacity=".85"/><path d="M16 18l2 27M24 18v27M32 18l-2 27" stroke="#8493ad" stroke-opacity=".45" stroke-width="1.500" fill="none"/></svg>`;
   const binFace = full => { const t = document.createElement('template'); t.innerHTML = BIN(full); return t.content.firstChild; };
 
-  const start = button('start', 'Start', drawn('start'), () => api.act('start'));
+  const start = button('start', 'Start', drawn('start'), () => api.act(state.settings.mac ? 'launch' : 'start'));
   const find = button('', 'Search', drawn('search'), () => api.act('search'));
   const control = button('', 'Control centre', drawn('control'), () => api.act('control'));
   const bin = button('bin', 'Recycle Bin', binFace(false), () => api.act('bin'));
@@ -163,7 +163,9 @@
     const l = state.look, s = state.settings;
     document.body.classList.toggle('tinted', !!l.icons);
     if (l.icons) { document.body.style.setProperty('--icon-a', `#${l.icons[0]}`); document.body.style.setProperty('--icon-b', `#${l.icons[1]}`); }
-    when.hidden = !s.clock;
+    // On a Mac these are up on the bar
+    when.hidden = !s.clock || (s.mac && s.bar); find.hidden = control.hidden = s.mac && s.bar;
+    start.dataset.name = s.mac ? 'Apps' : 'Start'; start.setAttribute('aria-label', start.dataset.name);
     for (const i of list) { const b = tiles.get(i.id); if (b) face(b, i); }
     fit();
   }

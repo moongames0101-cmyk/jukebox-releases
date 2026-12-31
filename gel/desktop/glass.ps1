@@ -86,6 +86,40 @@ function Find-GlassFiles([string]$text, [int]$most) {
   return ,$out.ToArray()
 }
 
+# The black pointer that comes with Windows (its own "Windows Black" set). What was there before is
+# kept in a file, so it goes back exactly as it was.
+function Set-GlassPointer([bool]$on) {
+  $key = 'HKCU:\Control Panel\Cursors'
+  $file = Join-Path $DataDir 'pointer-before.json'
+  $black = [ordered]@{ Arrow = 'arrow_r.cur'; Help = 'help_r.cur'; AppStarting = 'wait_r.cur'; Wait = 'busy_r.cur'; Crosshair = 'cross_r.cur'; IBeam = 'beam_r.cur'; NWPen = 'pen_r.cur'; No = 'no_r.cur'; SizeNS = 'size4_r.cur'; SizeWE = 'size3_r.cur'; SizeNWSE = 'size2_r.cur'; SizeNESW = 'size1_r.cur'; SizeAll = 'move_r.cur'; UpArrow = 'up_r.cur' }
+  $item = Get-Item -LiteralPath $key
+  if ($on) {
+    if (-not (Test-Path -LiteralPath $file)) {
+      $was = @{}
+      foreach ($n in $black.Keys) { $was[$n] = $item.GetValue($n, $null, 'DoNotExpandEnvironmentNames') }
+      ConvertTo-Json $was | Set-Content -LiteralPath $file -Encoding UTF8
+    }
+    $set = 0
+    foreach ($n in $black.Keys) {
+      if (Test-Path -LiteralPath (Join-Path $env:WINDIR "cursors\$($black[$n])")) { Set-ItemProperty -LiteralPath $key -Name $n -Value "%SystemRoot%\cursors\$($black[$n])" -Type ExpandString; $set++ }
+    }
+    if (-not $set) { Remove-Item -LiteralPath $file; return 0 }
+  } else {
+    if (-not (Test-Path -LiteralPath $file)) { return 0 }
+    $was = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
+    $set = 0
+    foreach ($n in $black.Keys) {
+      $v = $was.$n
+      if ($null -eq $v) { Remove-ItemProperty -LiteralPath $key -Name $n -ErrorAction SilentlyContinue } else { Set-ItemProperty -LiteralPath $key -Name $n -Value ([string]$v) -Type ExpandString }
+      $set++
+    }
+  }
+  Initialize-GlassShell
+  if (-not [GelGlass.Shell]::Pointers()) { throw 'Windows did not take the new pointer.' }
+  if (-not $on) { Remove-Item -LiteralPath $file }
+  return $set
+}
+
 function Invoke-Glass([string]$cmd, $a) {
   switch ($cmd) {
     'glass-sound' {
@@ -154,6 +188,7 @@ function Invoke-Glass([string]$cmd, $a) {
       }
       return $true
     }
+    'glass-pointer' { return (Set-GlassPointer ([bool]$a.on)) }
     'glass-tasks' { Start-Process -FilePath 'taskmgr.exe'; return $true }
     'glass-apps' { return ,(Get-GlassApps -Fresh) }
     'glass-launch' {

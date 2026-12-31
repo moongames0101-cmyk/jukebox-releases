@@ -2,8 +2,8 @@
 (function () {
   'use strict';
   const $ = s => document.querySelector(s);
-  const OFF = { on: false, dock: true, bar: true, hideTaskbar: true, screens: 'all', size: 52, hide: 'smart', bounce: true, clock: true, look: 'clear', winKey: 'start', shortcut: true, pods: true, quiet: false };
-  const SWITCHES = { glsDock: 'dock', glsBar: 'bar', glsHide: 'hideTaskbar', glsClock: 'clock', glsBounce: 'bounce', glsPods: 'pods', glsQuiet: 'quiet', glsShortcut: 'shortcut' };
+  const OFF = { on: false, dock: true, bar: true, hideTaskbar: true, screens: 'all', size: 52, hide: 'smart', bounce: true, clock: true, look: 'clear', winKey: 'start', mac: false, pointer: false, shortcut: true, pods: true, quiet: false };
+  const SWITCHES = { glsMacOn: 'mac', glsPointer: 'pointer', glsDock: 'dock', glsBar: 'bar', glsHide: 'hideTaskbar', glsClock: 'clock', glsBounce: 'bounce', glsPods: 'pods', glsQuiet: 'quiet', glsShortcut: 'shortcut' };
 
   window.Gel = window.Gel || {};
   // wallpaper(theme): puts that theme's wallpaper and Windows colours on, and says how it went
@@ -39,6 +39,7 @@
       }));
     }
     function render() {
+      document.documentElement.classList.toggle('mac', !!(s.on && s.mac));
       drawLooks();
       $('#glsOn').checked = s.on;
       $('#glsBits').classList.toggle('dimmed', !s.on);
@@ -60,7 +61,7 @@
     $('#glsMac').addEventListener('click', async e => {
       e.currentTarget.disabled = true;
       const b = e.currentTarget;
-      try { await set({ on: true, dock: true, bar: true, hideTaskbar: true, look: 'clear', hide: 'smart', bounce: true, winKey: 'settings' }); await wallpaper(D.fromPreset(D.presetOf('dt-glass-ring'))); } finally { b.disabled = false; }
+      try { await set({ on: true, dock: true, bar: true, hideTaskbar: true, look: 'clear', hide: 'smart', bounce: true, mac: true, pointer: true, winKey: 'settings' }); await wallpaper(D.fromPreset(D.presetOf('dt-glass-ring'))); } finally { b.disabled = false; }
     });
     $('#glsScreens').addEventListener('click', e => { const b = e.target.closest('[data-gls-screens]'); if (b) set({ screens: b.dataset.glsScreens }); });
     let soon = 0;

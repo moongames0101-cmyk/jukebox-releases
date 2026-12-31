@@ -1,7 +1,7 @@
 /* The panels: Search, the control centre, Sound and Share. One page, so opening the next is quick. */
 (async function () {
   const { api, $, el, state, icon, tile, report, place, range, gently } = G;
-  const views = ['search', 'control', 'sound', 'share', 'settings', 'menu'];
+  const views = ['search', 'control', 'sound', 'share', 'settings', 'menu', 'launch'];
   let view = null, turn = 0;
   const text = (b, s) => { const d = el('div'); d.append(el('b', '', b)); if (s != null) d.append(el('small', '', s)); return d; };
   const slider = (name, max = 100) => { const i = el('input'); i.type = 'range'; i.min = 0; i.max = max; i.value = 0; i.setAttribute('aria-label', name); i.addEventListener('input', () => range(i)); range(i); return i; };
@@ -59,6 +59,7 @@
   $('#search').addEventListener('keydown', searchKeys);
   // In the settings menu, typing looks everywhere, so apps are still a few letters away
   const mac = G.settingsMenu({ text, slider, put, part, search: () => { if (view === 'settings') { if (!q.value.trim()) { asked++; results = []; out.replaceChildren(); } else find(); } }, settle: () => settle() });
+  const grid = G.launchpad();
   $('#sq').addEventListener('keydown', e => { if (e.key !== 'Tab' && q.value.trim()) searchKeys(e); });
 
   // ---------- Control centre ----------
@@ -162,7 +163,8 @@
     const inMenu = view === 'settings';
     q = $(inMenu ? '#sq' : '#q'); out = $(inMenu ? '#sresults' : '#results');
     if (inMenu) { kind = 'all'; results = []; mac.open(); }
-    if (view === 'menu') mac.menu();
+    if (view === 'menu') mac.menu(m.what);
+    if (view === 'launch') grid.open(); else grid.close();
     if (view === 'control') fillControl();
     if (view === 'sound') fillSound();
     if (view === 'share') fillShare(null);
@@ -170,7 +172,7 @@
   }
   document.addEventListener('keydown', e => { if (e.key === 'Escape') api.act('close'); });
   document.addEventListener('contextmenu', e => e.preventDefault());
-  document.addEventListener('pointerdown', e => { if (!e.target.closest('.sheet') && e.target !== q) api.act('close'); });
+  document.addEventListener('pointerdown', e => { if (!e.target.closest('.sheet, .lfind, .lapp, .dots') && e.target !== q) api.act('close'); });
   let early = null, ready = false;
   api.onPanel(m => { if (ready) { show(m); if (m.view) G.paintBack(); } else early = m; });
   const r = await G.begin(m => {

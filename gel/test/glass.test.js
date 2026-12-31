@@ -237,6 +237,21 @@ test('the Windows key: Windows\' own until you choose, and only for things Gel h
   assert.match(fs.readFileSync(path.join(__dirname, '..', 'desktop', 'helper.ps1'), 'utf8'), /new UIntPtr\(0x47454C\)/);
 });
 
+test('the bar\'s menus reach the window in front, by a short list of names', async () => {
+  const d = desk({ shortcut: true, minimize: true }); await d.g.apply();
+  assert.deepEqual(await d.ask('glass:act', { name: 'shortcut', value: 'copy' }), { ok: false }, 'no window yet');
+  assert.deepEqual(await d.ask('glass:act', { name: 'shortcut', value: 'format' }), { ok: false });
+  assert.equal(d.calls.some(c => c[0] === 'shortcut'), false);
+  const { SHORTCUTS } = require('../desktop/glass-ipc');
+  for (const m of src('settings.js').matchAll(/^    (?:app|file|edit|view|window): .*$/gm)) for (const i of m[0].matchAll(/\['[^']+', '([^'@]+)'/g)) assert.ok(SHORTCUTS.includes(i[1]), i[1]);
+});
+
+test('the app grid lists your apps by name, without uninstallers, and opens them by number', async () => {
+  const d = desk({ 'glass-apps': [{ id: 'z', name: 'Zed' }, { id: 'u', name: 'Uninstall Zed' }, { id: 'a', name: 'Alpha' }], 'glass-launch': true }); await d.g.apply();
+  const r = await d.ask('glass:search', { query: '', kind: 'launch' }); assert.deepEqual(r.results.map(x => x.name), ['Alpha', 'Zed']);
+  await d.ask('glass:result', { n: 1 }); assert.deepEqual(d.calls.filter(c => c[0] === 'glass-launch').pop()[1], { id: 'z' });
+});
+
 test('the settings menu opens only Windows pages Gel knows, and power needs a word it knows', async () => {
   const changed = [], d = desk({ 'glass-power': true }, { change: async p => changed.push(p) }); await d.g.apply();
   assert.equal((await d.ask('glass:act', { name: 'page', value: 'network-wifi' })).ok, true); assert.equal(d.opened.pop(), 'ms-settings:network-wifi');

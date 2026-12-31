@@ -17,12 +17,14 @@ const GLASS_DEFAULTS = Object.freeze({
   look: 'clear',      // src/lib/glass-looks.js
   shortcut: true,     // Ctrl+Alt+Space opens Search
   pods: true,         // a card with how full your AirPods are when they connect
+  mac: false,         // as close to a Mac as it gets: menus on the bar, an app grid, a plain dock, a notch
+  pointer: false,     // Windows' own black mouse pointer
   winKey: 'start',    // what the Windows key opens by itself: 'start' is Windows' own
   quiet: false,       // Do Not Disturb: nothing pops up on the island
 });
 const SIZE = Object.freeze({ min: 36, max: 76 });
 const HIDES = ['smart', 'never', 'always'];
-const WIN_KEYS = ['start', 'settings', 'search', 'control'];
+const WIN_KEYS = ['start', 'settings', 'search', 'control', 'launch'];
 const bool = (v, d) => (typeof v === 'boolean' ? v : d);
 
 function sanitizeGlass(input) {
@@ -34,6 +36,7 @@ function sanitizeGlass(input) {
     hide: HIDES.includes(s.hide) ? s.hide : d.hide,
     bounce: bool(s.bounce, d.bounce), clock: bool(s.clock, d.clock),
     look: LOOK_IDS.includes(s.look) ? s.look : d.look,
+    mac: bool(s.mac, d.mac), pointer: bool(s.pointer, d.pointer),
     winKey: WIN_KEYS.includes(s.winKey) ? s.winKey : d.winKey,
     shortcut: bool(s.shortcut, d.shortcut), pods: bool(s.pods, d.pods), quiet: bool(s.quiet, d.quiet),
   };

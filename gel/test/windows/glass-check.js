@@ -49,11 +49,30 @@ const said = async (start, ms) => { const end = Date.now() + ms; while (Date.now
   await ask('glass-pods', {});
   await ask('glass-pods', { stop: true });
   await ask('windows', {}, v => typeof v === 'string');
+  // The bar's menus: paste, select all and copy land in the window they're for (and nothing is sent when it's gone)
+  const ps = c => { try { return execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-STA', '-Command', c], { timeout: 30000, windowsHide: true }).toString().trim(); } catch (err) { return `failed: ${err.message.slice(0, 200)}`; } };
+  const pad = spawn('notepad.exe', [], { stdio: 'ignore' }); await sleep(3000);
+  const padWin = String(await h.call('windows', {})).split('\n').map(l => l.split('\t')).find(p => /notepad/i.test(p[1]) || /notepad/i.test(p[2]));
+  if (!padWin) problems.push('Notepad has no window'); else {
+    const hwnd = Number(padWin[0]);
+    ps("Set-Clipboard 'gel menus work'");
+    await ask('shortcut', { hwnd, name: 'paste' }, v => v === true); await sleep(500);
+    ps("Set-Clipboard 'nothing'");
+    await ask('shortcut', { hwnd, name: 'all' }, v => v === true); await ask('shortcut', { hwnd, name: 'copy' }, v => v === true); await sleep(500);
+    const got = ps('Get-Clipboard'); note('copied back', got); if (got !== 'gel menus work') problems.push(`the bar's menus: Notepad gave back "${got}"`);
+    await ask('shortcut', { hwnd, name: 'zoom' }, v => typeof v === 'boolean');
+    pad.kill(); await sleep(800);
+    await ask('shortcut', { hwnd, name: 'paste' }, v => v === false);
+  }
+  // The black pointer, and your own back again exactly
+  const pointers = () => ps("$k = Get-Item 'HKCU:\\Control Panel\\Cursors'; ($k.GetValueNames() | Sort-Object | ForEach-Object { $_ + '=' + $k.GetValue($_, '', 'DoNotExpandEnvironmentNames') }) -join ';'"), mine = pointers();
+  await ask('glass-pointer', { on: true }, v => v > 8); const black = pointers(); if (!/Arrow=[^;]*arrow_r\.cur/.test(black)) problems.push(`the pointer didn't change: ${black.slice(0, 200)}`);
+  await ask('glass-pointer', { on: false }); const again0 = pointers(); if (again0 !== mine) problems.push(`the pointer didn't go back: ${again0.slice(0, 300)} was ${mine.slice(0, 300)}`);
 
   // The real Gel with it on
   const files = ['glass.json', 'island.json', 'gel-runs.json'].map(f => path.join(dataDir, f)), saved = files.map(f => (fs.existsSync(f) ? fs.readFileSync(f) : null));
   fs.mkdirSync(dataDir, { recursive: true });
-  fs.writeFileSync(files[0], JSON.stringify({ on: true, winKey: 'settings' })); fs.writeFileSync(files[1], JSON.stringify({ on: true })); try { fs.unlinkSync(files[2]); } catch (_) { /* none */ }
+  fs.writeFileSync(files[0], JSON.stringify({ on: true, winKey: 'settings', mac: true, pointer: true })); fs.writeFileSync(files[1], JSON.stringify({ on: true })); try { fs.unlinkSync(files[2]); } catch (_) { /* none */ }
   try { fs.unlinkSync(out); } catch (_) { /* first run */ }
   const notepad = spawn('notepad.exe', [], { stdio: 'ignore' });
   const gel = spawn(electron, [path.join(__dirname, '..', '..'), '--gel-background', '--gel-glass-check'], { env: Object.assign({}, process.env, { GEL_QUIT_CHECK_OUT: out }), stdio: 'inherit' });
@@ -65,7 +84,7 @@ const said = async (start, ms) => { const end = Date.now() + ms; while (Date.now
     const during = area(); note('with the bar', during);
     if (Number(during.split(',')[1]) < 30) problems.push(`Windows didn't make room for the bar: ${during}`);
     shot('1-desktop');
-    for (const v of ['control', 'sound', 'search', 'share', 'settings', 'menu']) { const l = await said(`glass panel ${v} `, 25000); note(v, l || 'nothing'); if (!l) problems.push(`${v} never opened`); else if (l.includes('"closed"')) problems.push(`${v} closed by itself`); else if (v === 'search' && !(JSON.parse(l.slice(19)).results > 0)) problems.push(`Search found nothing: ${l}`); shot(`2-${v}`); await sleep(300); }
+    for (const v of ['control', 'sound', 'search', 'share', 'settings', 'menu', 'launch']) { const l = await said(`glass panel ${v} `, 25000); note(v, l || 'nothing'); if (!l) problems.push(`${v} never opened`); else if (l.includes('"closed"')) problems.push(`${v} closed by itself`); else if (v === 'search' && !(JSON.parse(l.slice(19)).results > 0)) problems.push(`Search found nothing: ${l}`); shot(`2-${v}`); await sleep(300); }
     const state = await ask('taskbar-state');
     if (before && before.bars && state && state.visible !== 0) problems.push("Windows' taskbar is still showing");
     // The Windows key: opens the menu (with the keyboard), closes it, and stays out of shortcuts

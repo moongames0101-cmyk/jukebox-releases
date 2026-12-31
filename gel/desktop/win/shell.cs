@@ -9,6 +9,9 @@ using System.Runtime.InteropServices;
 
 namespace GelGlass {
   public static class Shell {
+    [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")] static extern bool SystemParametersInfo(uint what, uint n, IntPtr v, uint how);
+    // Mouse pointers changed in the registry: Windows reads them again
+    public static bool Pointers() { return SystemParametersInfo(0x57, 0, IntPtr.Zero, 2); }
     [StructLayout(LayoutKind.Sequential)] struct SIZE { public int cx, cy; }
     [StructLayout(LayoutKind.Sequential)] struct BITMAPOBJ { public int type, width, height, widthBytes; public ushort planes, bits; public IntPtr data; }
     [StructLayout(LayoutKind.Sequential)] struct BININFO { public int cbSize; public long size, items; }

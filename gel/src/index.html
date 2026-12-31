@@ -604,7 +604,7 @@
           </div>
           <div class="field">
             <button class="btn ghost" id="glsMac">Make my PC look like a Mac</button>
-            <p class="help">Turns on the dock and the top bar in clear glass, puts on the matching wallpaper, and makes the Windows key open a Mac-style settings menu. Back to my normal desktop puts your wallpaper and colours back.</p>
+            <p class="help">Turns on the dock, the menu bar and the notch in clear glass, with the matching wallpaper and a black pointer, and makes the Windows key open a Mac-style settings menu. Back to my normal desktop puts your wallpaper and colours back.</p>
           </div>
           <div id="glsBits">
             <div class="field">
@@ -613,6 +613,7 @@
                 <button role="radio" data-gls-win="settings" aria-checked="false">Settings</button>
                 <button role="radio" data-gls-win="search" aria-checked="false">Search</button>
                 <button role="radio" data-gls-win="control" aria-checked="false">Controls</button>
+                <button role="radio" data-gls-win="launch" aria-checked="false">Apps</button>
                 <button role="radio" data-gls-win="start" aria-checked="true">Start</button>
               </div>
               <p class="help">Only when you press it by itself: Windows + D, L, Shift + S and the rest work as before. Ctrl + Esc always opens Start.</p>
@@ -625,6 +626,8 @@
             <div class="field">
               <span class="label">What shows</span>
               <div class="toggles">
+                <label class="switch"><input type="checkbox" id="glsMacOn"><span class="switch-track" aria-hidden="true"></span><span>Mac layout<small>File, Edit, View and Window menus on the bar, a full-screen grid of your apps, a plain dock, a notch, and Gel’s own window buttons on the left.</small></span></label>
+                <label class="switch"><input type="checkbox" id="glsPointer"><span class="switch-track" aria-hidden="true"></span><span>Black mouse pointer<small>Your own pointer comes back when you turn this or the glass desktop off.</small></span></label>
                 <label class="switch"><input type="checkbox" id="glsDock"><span class="switch-track" aria-hidden="true"></span><span>The dock<small>Your apps, Search, controls and the bin. Right-click an app for more, and drag pinned apps to put them in order.</small></span></label>
                 <label class="switch"><input type="checkbox" id="glsBar"><span class="switch-track" aria-hidden="true"></span><span>The top bar<small>The app you’re using on the left; icons and the time on the right. Windows keep out of its way.</small></span></label>
                 <label class="switch"><input type="checkbox" id="glsHide"><span class="switch-track" aria-hidden="true"></span><span>Hide Windows’ taskbar<small>Off: the dock sits just above it.</small></span></label>
@@ -659,7 +662,7 @@
             </div>
             <div class="field">
               <span class="label">Have a look</span>
-              <div class="gls-try"><button class="btn ghost" data-gls-try="settings">Settings</button><button class="btn ghost" data-gls-try="search">Search</button><button class="btn ghost" data-gls-try="control">Controls</button><button class="btn ghost" data-gls-try="sound">Sound</button><button class="btn ghost" data-gls-try="share">Share</button></div>
+              <div class="gls-try"><button class="btn ghost" data-gls-try="settings">Settings</button><button class="btn ghost" data-gls-try="launch">Apps</button><button class="btn ghost" data-gls-try="search">Search</button><button class="btn ghost" data-gls-try="control">Controls</button><button class="btn ghost" data-gls-try="sound">Sound</button><button class="btn ghost" data-gls-try="share">Share</button></div>
             </div>
           </div>
           <div class="about">
